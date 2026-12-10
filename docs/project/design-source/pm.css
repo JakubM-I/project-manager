@@ -1,0 +1,84 @@
+/* Project Manager – design tokens (light + dark) */
+:root {
+  --pm-bg: oklch(0.985 0.003 85);
+  --pm-surface: oklch(1 0 0);
+  --pm-surface-2: oklch(0.97 0.004 85);
+  --pm-text: oklch(0.22 0.01 265);
+  --pm-text-2: oklch(0.45 0.012 265);
+  --pm-text-3: oklch(0.5 0.01 265);
+  --pm-line: oklch(0.92 0.005 85);
+  --pm-accent: oklch(0.52 0.16 262);
+  --pm-accent-soft: oklch(0.95 0.03 262);
+  --pm-accent-text: oklch(0.45 0.16 262);
+  --pm-on-accent: oklch(1 0 0);
+  --pm-on-status: oklch(1 0 0);
+  --pm-agent: oklch(0.47 0.17 300);
+  --pm-agent-soft: oklch(0.95 0.035 300);
+  --pm-st-planned: oklch(0.46 0.1 240);
+  --pm-st-planned-soft: oklch(0.95 0.025 240);
+  --pm-st-active: oklch(0.45 0.12 155);
+  --pm-st-active-soft: oklch(0.95 0.04 155);
+  --pm-st-paused: oklch(0.48 0.11 65);
+  --pm-st-paused-soft: oklch(0.96 0.045 85);
+  --pm-st-done: oklch(0.47 0.01 265);
+  --pm-st-done-soft: oklch(0.95 0.004 265);
+  --pm-danger: oklch(0.5 0.19 27);
+  --pm-danger-soft: oklch(0.96 0.03 27);
+  --pm-shadow: 0 0 0 1px oklch(0 0 0 / 0.06), 0 1px 2px oklch(0 0 0 / 0.04), 0 2px 6px oklch(0 0 0 / 0.03);
+  --pm-shadow-hover: 0 0 0 1px oklch(0 0 0 / 0.08), 0 2px 4px oklch(0 0 0 / 0.05), 0 8px 20px oklch(0 0 0 / 0.06);
+}
+.dark {
+  --pm-bg: oklch(0.17 0.006 265);
+  --pm-surface: oklch(0.21 0.007 265);
+  --pm-surface-2: oklch(0.245 0.008 265);
+  --pm-text: oklch(0.95 0.004 265);
+  --pm-text-2: oklch(0.76 0.008 265);
+  --pm-text-3: oklch(0.68 0.01 265);
+  --pm-line: oklch(1 0 0 / 0.08);
+  --pm-accent: oklch(0.7 0.14 262);
+  --pm-accent-soft: oklch(0.3 0.06 262);
+  --pm-accent-text: oklch(0.8 0.11 262);
+  --pm-on-accent: oklch(0.17 0.03 262);
+  --pm-on-status: oklch(0.17 0.03 155);
+  --pm-agent: oklch(0.74 0.14 300);
+  --pm-agent-soft: oklch(0.3 0.07 300);
+  --pm-st-planned: oklch(0.76 0.09 240);
+  --pm-st-planned-soft: oklch(0.29 0.04 240);
+  --pm-st-active: oklch(0.76 0.13 155);
+  --pm-st-active-soft: oklch(0.29 0.05 155);
+  --pm-st-paused: oklch(0.8 0.12 80);
+  --pm-st-paused-soft: oklch(0.31 0.05 80);
+  --pm-st-done: oklch(0.7 0.01 265);
+  --pm-st-done-soft: oklch(0.28 0.006 265);
+  --pm-danger: oklch(0.72 0.16 27);
+  --pm-danger-soft: oklch(0.3 0.07 27);
+  --pm-shadow: 0 0 0 1px oklch(1 0 0 / 0.07), 0 1px 2px oklch(0 0 0 / 0.3);
+  --pm-shadow-hover: 0 0 0 1px oklch(1 0 0 / 0.12), 0 4px 14px oklch(0 0 0 / 0.35);
+}
+.pm-root {
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--pm-bg);
+  color: var(--pm-text);
+  min-height: 100vh;
+  width: 100%;
+}
+.pm-root h1, .pm-root h2, .pm-root h3 { text-wrap: balance; font-family: inherit; }
+.pm-root p, .pm-root li { text-wrap: pretty; }
+.pm-num { font-variant-numeric: tabular-nums; }
+.pm-card { background: var(--pm-surface); box-shadow: var(--pm-shadow); border-radius: 14px; }
+.pm-card-hover { transition-property: box-shadow; transition-duration: 150ms; transition-timing-function: ease-out; }
+.pm-card-hover:hover { box-shadow: var(--pm-shadow-hover); }
+.pm-press { transition-property: scale, background-color, color; transition-duration: 120ms; transition-timing-function: ease-out; }
+.pm-press:active { scale: 0.96; }
+.pm-focus:focus-visible { outline: 2px solid var(--pm-accent); outline-offset: 2px; }
+.pm-input { background: var(--pm-surface); border: 1px solid var(--pm-line); color: var(--pm-text); border-radius: 10px; }
+.pm-input:focus { outline: 2px solid var(--pm-accent); outline-offset: -1px; border-color: transparent; }
+.pm-input::placeholder { color: var(--pm-text-3); }
+.pm-focus-within:focus-within { outline: 2px solid var(--pm-accent); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  .pm-press:active { scale: 1; }
+  .pm-press, .pm-card-hover { transition-duration: 0ms; }
+}
+.pm-review { border: 1px dashed var(--pm-text-3); }
