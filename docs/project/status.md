@@ -2,20 +2,21 @@
 artifact: project-status
 version: 1
 project_status: active
-current_stage: brief
+current_stage: product-functional-spec
 created: 2026-12-10
 updated: 2026-12-10
 related:
   - AGENTS.md
   - CLAUDE.md
+  - docs/project/brief.md
 ---
 
 # Project Status
 
 ## Current State
 
-- Current stage: Brief
-- Next action: Use `cc-brief` to capture the personal project manager, local panel and MCP, and the two phases of local development and deployment to Zima.
+- Current stage: Product / Functional Specification
+- Next action: Use `cc-spec` with `docs/project/brief.md` to define product behavior and verification of the local trial.
 - Blockers: None identified.
 
 ## Stage Register
@@ -23,7 +24,7 @@ related:
 | Stage | Status | Artifact | Updated | Notes |
 | --- | --- | --- | --- | --- |
 | Init | complete | `AGENTS.md`, `CLAUDE.md` | 2026-12-10 | Workspace initialized. |
-| Brief | not-started | - | - | - |
+| Brief | complete | [Brief](brief.md) | 2026-12-10 | Both Claude Code reviews assessed. [Follow-up assessment](reviews/brief-review-2026-12-10-2.md#owner-assessment) recorded. |
 | Product / Functional Specification | not-started | - | - | - |
 | Designer | not-started | - | - | - |
 | Architect | not-started | - | - | - |
@@ -41,4 +42,10 @@ related:
 
 ## Recent Updates
 
+- 2026-12-10 - Brief completed after the follow-up review. Product / Functional Specification is the next stage.
+- 2026-12-10 - Claude Code completed the follow-up review with no Must Fix findings.
+- 2026-12-10 - Assessed the first review and clarified the local trial, LAN access, and risks of autonomous updates.
+- 2026-12-10 - Claude Code completed the brief review. Report awaits owner assessment.
+- 2026-12-10 - Owner confirmed agent-initiated updates for existing projects and registering selected projects only on request.
+- 2026-12-10 - Brief started and the initial scope was recorded.
 - 2026-12-10 - Init completed. Brief is the next stage.
