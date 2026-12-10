@@ -2,7 +2,7 @@
 artifact: project-status
 version: 1
 project_status: active
-current_stage: design
+current_stage: architecture
 created: 2026-12-10
 updated: 2026-12-10
 related:
@@ -11,14 +11,18 @@ related:
   - docs/project/brief.md
   - docs/project/product-spec.md
   - docs/project/functional-spec.md
+  - docs/project/design-brief.md
+  - docs/project/screen-spec.md
+  - docs/project/design-system.md
+  - docs/project/asset-manifest.md
 ---
 
 # Project Status
 
 ## Current State
 
-- Current stage: Design
-- Next action: Use `cc-designer` with `docs/project/product-spec.md` and `docs/project/functional-spec.md` to design the dashboard, project list, and project detail flows.
+- Current stage: Architect
+- Next action: Codex Architect defines the architecture from the approved design artifacts (`design-brief.md`, `screen-spec.md`, `design-system.md`, `asset-manifest.md`).
 - Blockers: None identified.
 
 ## Stage Register
@@ -28,7 +32,7 @@ related:
 | Init | complete | `AGENTS.md`, `CLAUDE.md` | 2026-12-10 | Workspace initialized. |
 | Brief | complete | [Brief](brief.md) | 2026-12-10 | Both Claude Code reviews assessed. [Follow-up assessment](reviews/brief-review-2026-12-10-2.md#owner-assessment) recorded. |
 | Product / Functional Specification | complete | [Product](product-spec.md), [Functional](functional-spec.md) | 2026-12-10 | Standard Claude Code review and follow-ups assessed. [Final assessment](reviews/product-functional-spec-review-2026-12-10-3.md#owner-assessment) recorded. |
-| Designer | not-started | - | - | - |
+| Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-10 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | not-started | - | - | - |
 | Implementation Plan | not-started | - | - | - |
 | Task Specification / Delivery | not-started | - | - | - |
@@ -44,13 +48,13 @@ related:
 
 ## Recent Updates
 
+- 2026-12-10 - Designer completed after owner approval of the final mockups. Architect is the next stage.
+- 2026-12-10 - Fixed follow-up review findings; Antigravity confirmation review returned no findings.
+- 2026-12-10 - Follow-up Antigravity design review found no Must Fix; minor findings await owner assessment.
+- 2026-12-10 - Assessed the first design review: fixed contrast, accessibility, hit areas, and missing states in mockups and artifacts.
+- 2026-12-10 - Antigravity design review completed with Must Fix findings (contrast, accessible names, hit areas, missing spec states). Report awaits owner assessment.
+- 2026-12-10 - Owner approved the visual direction; flag mark and favicon accepted, icons and font open source.
+- 2026-12-10 - Full visual design mockups and design artifacts ready for owner review. Mobbin unavailable without a paid plan; public product references used instead.
+- 2026-12-10 - Designer started. MagicPath connected on the owner's personal account.
 - 2026-12-10 - Product and functional specifications completed after the standard requirements review and follow-ups. Design is the next stage.
 - 2026-12-10 - Claude Code confirmed that the final binding and status clarifications address the follow-up findings.
-- 2026-12-10 - Owner confirmed one card per directory and separately authorized bindings of one card to multiple directories.
-- 2026-12-10 - Claude Code completed the follow-up review and flagged directory binding multiplicity for confirmation.
-- 2026-12-10 - Owner confirmed approvals for writes in paused and completed projects and source linkage for new projects based on a directory copy.
-- 2026-12-10 - Assessed the requirements review and completed in-scope fixes. Two product decisions remain.
-- 2026-12-10 - Claude Code completed the standard requirements review. Report awaits owner assessment.
-- 2026-12-10 - Defined project selection through a stable ID recorded in the linked working directory.
-- 2026-12-10 - Owner accepted autonomous progress, current state, and step completion updates for V1. Status changes require an explicit request.
-- 2026-12-10 - Product and functional specification started.

@@ -1,0 +1,315 @@
+---
+artifact: screen-spec
+version: 1
+status: approved-for-architecture
+stage: design
+created: 2026-12-10
+updated: 2026-12-10
+sources:
+  - https://www.magicpath.ai/files/481890422722015232
+related:
+  - docs/project/brief.md
+  - docs/project/product-spec.md
+  - docs/project/functional-spec.md
+  - docs/project/design-brief.md
+  - docs/project/design-system.md
+  - docs/project/asset-manifest.md
+---
+
+# Screen Spec: Project Manager
+
+## Screen Inventory Summary
+
+Panel ma trzy widoki: Dashboard (S-001) jako punkt wejścia, Wszystkie projekty (S-002) z wyszukiwaniem, filtrem i dodawaniem projektu oraz Kartę projektu (S-003), na której wznawia się i prowadzi pracę. Interakcja agenta przez MCP (S-004) nie ma ekranu. W panelu jej skutki widać jako zapisy oznaczone autorem.
+
+## Navigation And Information Architecture
+
+Nawigacja główna ma dwie pozycje: Dashboard i Wszystkie projekty. Na desktopie jest to boczny pasek z przełącznikiem motywu, a na telefonie górny pasek i dolne zakładki. Karta projektu otwiera się z karty na dashboardzie, z pozycji ostatniej aktywności lub z wiersza listy. Link powrotu wraca do widoku, z którego otwarto kartę („Dashboard” albo „Wszystkie projekty”), i ta pozycja jest zaznaczona w nawigacji. Przy wejściu bezpośrednim (np. z zakładki) powrót prowadzi do listy. Odnośnik „Na podstawie” na karcie otwiera kartę projektu źródłowego.
+
+```mermaid
+flowchart TD
+  S001[S-001 Dashboard] -->|karta / aktywność| S003[S-003 Karta projektu]
+  S001 -->|Wszystkie projekty| S002[S-002 Wszystkie projekty]
+  S002 -->|wiersz| S003
+  S002 -->|Dodaj projekt| Add[Formularz dodawania]
+  Add -->|zapisano| S003
+  S003 -->|Na podstawie| S003b[S-003 Karta projektu źródłowego]
+  S003 -->|powrót do widoku źródłowego| S001
+  S003 -->|powrót do widoku źródłowego| S002
+```
+
+## Screen Map
+
+| ID | Screen Or Area | Purpose | Primary Users | Related Flows | Status |
+| --- | --- | --- | --- | --- | --- |
+| S-001 | Dashboard | Szybki przegląd projektów w realizacji i ostatnich zmian | Właściciel | Flow-002, Flow-003 | approved-for-architecture |
+| S-002 | Wszystkie projekty | Znalezienie dowolnego projektu i dodanie nowego | Właściciel | Flow-001, Flow-003 | approved-for-architecture |
+| S-003 | Karta projektu | Wznowienie pracy, prowadzenie kroków, historii i kontekstu | Właściciel | Flow-001, Flow-002, Flow-004 | approved-for-architecture |
+| S-004 | Interakcja przez MCP | Odczyt i zapis przez agenta, bez ekranu | Agent | Flow-002–Flow-004 | not-applicable (bez UI) |
+
+## Screens And States
+
+### S-001 - Dashboard
+
+Purpose:
+
+Pokazać, czym właściciel się teraz zajmuje i gdzie ostatnio coś się zmieniło, oraz pozwolić przejść do karty jednym kliknięciem.
+
+Primary Users:
+
+- Właściciel.
+
+Related Product Areas, Features, And Flows:
+
+- Dashboard, F-002, AC-002, AC-003, AC-004.
+
+Layout And Hierarchy:
+
+- Nagłówek: tytuł „Dashboard”, podtytuł i przycisk „Dodaj projekt”.
+- Sekcja „W realizacji” z licznikiem: siatka kart, dwie kolumny od ok. 768 px. Karta zawiera nazwę, odznakę statusu, bieżący stan (do 3 linii), wyróżniony panel „Następny krok”, postęp kroków (np. 3/7), autora i czas ostatniej zmiany.
+- Sekcja „Ostatnia aktywność”: lista ostatnich zmian, od ok. 1280 px w prawej kolumnie, a poniżej pod kartami. Pozycja zawiera znacznik autora, nazwę projektu, opis zmiany, czas i status projektu.
+- Linki do „Wszystkich projektów” przy obu sekcjach.
+
+Primary Actions:
+
+- Otwarcie karty projektu (cała karta lub pozycja aktywności jest linkiem).
+- Przejście do listy. „Dodaj projekt” otwiera formularz dodawania na S-002.
+
+Visible Information:
+
+- Stan, następny krok lub komunikat „Wszystkie kroki wykonane” / „Brak zaplanowanego kroku”, postęp, autor i czas.
+
+States:
+
+- Typowy (VR-001, VR-002).
+- Brak projektów w realizacji: komunikat w sekcji, aktywność nadal widoczna.
+- Brak aktywności: komunikat „Brak aktywności” w sekcji Ostatnia aktywność.
+- Projekt bez opisu stanu: karta pokazuje „Bez opisu bieżącego stanu” wyciszonym tekstem.
+- Pusty rejestr: jeden komunikat z akcją „Dodaj pierwszy projekt” i podpowiedzią o agencie.
+- Błąd odczytu: komunikat błędu z „Spróbuj ponownie” i informacją, że projekty nie zostały usunięte.
+- Ładowanie: szkielety kart i wierszy w miejscu treści, bez komunikatu „pusto”. Opisane, bez osobnej makiety.
+
+Interaction Notes:
+
+- Karta podnosi cień przy najechaniu. Fokus klawiatury obejmuje całą kartę.
+- Otwarcie karty nie zmienia kolejności w ostatniej aktywności (AC-004).
+
+Responsive Notes:
+
+- Telefon: jedna kolumna, karty jedna pod drugą, aktywność pod kartami, przycisk dodawania jako ikona „+”.
+
+Accessibility Notes:
+
+- Sekcje mają nagłówki `h2` powiązane z `aria-labelledby`. Lista aktywności jest uporządkowana (`ol`).
+
+References:
+
+- Basecamp – siatka projektów z kolumną aktywności.
+
+Open Questions:
+
+- Brak.
+
+### S-002 - Wszystkie projekty
+
+Purpose:
+
+Dać dostęp do wszystkich projektów niezależnie od statusu, pozwolić je wyszukać i dodać nowy.
+
+Primary Users:
+
+- Właściciel.
+
+Related Product Areas, Features, And Flows:
+
+- Wszystkie projekty, F-001, F-002, Flow-001, AC-001, AC-005.
+
+Layout And Hierarchy:
+
+- Nagłówek z przyciskiem „Dodaj projekt”.
+- Pasek: pole wyszukiwania po nazwie oraz filtr statusu jako grupa przełączników z licznikami (Wszystkie, W realizacji, Planowany, Wstrzymany, Zakończony).
+- Tabela-lista: projekt (nazwa i skrót stanu), status, następny krok, postęp kroków, ostatnia zmiana (autor i czas).
+
+Primary Actions:
+
+- Wyszukiwanie i filtrowanie (łączone).
+- Otwarcie karty z wiersza.
+- Dodanie projektu: formularz rozwijany nad listą z polami Nazwa (wymagane), Status (domyślnie Planowany), Opis (opcjonalny) i Bieżący stan (opcjonalny). Zapis otwiera nową kartę.
+
+Visible Information:
+
+- Status, następny krok albo „Wszystkie kroki wykonane” / „Brak kroku”, postęp, autor i czas.
+
+States:
+
+- Typowy (VR-003, VR-004).
+- Dodawanie projektu: formularz z walidacją pustej nazwy przy polu. Przy błędzie zapisu formularz zostaje wypełniony z komunikatem i możliwością ponowienia (Flow-001).
+- Podobny projekt: pod polem Nazwa podpowiedź „Podobny projekt już istnieje” z linkiem do karty. Zapis pozostaje możliwy.
+- Brak wyników: komunikat z treścią zapytania i/lub nazwą filtra oraz przyciskiem „Wyczyść wyszukiwanie i filtr”.
+- Pusty rejestr: komunikat z akcją „Dodaj projekt”.
+- Błąd odczytu: komunikat z informacją, że błąd nie oznacza pustego rejestru.
+- Zapisywanie: przycisk zapisu zablokowany z etykietą postępu. Sukces dopiero po potwierdzeniu.
+
+Interaction Notes:
+
+- Filtr działa natychmiast. Wyszukiwanie filtruje podczas pisania.
+- Podobna nazwa przy dodawaniu może wyświetlić podpowiedź „Podobny projekt już istnieje” z linkiem do karty. Zapis nie jest blokowany (F-001).
+
+Responsive Notes:
+
+- Telefon: wiersz zmienia się w blok (nazwa ze statusem, skrót stanu, następny krok, autor i czas). Filtry przewijają się poziomo bez widocznego paska.
+
+Accessibility Notes:
+
+- Filtr jako `radiogroup` z `aria-checked`. Pole wyszukiwania ma ukrytą etykietę. Komunikat walidacji jest powiązany z polem (`aria-invalid`).
+
+References:
+
+- Linear – zwarte wiersze projektów i odznaki statusu.
+
+Open Questions:
+
+- Brak.
+
+### S-003 - Karta projektu
+
+Purpose:
+
+Pozwolić właścicielowi w kilka sekund ustalić, gdzie skończył i co zrobić dalej, a następnie prowadzić kroki, historię i kontekst projektu.
+
+Primary Users:
+
+- Właściciel (zapisy agenta są tu widoczne).
+
+Related Product Areas, Features, And Flows:
+
+- Karta projektu, F-001, F-003, F-004, F-005, Flow-001, Flow-002, Flow-004, AC-002, AC-006–AC-009, AC-012, AC-019, AC-022.
+
+Layout And Hierarchy:
+
+- Powrót do widoku źródłowego (Dashboard albo Wszystkie projekty).
+- Nagłówek: nazwa, odznaka statusu (klikalna, menu zmiany statusu), metadane: ID z kopiowaniem, odwołanie „Na podstawie: …” (gdy istnieje), data utworzenia. Nie ma osobnego przycisku „Edytuj”: każda sekcja ma własną ikonę edycji. Obok tytułu jest ikona „Zmień nazwę projektu”, która włącza edycję nazwy w miejscu.
+- Pas wznowienia: panel „Bieżący stan” (treść, autor, czas, edycja) i obok wyróżniony panel „Następny krok” z akcją „Oznacz jako wykonany”.
+- Kolumna robocza: „Kroki” (licznik wykonanych, uporządkowana lista z uchwytem przeciągania, checkboxem, numerem, oznaczeniem „Następny”, znacznikiem autora przy wykonanych krokach, menu „…” i polem „Dodaj krok…”) oraz „Historia” (pole nowego wpisu i wpisy z autorem, czasem, oznaczeniem korekty i akcją „Koryguj”).
+- Kolumna kontekstu: Opis, Plan (opcjonalny), Szczegóły i linki (wolny tekst + lista linków z etykietą i domeną). Każda sekcja ma ikonę edycji w nagłówku.
+
+Primary Actions:
+
+- Oznaczenie kroku jako wykonanego lub ponowne otwarcie, dodanie kroku, zmiana kolejności (przeciąganie albo „Przenieś wyżej/niżej” w menu kroku), edycja treści kroku (menu kroku → „Edytuj treść”, edycja w wierszu).
+- Zmiana nazwy (ikona obok tytułu). Pusta nazwa blokuje zapis z komunikatem przy polu (F-001). Konflikt jest obsługiwany jak przy innych polach (AC-012).
+- Edycja bieżącego stanu, opisu, planu, szczegółów i linków. Linki dodaje się i usuwa w trybie edycji sekcji (etykieta + adres).
+- Dodanie wpisu do historii, korekta wpisu.
+- Zmiana statusu, skopiowanie ID, przejście do projektu źródłowego.
+
+Visible Information:
+
+- ID projektu (do powiązania katalogu), odwołanie do źródła, autor i czas każdej zmiany, oznaczenie wpisów skorygowanych z możliwością podejrzenia pierwotnej treści.
+
+States:
+
+- Typowy (VR-005, VR-006).
+- Nowy projekt (sama nazwa, AC-001): bieżący stan „Nie opisano jeszcze…” z akcją „Opisz bieżący stan”, następny krok „Brak kolejnego kroku” z akcją „Dodaj pierwszy krok”, pusta historia „Brak zapisanych aktualizacji”, puste Opis, Plan i Szczegóły z krótką podpowiedzią.
+- Wszystkie kroki wykonane: panel „Wszystkie kroki wykonane” odróżniony od pustej listy, z akcją „Dodaj krok”.
+- Konflikt zapisu pola: w edytowanym polu komunikat i porównanie „Nowsza wersja” (autor i czas) obok „Twoja wersja (niezapisana)”, z akcjami „Zachowaj nowszą”, „Zapisz moją wersję” (świadomy nowy zapis na najnowszej wersji) i „Edytuj na bazie nowszej” (edytor z nowszą treścią, Twoja wersja pozostaje widoczna obok jako odniesienie) (AC-012).
+- Konflikt działania dyskretnego (krok, status): komunikat w wierszu kroku lub przy odznace statusu, np. „Nie oznaczono kroku: w międzyczasie ktoś go ponownie otworzył”, oraz odświeżenie do aktualnego stanu (AC-019).
+- Błąd zapisu: baner błędu nad pasem wznowienia z akcją „Ponów” i informacją, że zmiana jest zachowana (AC-009).
+- Projekt wstrzymany lub zakończony: odznaka statusu w kolorze statusu. Dane pozostają edytowalne dla właściciela. Wpisy agenta po potwierdzeniu wyglądają jak zwykłe wpisy agenta.
+- Ładowanie: szkielety paneli. Nieistniejący projekt: komunikat z powrotem do listy.
+
+Interaction Notes:
+
+- Zaznaczenie kroku przelicza „Następny krok” po potwierdzeniu zapisu. Zmiana jest ogłaszana w regionie `aria-live`.
+- Korekta wpisu otwiera edycję w miejscu. Po zapisie wpis dostaje oznaczenie „Skorygowano”, a pierwotną treść można rozwinąć.
+- Zmiana statusu przez odznakę otwiera menu z czterema statusami.
+- Kopiowanie ID pokazuje krótkie potwierdzenie „Skopiowano”.
+
+Responsive Notes:
+
+- Telefon: jedna kolumna w kolejności: nagłówek, stan, następny krok, kroki, historia, opis, plan, linki. Edycja kroku zajmuje cały wiersz (bez numeru, autora i menu), a przyciski Anuluj i Zapisz są pod polem.
+
+Accessibility Notes:
+
+- Checkbox kroku ma `role="checkbox"`, `aria-checked`, etykietę z treścią kroku i obszar 44×44 px na telefonie i 40×40 px na desktopie. Wszystkie kontrolki karty (powrót, odznaka statusu, kopiowanie ID, odnośnik źródła, pozycje menu, linki, „Skorygowano”) mają te same minima. Uchwyt przeciągania jest dekoracyjny dla czytników. Alternatywą klawiaturową jest menu kroku (`role="menu"`) z „Przenieś wyżej/niżej”. Uchwyt staje się widoczny także przy fokusie wiersza. Pola „Dodaj krok” i „Nowy wpis” mają widoczny fokus na kontenerze. Komunikaty konfliktu i błędu mają rolę `alert`.
+
+References:
+
+- Linear – nagłówek projektu z metadanymi i blok aktualizacji.
+
+Open Questions:
+
+- Brak.
+
+### S-004 - Interakcja przez MCP
+
+Purpose:
+
+Odczyt i zapis kontekstu przez agenta. Nie ma ekranu w panelu.
+
+Primary Users:
+
+- Podłączony agent.
+
+Related Product Areas, Features, And Flows:
+
+- MCP, F-005, Flow-002–Flow-004.
+
+Layout And Hierarchy:
+
+- Nie dotyczy. Treść komunikatów dla agenta określa architektura.
+
+Primary Actions:
+
+- Nie dotyczy w panelu.
+
+Visible Information:
+
+- W panelu: wpisy, bieżący stan i kroki oznaczone przez agenta jako wykonane mają znacznik agenta z nazwą klienta, jeśli jest znana.
+
+States:
+
+- Oczekiwanie na potwierdzenie właściciela nie jest pokazywane w panelu w V1. Potwierdzenie odbywa się w kliencie agenta.
+
+Interaction Notes:
+
+- Brak.
+
+Responsive Notes:
+
+- Nie dotyczy.
+
+Accessibility Notes:
+
+- Nie dotyczy.
+
+References:
+
+- Brak.
+
+Open Questions:
+
+- Brak.
+
+## Cross-Screen Patterns
+
+- Odznaka statusu i znacznik autora wyglądają tak samo na wszystkich ekranach.
+- „Następny krok” ma ten sam akcent na dashboardzie i na karcie.
+- Komunikaty: pusty, brak wyników i błąd mają wspólny komponent z tonem, opisem i jedną akcją.
+- Sukces zapisu jest pokazywany dopiero po potwierdzeniu. Błąd nie czyści danych formularza.
+
+## Deferred Or Out-Of-Scope Screens
+
+- Ustawienia, logowanie i zarządzanie dostępem agentów (sposób uwierzytelniania rozstrzyga architektura).
+- Widok powiązanych katalogów i zarządzanie powiązaniami w panelu (powiązanie jest zapisywane w katalogu przez agenta).
+- Kolejka potwierdzeń agenta w panelu.
+- Usuwanie projektów i eksport (poza V1).
+
+## Handoff To Design System
+
+Komponenty: AppShell, NavItem, StatusBadge, AuthorTag, ProjectCard, ActivityItem, ProjectRow, SearchField, StatusFilter, AddProjectForm, StatePanel, NextStepPanel, StepList/StepItem, HistoryComposer, HistoryEntry, ConflictCompare, Notice, Button, ThemeToggle.
+
+## Handoff To Architecture
+
+- Dashboard potrzebuje listy projektów w realizacji z bieżącym stanem, następnym krokiem, postępem i ostatnią zmianą oraz osobnej listy ostatnich istotnych zmian z opisem, autorem i czasem.
+- Lista potrzebuje wyszukiwania po nazwie i filtra statusu z licznikami.
+- Karta potrzebuje wersjonowania pól do wykrywania konfliktów i zachowania treści pierwotnej skorygowanych wpisów.
+- Panel nie wymaga aktualizacji w czasie rzeczywistym. Wystarczy odświeżenie przy wejściu (Flow-002).
