@@ -2,21 +2,23 @@
 artifact: project-status
 version: 1
 project_status: active
-current_stage: product-functional-spec
+current_stage: design
 created: 2026-12-10
 updated: 2026-12-10
 related:
   - AGENTS.md
   - CLAUDE.md
   - docs/project/brief.md
+  - docs/project/product-spec.md
+  - docs/project/functional-spec.md
 ---
 
 # Project Status
 
 ## Current State
 
-- Current stage: Product / Functional Specification
-- Next action: Use `cc-spec` with `docs/project/brief.md` to define product behavior and verification of the local trial.
+- Current stage: Design
+- Next action: Use `cc-designer` with `docs/project/product-spec.md` and `docs/project/functional-spec.md` to design the dashboard, project list, and project detail flows.
 - Blockers: None identified.
 
 ## Stage Register
@@ -25,7 +27,7 @@ related:
 | --- | --- | --- | --- | --- |
 | Init | complete | `AGENTS.md`, `CLAUDE.md` | 2026-12-10 | Workspace initialized. |
 | Brief | complete | [Brief](brief.md) | 2026-12-10 | Both Claude Code reviews assessed. [Follow-up assessment](reviews/brief-review-2026-12-10-2.md#owner-assessment) recorded. |
-| Product / Functional Specification | not-started | - | - | - |
+| Product / Functional Specification | complete | [Product](product-spec.md), [Functional](functional-spec.md) | 2026-12-10 | Standard Claude Code review and follow-ups assessed. [Final assessment](reviews/product-functional-spec-review-2026-12-10-3.md#owner-assessment) recorded. |
 | Designer | not-started | - | - | - |
 | Architect | not-started | - | - | - |
 | Implementation Plan | not-started | - | - | - |
@@ -42,10 +44,13 @@ related:
 
 ## Recent Updates
 
-- 2026-12-10 - Brief completed after the follow-up review. Product / Functional Specification is the next stage.
-- 2026-12-10 - Claude Code completed the follow-up review with no Must Fix findings.
-- 2026-12-10 - Assessed the first review and clarified the local trial, LAN access, and risks of autonomous updates.
-- 2026-12-10 - Claude Code completed the brief review. Report awaits owner assessment.
-- 2026-12-10 - Owner confirmed agent-initiated updates for existing projects and registering selected projects only on request.
-- 2026-12-10 - Brief started and the initial scope was recorded.
-- 2026-12-10 - Init completed. Brief is the next stage.
+- 2026-12-10 - Product and functional specifications completed after the standard requirements review and follow-ups. Design is the next stage.
+- 2026-12-10 - Claude Code confirmed that the final binding and status clarifications address the follow-up findings.
+- 2026-12-10 - Owner confirmed one card per directory and separately authorized bindings of one card to multiple directories.
+- 2026-12-10 - Claude Code completed the follow-up review and flagged directory binding multiplicity for confirmation.
+- 2026-12-10 - Owner confirmed approvals for writes in paused and completed projects and source linkage for new projects based on a directory copy.
+- 2026-12-10 - Assessed the requirements review and completed in-scope fixes. Two product decisions remain.
+- 2026-12-10 - Claude Code completed the standard requirements review. Report awaits owner assessment.
+- 2026-12-10 - Defined project selection through a stable ID recorded in the linked working directory.
+- 2026-12-10 - Owner accepted autonomous progress, current state, and step completion updates for V1. Status changes require an explicit request.
+- 2026-12-10 - Product and functional specification started.
