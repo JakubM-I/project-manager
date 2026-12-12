@@ -2,9 +2,9 @@
 artifact: project-status
 version: 1
 project_status: active
-current_stage: architecture
+current_stage: implementation-plan
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-12
 related:
   - AGENTS.md
   - CLAUDE.md
@@ -15,14 +15,15 @@ related:
   - docs/project/screen-spec.md
   - docs/project/design-system.md
   - docs/project/asset-manifest.md
+  - docs/project/technical-architecture.md
 ---
 
 # Project Status
 
 ## Current State
 
-- Current stage: Architect
-- Next action: Codex Architect defines the architecture from the approved design artifacts (`design-brief.md`, `screen-spec.md`, `design-system.md`, `asset-manifest.md`).
+- Current stage: Implementation Plan
+- Next action: Use `cc-plan` with `docs/project/technical-architecture.md` to sequence the local Codex trial, Claude Code and Cursor compatibility checks, and the later Zima deployment.
 - Blockers: None identified.
 
 ## Stage Register
@@ -33,7 +34,7 @@ related:
 | Brief | complete | [Brief](brief.md) | 2026-12-10 | Both Claude Code reviews assessed. [Follow-up assessment](reviews/brief-review-2026-12-10-2.md#owner-assessment) recorded. |
 | Product / Functional Specification | complete | [Product](product-spec.md), [Functional](functional-spec.md) | 2026-12-10 | Standard Claude Code review and follow-ups assessed. [Final assessment](reviews/product-functional-spec-review-2026-12-10-3.md#owner-assessment) recorded. |
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-10 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
-| Architect | not-started | - | - | - |
+| Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | not-started | - | - | - |
 | Task Specification / Delivery | not-started | - | - | - |
 | Project Verification / Remediation | not-started | - | - | - |
@@ -48,6 +49,9 @@ related:
 
 ## Recent Updates
 
+- 2026-12-12 - Architecture completed after the confirmed local MCP rollout and Zima migration handoff. Implementation Plan is next.
+- 2026-12-12 - Technical architecture drafted and independently reviewed. Confirm the MCP client and HTTPS for Zima.
+- 2026-12-12 - Architect started from the approved product and design handoff.
 - 2026-12-10 - Designer completed after owner approval of the final mockups. Architect is the next stage.
 - 2026-12-10 - Fixed follow-up review findings; Antigravity confirmation review returned no findings.
 - 2026-12-10 - Follow-up Antigravity design review found no Must Fix; minor findings await owner assessment.
@@ -55,6 +59,3 @@ related:
 - 2026-12-10 - Antigravity design review completed with Must Fix findings (contrast, accessible names, hit areas, missing spec states). Report awaits owner assessment.
 - 2026-12-10 - Owner approved the visual direction; flag mark and favicon accepted, icons and font open source.
 - 2026-12-10 - Full visual design mockups and design artifacts ready for owner review. Mobbin unavailable without a paid plan; public product references used instead.
-- 2026-12-10 - Designer started. MagicPath connected on the owner's personal account.
-- 2026-12-10 - Product and functional specifications completed after the standard requirements review and follow-ups. Design is the next stage.
-- 2026-12-10 - Claude Code confirmed that the final binding and status clarifications address the follow-up findings.
