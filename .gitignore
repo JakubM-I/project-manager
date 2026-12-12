@@ -1,1 +1,10 @@
 .DS_Store
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Local data: the default development SQLite database and its sidecar files
+.local-data/

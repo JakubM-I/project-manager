@@ -17,6 +17,7 @@ related:
   - docs/project/asset-manifest.md
   - docs/project/technical-architecture.md
   - docs/project/implementation-plan.md
+  - docs/project/delivery-log.md
 ---
 
 # Project Status
@@ -24,7 +25,7 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Use `cc-task-spec` for the first M-001 slice in `docs/project/implementation-plan.md`: loopback start, isolated SQLite, first migration, and fresh checkout verification.
+- Next action: Use `cc-task-spec` for M-001-TASK-002, the interactive Codex MCP confirmation probe on synthetic data.
 - Blockers: None identified.
 
 ## Stage Register
@@ -37,7 +38,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-10 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | not-started | - | - | - |
+| Task Specification / Delivery | in-progress | [M-001-TASK-001](../tasks/M-001-local-foundation/M-001-TASK-001-local-start-sqlite-migration.md) | 2026-12-12 | Revision 2 accepted. [DL-002](delivery-log.md#dl-002---m-001-task-001--revision-2) records verification. M-001-TASK-002 is next. |
 | Project Verification / Remediation | not-started | - | - | - |
 
 ## Reviewer Runtime
@@ -50,13 +51,13 @@ related:
 
 ## Recent Updates
 
+- 2026-12-12 - Accepted M-001-TASK-001 revision 2 after local verification. M-001-TASK-002 is next.
+- 2026-12-12 - Prepared owner-approved M-001-TASK-001 revision 2 for Cursor.
+- 2026-12-12 - Verified M-001-TASK-001 revision 1. Recorded two corrections in DL-001 and kept M-001 in progress.
+- 2026-12-12 - Opened the M-001 task register and prepared M-001-TASK-001 revision 1 for Cursor.
 - 2026-12-12 - Implementation plan completed after the follow-up review. Task Specification is next.
 - 2026-12-12 - Claude Code confirmed the three-client gate and identified one operational backup clarification for owner assessment.
 - 2026-12-12 - Owner confirmed full Codex, Claude Code, and Cursor readiness on Mac before Zima. Any emergency exception requires separate approval.
 - 2026-12-12 - Assessed the planning review and strengthened local backups, first-view accessibility, MCP verification, and Zima cutover. Client readiness decision remains.
 - 2026-12-12 - Claude Code completed the standard planning review after owner authorization. Report awaits owner assessment.
 - 2026-12-12 - Plan drafted. Automatic approval review blocked the independent review pending explicit permission to send project documentation to Anthropic.
-- 2026-12-12 - Implementation planning started from the approved architecture.
-- 2026-12-12 - Architecture completed after the confirmed local MCP rollout and Zima migration handoff. Implementation Plan is next.
-- 2026-12-12 - Technical architecture drafted and independently reviewed. Confirm the MCP client and HTTPS for Zima.
-- 2026-12-12 - Architect started from the approved product and design handoff.

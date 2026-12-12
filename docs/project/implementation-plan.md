@@ -61,7 +61,12 @@ Złożoność planowania jest standardowa. Kilka widoków i klientów pracuje na
 
 **Wskazówka do specyfikacji zadań.** Zacząć od minimalnego startu z izolowaną SQLite i dowodem działania. Osobny pakiet domknie próbę interaktywnego MCP.
 
-**Rejestr zadań.** Not started.
+Task Delivery Register:
+
+- Delivery status: in-progress
+- [M-001-TASK-001](../tasks/M-001-local-foundation/M-001-TASK-001-local-start-sqlite-migration.md) — lokalny start, izolowana SQLite i pierwsza migracja; depends on: None; status: accepted
+- M-001-TASK-002 — interaktywna próba potwierdzeń MCP w Codexie na danych testowych; depends on: M-001-TASK-001; status: planned
+- Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 
 ### M-002 - Pierwszy użyteczny przebieg właściciela
 
