@@ -1,6 +1,8 @@
 import express from 'express';
 import { createSessionRouter } from './auth/routes.js';
 import type { OwnerRepository } from './auth/sessions.js';
+import { createProjectRouter } from './projects/routes.js';
+import type { ProjectRepository } from './projects/repository.js';
 
 /** Readiness payload: a fixed status, no database path or project data. */
 export const READINESS_PAYLOAD = { status: 'ok' } as const;
@@ -8,6 +10,8 @@ export const READINESS_PAYLOAD = { status: 'ok' } as const;
 export interface CreateAppOptions {
   /** The owner account and session store, mounted under `/api/session`. */
   readonly owners: OwnerRepository;
+  /** The project records, mounted under `/api/projects`. */
+  readonly projects: ProjectRepository;
   /** The port the process actually listens on, used by the Host and Origin rules. */
   readonly port: number;
   /** Clock override for deterministic checks. */
@@ -26,6 +30,16 @@ export function createApp(options: CreateAppOptions): express.Express {
     '/api/session',
     createSessionRouter({
       repository: options.owners,
+      port: options.port,
+      ...(options.now !== undefined && { now: options.now }),
+    }),
+  );
+
+  app.use(
+    '/api/projects',
+    createProjectRouter({
+      projects: options.projects,
+      owners: options.owners,
       port: options.port,
       ...(options.now !== undefined && { now: options.now }),
     }),
