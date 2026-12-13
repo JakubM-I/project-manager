@@ -84,6 +84,20 @@ related:
 - Impact and action: M-002 pozostaje w toku. M-002-TASK-002 zależy od zaakceptowanego kontraktu sesji. Korekta zawiera się w bieżącym zadaniu.
 - Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
 
+## DL-008 - M-002-TASK-002 / revision 2
+
+- Milestone: M-002
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Zwykły start osiągnął gotowość. Na SQLite zweryfikowano `001`–`003`, aktualizację bazy z projektem o starszym ID i odczyt z zachowaną sesją. Brak `003` przerwał start przed otwarciem nowej bazy. Błąd na końcu `003` wycofał modyfikacje tabel i wpis wersji.
+- Verification evidence: skrypt HTTP na loopback wysłał `\uD800` i `\uDC00` osobno w `name`, `description` i `currentState`. Każde żądanie zwróciło `400 invalid_request` oraz `Cache-Control: no-store`. Niezależny odczyt `projects` i `project_create_command` wykazał brak zmian. Dla każdej próby poprawione żądanie z tym samym kluczem zwróciło `201`, odczyt tę samą treść, a ponowienie ten sam obiekt. Polskie znaki, emoji w limicie, nowe linie i celowo wpisany `U+FFFD` zachowały treść.
+- Verification evidence: lista obejmowała wszystkie statusy i miała deterministyczną kolejność. Pięć równoległych utworzeń dało jedno `201` i cztery `200` z tym samym ID. Konflikt treści zwrócił `409`, a błąd zapisu rekordu polecenia wycofał projekt oraz pozwolił ponowić zapis z tym samym kluczem. Odtworzenie wyniku zadziałało po restarcie i ponownym logowaniu. Potwierdzono odmowy `401`/`403`, `404` dla nieistniejącego ID, walidację, `413` i `415` oraz `500` dla błędu bazy.
+- Delivery decision: spełniono A–C i domknięto DL-007. [Wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-002-protected-project-http.md#verification-result--m-002-task-002--revision-2).
+- Deviations: katalog roboczy zawierał dodatkową obsługę błędu dekodowania adresu w `src/projects/routes.ts`, poza zakresem rewizji 2. Próby powtórzono na wersji zachowującej trasy z rewizji 1 i poprawioną walidację tekstu. Ta wersja stanowi zawartość odbioru. Dodatkowa obsługa adresu pozostała w katalogu roboczym.
+- Downstream implications: applied
+- Impact and action: M-002 pozostaje w toku. Kontrakt projektów jest dostępny dla M-002-TASK-003. Przed specyfikacją powłoki obowiązuje przygotowanie zasobów, środowiska weryfikacji i referencji wizualnej logowania opisane w M-002.
+- Next action: `cc-task-spec` dla M-002-TASK-003 po przygotowaniu wejść opisanych w planie.
+
 ## DL-006 - M-002-TASK-001 / revision 2
 
 - Milestone: M-002
@@ -97,3 +111,17 @@ related:
 - Downstream implications: applied
 - Impact and action: M-002 pozostaje w toku. M-002-TASK-002 może użyć wspólnej ochrony właściciela i kontraktu sesji. Polecenie `owner:init` i lokalne ustawienia sesji należy uwzględnić przy uzgodnieniu rejestru przeniesienia na Zimę po zamknięciu M-002.
 - Next action: `cc-task-spec` dla M-002-TASK-002.
+
+## DL-007 - M-002-TASK-002 / revision 1
+
+- Milestone: M-002
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64 przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` oraz `npm run build`. Zwykły proces wystartował z `001`–`003`. Baza po `002` zachowała projekt o wcześniejszym, zakodowanym w adresie ID i umożliwiła odczyt z dotychczasową sesją. Build bez `003` nie otworzył nowej bazy. Celowy błąd na końcu migracji `003` wycofał zmiany schematu oraz wpis migracji.
+- Verification evidence: na porcie loopback udane były pusta lista, utworzenie z samą nazwą, wszystkie cztery statusy, opcjonalne pola z nową linią, limity poprawnych znaków spoza BMP, odczyt oraz sortowanie. Potwierdzono ponowienie po restarcie i nowym logowaniu, konflikt treści `409`, pięć równoległych wywołań zakończonych jednym `201` i czterema `200`, oraz użycie wcześniejszego wyniku po zmianie projektu w bazie testowej. Trigger odrzucający zapis polecenia wykazał wycofanie wpisu projektu i możliwość ponowienia z tym samym kluczem.
+- Verification evidence: niezależny odczyt SQLite potwierdził brak zapisu dla odmów `401` i `403` oraz dla zwykłych błędów wejścia `400`, `413` i `415`. Nieznane ID zwróciło `404`, a błąd odczytu SQLite zwrócił `500`.
+- Delivery decision: w trzech osobnych żądaniach z `\uD800` w `name`, `description` i `currentState` odpowiedź utworzenia i ponowienia zawierała niesparowany surogat. Odczyt tego samego pola zwracał `U+FFFD`. Ta rozbieżność narusza zgodność odpowiedzi utworzenia z zapisanym projektem. [Wniosek o korektę](../tasks/M-002-owner-flow/M-002-TASK-002-protected-project-http.md#verification-result--m-002-task-002--revision-1).
+- Deviations: zakres dostawy ustalono z różnic w katalogu roboczym. W wątku nie było oddzielnego raportu Cursor. Próby dotyczyły wewnętrznego HTTP na danych syntetycznych.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. Panel w M-002-TASK-003 czeka na zaakceptowany kontrakt tworzenia i odczytu projektu.
+- Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.

@@ -8,6 +8,7 @@ import {
   resolveMigrationsDirectory,
   runMigrations,
 } from './db/migrations.js';
+import { ProjectRepository } from './projects/repository.js';
 
 interface RunningServer {
   readonly server: Server;
@@ -37,7 +38,11 @@ function startServer(): RunningServer {
   }
 
   const owners = new OwnerRepository(database);
-  const server = createApp({ owners, port: config.port }).listen(config.port, config.host);
+  const projects = new ProjectRepository(database);
+  const server = createApp({ owners, projects, port: config.port }).listen(
+    config.port,
+    config.host,
+  );
 
   server.on('error', (error) => {
     database.close();

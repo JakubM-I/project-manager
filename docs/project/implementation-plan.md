@@ -86,7 +86,7 @@ Task Delivery Register:
 
 - Delivery status: in-progress
 - [M-002-TASK-001](../tasks/M-002-owner-flow/M-002-TASK-001-local-owner-session.md) — lokalne konto właściciela, sesja i ochrona wewnętrznego HTTP; depends on: M-001-TASK-001; status: accepted
-- M-002-TASK-002 — trwałe tworzenie, lista i odczyt projektu po ID przez chronione HTTP; depends on: M-002-TASK-001; status: planned
+- [M-002-TASK-002](../tasks/M-002-owner-flow/M-002-TASK-002-protected-project-http.md) — trwałe tworzenie, lista i odczyt projektu po ID przez chronione HTTP; depends on: M-002-TASK-001; status: accepted
 - M-002-TASK-003 — powłoka z A-001–A-004 i przebieg od logowania przez dodanie projektu do karty; depends on: M-002-TASK-001, M-002-TASK-002; status: planned
 - Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 
