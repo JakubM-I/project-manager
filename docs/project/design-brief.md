@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-13
 sources:
   - Rozmowa z właścicielem projektu w sesji Claude Code, 2026-12-10
   - https://www.magicpath.ai/files/481890422722015232
@@ -77,7 +77,7 @@ Ruch ograniczony do krótkich przejść koloru i cienia (≤150 ms, ease-out) or
 
 ## UX Structure
 
-Dwa miejsca w nawigacji głównej: Dashboard i Wszystkie projekty. Karta projektu jest widokiem szczegółowym otwieranym z obu miejsc, z powrotem do widoku, z którego ją otwarto. Dodawanie projektu odbywa się na liście, w rozwijanym formularzu. Szczegóły w [screen-spec.md](screen-spec.md).
+Dwa miejsca w nawigacji głównej: Dashboard i Wszystkie projekty. Karta projektu jest widokiem szczegółowym otwieranym z obu miejsc, z powrotem do widoku, z którego ją otwarto. Dodawanie projektu odbywa się na liście, w rozwijanym formularzu. Przed panelem właściciel widzi osobny ekran logowania z jednym polem hasła. Szczegóły w [screen-spec.md](screen-spec.md).
 
 ## References And Inspiration
 
@@ -114,8 +114,12 @@ Każdy komponent ma u góry przerywaną ramkę „Podgląd stanu”. Służy ona
 | VR-005 | S-003 Karta projektu, desktop, typowy (także: nowy projekt – sama nazwa, wszystkie kroki wykonane, konflikt zapisu, błąd zapisu; menu kroku przez „…”) | https://designs.magicpath.ai/v1/steadily-storm-1138 |
 | VR-006 | S-003 Karta projektu, mobile, te same stany | https://designs.magicpath.ai/v1/happily-sky-2775 |
 | VR-007 | Ciemny motyw – przełącznik w każdym komponencie (ikona księżyca/słońca) | jak wyżej |
+| VR-008 | S-005 Logowanie, desktop 1440 px, początkowy (także: fokus pola, fokus przycisku, logowanie w toku, błędne hasło, aplikacja niedostępna) | https://designs.magicpath.ai/v1/fresh-meadow-9966 |
+| VR-009 | S-005 Logowanie, mobile 390 px, te same stany | https://designs.magicpath.ai/v1/glad-room-2552 |
 
 Przy cytowaniu stanu używaj formy `VR-005 / Konflikt zapisu`.
+
+Właściciel zatwierdził VR-008 i VR-009 2026-12-13. Ich stany można otworzyć bezpośrednio, dopisując do linku `?embed=true#stan=<stan>`, a dla ciemnego motywu także `&motyw=dark`. Wartości: `initial`, `focus-field`, `focus-button`, `loading`, `wrong`, `unavailable`. Przykład: [VR-008 / Błędne hasło, ciemny](https://designs.magicpath.ai/v1/fresh-meadow-9966?embed=true#stan=wrong&motyw=dark).
 
 ## Assumptions To Validate
 
@@ -124,7 +128,7 @@ Przy cytowaniu stanu używaj formy `VR-005 / Konflikt zapisu`.
 
 ## Open Design Decisions
 
-- Brak. Właściciel zatwierdził kierunek wizualny i końcowe makiety 2026-12-10.
+- Brak. Właściciel zatwierdził kierunek wizualny i końcowe makiety 2026-12-10, a ekran logowania S-005 (VR-008, VR-009) 2026-12-13.
 
 ## Handoff To Screen Spec
 

@@ -125,3 +125,47 @@ related:
 - Downstream implications: pending
 - Impact and action: M-002 pozostaje w toku. Panel w M-002-TASK-003 czeka na zaakceptowany kontrakt tworzenia i odczytu projektu.
 - Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-009 - M-002-TASK-003 / revision 1
+
+- Milestone: M-002
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w izolowanej kopii `npm ci`, `npm run typecheck` i `npm run build` przeszły. Po starcie z `dist/server.js` Express podaje panel i wewnętrzny JSON na wspólnym originie. Sprawdzono `/healthz`, `/api` z nieznaną trasą, zachowanie `/mcp` i bezpośrednie otwarcie adresu karty. W kopii użyto `src/projects/routes.ts` z `8026881`, zgodnie z kontraktem.
+- Verification evidence: Playwright na Chromium z osobną SQLite zaliczył kolejność klawiatury, puste zgłoszenie, odmowę z fokusem przy haśle, niedostępność, logowanie i wylogowanie. Przeszły też powrót do karty po wygaśnięciu sesji, ładowanie i ponowienie odczytu listy, nieistniejący projekt, kopiowanie ID i zachowanie motywu po odświeżeniu i wylogowaniu. Sprawdzono działanie bez zewnętrznych zasobów oraz brak poziomego przewijania testowanych ekranów przy 390, 767, 768, 1279, 1280 i 1440 px.
+- Verification evidence: próba z samą nazwą zwróciła `400 invalid_request`. Przechwycone żądanie zawierało `description: null` i `currentState: null`, a w SQLite było zero projektów. Bezpośredni zapis API z samą nazwą zwrócił `201`. Dla formularza z opcjonalnymi polami przechwycono `201` po zatwierdzonym zapisie i przerwano dostarczenie odpowiedzi. Powtórzenie użyło tego samego klucza, a SQLite zawierała jeden projekt Planowany. Karta pozostała dostępna po restarcie.
+- Verification evidence: przy 390 i 1440 px zapisano porównania jasne i ciemne z VR-003–VR-009 dla formularza, karty oraz błędu logowania. Obliczone tło głównego przycisku logowania było przezroczyste, a wzorce używają pełnego tła akcentu. Axe `4.14.1` zgłosił `landmark-one-main` na logowaniu, `label-content-name-mismatch` dla przycisku kopiowania ID i `landmark-unique` na karcie desktopowej. Lista i formularz nie zgłosiły naruszeń axe w zbadanych ujęciach.
+- Delivery decision: B i C wymagają korekt formularza, stylów głównych przycisków i semantyki dostępności. [Zakres korekty](../tasks/M-002-owner-flow/M-002-TASK-003-owner-panel.md#verification-result--m-002-task-003--revision-1).
+- Deviations: odbiór oparto na kodzie w katalogu roboczym i niezależnym środowisku testowym. Dodatkowa obsługa parametrów tras projektu pozostaje poza zakresem. Porównanie obejmuje Chromium i syntetyczne dane. Odbiór właściciela pozostaje na etap po korekcie.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. Korekta zawiera się w M-002-TASK-003, bez zmiany zaakceptowanego API.
+- Next action: po akceptacji korekty `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-010 - M-002-TASK-003 / revision 2
+
+- Milestone: M-002
+- Outcome: blocked
+- Date: 2026-12-13
+- Verification evidence: w izolowanej kopii przeszły instalacja, typecheck, build i start Express z gotowym panelem. Chromium z testową SQLite przeszedł logowanie, wylogowanie i powrót do karty po wygaśnięciu sesji. Zapis samej nazwy dał projekt Planowany. Po utracie odpowiedzi ponowienie użyło tego samego klucza, a karta była nadal dostępna po restarcie i odświeżeniu.
+- Verification evidence: axe zwrócił zero naruszeń w 16 kombinacjach widoku, motywu i szerokości. Główne przyciski miały kontrast tekstu co najmniej 5,66:1. Przy 390 i 1440 px w obu motywach przygotowano porównania z makietami i przekazano właścicielowi podglądy do odbioru. [Wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-003-owner-panel.md#verification-result--m-002-task-003--revision-2).
+- Delivery decision: korekty techniczne z DL-009 potwierdzone. Odbiór czeka na decyzję właściciela o zgodności wizualnej.
+- Deviations: poza próbą była lokalna zmiana w `src/projects/routes.ts`. Weryfikacja szerokości mobilnej odbyła się w Chromium, a pełna próba mobilnego Safari lub telefonu pozostaje w M-003.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. Właściciel ocenia podglądy logowania, formularza i karty.
+- Next action: po decyzji właściciela wznowić odbiór M-002-TASK-003.
+
+## DL-011 - M-002-TASK-003 / revision 2
+
+- Milestone: M-002
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: [DL-010](#dl-010---m-002-task-003--revision-2) i [wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-003-owner-panel.md#verification-result--m-002-task-003--revision-2) dokumentują sprawdzenie buildu, przebiegu logowania i zapisu na SQLite, ponowienia bez duplikatu oraz dostępności obu motywów.
+- Delivery decision: właściciel zatwierdził wygląd panelu 2026-12-13 po udostępnieniu podglądów logowania, formularza i karty. Kryteria A–C spełniono. Korekty z DL-009 i oczekiwanie na akceptację z DL-010 są zamknięte.
+- Deviations: lokalna zmiana w `src/projects/routes.ts` pozostaje odrębną pracą roboczą. Pełny odbiór mobilnego Safari lub telefonu pozostaje w M-003.
+- Downstream implications: applied
+- Impact and action: w [rejestrze przeniesienia na Zimę](technical-architecture.md#rejestr-zmian-przy-przeniesieniu-na-zimę) zapisano wspólny start panelu i API, migracje `001`–`003` oraz warunki przeniesienia konta i sesji. Zakres M-003 uwzględnia dashboard jako docelowe wejście do panelu i pełną próbę mobilną.
+- Next action: `cc-task-spec` dla M-003.
+
+## Zakończenie kamienia M-002
+
+- Zaakceptowano M-002-TASK-001 w DL-006, M-002-TASK-002 w DL-008 i M-002-TASK-003 w DL-011. Żadna otwarta zależność z tych zadań nie blokuje specyfikacji M-003.
