@@ -4,6 +4,7 @@ import express from 'express';
 import { createSessionRouter } from './auth/routes.js';
 import type { OwnerRepository } from './auth/sessions.js';
 import { projectRoot } from './config.js';
+import { createProjectFieldRouter } from './projects/field-routes.js';
 import { createProjectRouter } from './projects/routes.js';
 import type { ProjectRepository } from './projects/repository.js';
 
@@ -95,6 +96,16 @@ export function createApp(options: CreateAppOptions): express.Express {
     '/api/session',
     createSessionRouter({
       repository: options.owners,
+      port: options.port,
+      ...(options.now !== undefined && { now: options.now }),
+    }),
+  );
+
+  app.use(
+    '/api/projects',
+    createProjectFieldRouter({
+      projects: options.projects,
+      owners: options.owners,
       port: options.port,
       ...(options.now !== undefined && { now: options.now }),
     }),

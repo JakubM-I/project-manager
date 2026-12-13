@@ -112,7 +112,7 @@ Task Delivery Register:
 
 - Delivery status: in-progress
 - [M-003-TASK-001](../tasks/M-003-project-workspace/M-003-TASK-001-project-list-search-filters.md) — wyszukiwanie po nazwie i filtr statusu na liście; depends on: M-002-TASK-003; status: accepted
-- M-003-TASK-002 — edycja pól karty, planu i statusu oraz konflikty pól i statusu; depends on: M-003-TASK-001; status: planned
+- [M-003-TASK-002](../tasks/M-003-project-workspace/M-003-TASK-002-project-card-editing.md) — edycja pól karty, planu i statusu oraz konflikty pól i statusu; depends on: M-003-TASK-001; status: accepted
 - M-003-TASK-003 — prowadzenie kroków, ich kolejność, konflikty i wspólny następny krok na karcie i liście; depends on: M-003-TASK-002; status: planned
 - M-003-TASK-004 — historia, autorzy, korekty i bezpieczne ponawianie aktualizacji; depends on: M-003-TASK-003; status: planned
 - M-003-TASK-005 — dashboard jako wejście, ostatnia aktywność, podsumowania i powrót do widoku źródłowego; depends on: M-003-TASK-001, M-003-TASK-003, M-003-TASK-004; status: planned
