@@ -4,7 +4,7 @@ version: 1
 status: ready-for-task-specification
 stage: implementation-plan
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-13
 sources:
   - docs/project/functional-spec.md
   - docs/project/asset-manifest.md
@@ -63,9 +63,9 @@ Złożoność planowania jest standardowa. Kilka widoków i klientów pracuje na
 
 Task Delivery Register:
 
-- Delivery status: in-progress
+- Delivery status: complete
 - [M-001-TASK-001](../tasks/M-001-local-foundation/M-001-TASK-001-local-start-sqlite-migration.md) — lokalny start, izolowana SQLite i pierwsza migracja; depends on: None; status: accepted
-- M-001-TASK-002 — interaktywna próba potwierdzeń MCP w Codexie na danych testowych; depends on: M-001-TASK-001; status: planned
+- [M-001-TASK-002](../tasks/M-001-local-foundation/M-001-TASK-002-mcp-confirmation-probe.md) — interaktywna próba potwierdzeń MCP w Codexie na danych testowych; depends on: M-001-TASK-001; status: accepted
 - Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 
 ### M-002 - Pierwszy użyteczny przebieg właściciela

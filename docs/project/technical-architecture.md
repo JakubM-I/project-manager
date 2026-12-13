@@ -4,7 +4,7 @@ version: 1
 status: ready-for-implementation-planning
 stage: architecture
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-13
 sources:
   - docs/project/functional-spec.md
   - docs/project/design-source/
@@ -169,10 +169,11 @@ Uzupełniać w trakcie fazy pierwszej przy każdej zmianie zależnej od środowi
 
 | Obszar | Faza 1 na Macu | Zmiana w fazie 2 i sprawdzenie |
 | --- | --- | --- |
-| Runtime i start | Proces uruchamiany lokalnie, build odtwarzalny z lockfile | Ustalić OS i architekturę Zimy, przypiąć obraz, potwierdzić Compose i restart po uruchomieniu hosta. |
-| Adres, sieć i TLS | Loopback, adres skonfigurowany centralnie | Ustalić adres LAN, proxy i zaufanie certyfikatu. Podmienić adres bazowy, dopuścić wymagane Host i Origin, włączyć ciasteczka Secure i sprawdzić telefon. |
-| Dane, zasoby i backup | Lokalna ścieżka SQLite i kopia próbna | Ustalić wolumen, uprawnienia, miejsce kopii i harmonogram. Przenieść snapshot, sprawdzić wpisy, historię, ID i relacje, a następnie wykonać próbę odtworzenia. Font, SVG i ikony dostarcza ten sam build. |
+| Runtime i start | Codex zweryfikował Node `26.8.1` i npm `11.19.0` na macOS arm64. Start aplikacji po `npm ci`, `npm run build` i `npm start`. Gotowość na `/healthz`. | Ustalić OS i architekturę Zimy, przypiąć obraz, zweryfikować sterownik SQLite na docelowym Linuxie, potwierdzić Compose i restart po uruchomieniu hosta. |
+| Adres, sieć i TLS | Aplikacja domyślnie słucha na `127.0.0.1:3100`. `PM_PORT` zmienia port. | Ustalić adres LAN, proxy i zaufanie certyfikatu. Podmienić adres bazowy, dopuścić wymagane Host i Origin, włączyć ciasteczka Secure i sprawdzić telefon. |
+| Dane, zasoby i backup | Domyślna baza to `.local-data/dev/project-manager.sqlite`. `PM_DB_PATH` przyjmuje ścieżkę bezwzględną. Codex sprawdził migrację `001` w izolowanej bazie. | Ustalić wolumen, uprawnienia, miejsce kopii i harmonogram. Przenieść snapshot, sprawdzić wpisy, historię, ID i relacje, a następnie wykonać próbę odtworzenia. Font, SVG i ikony dostarcza ten sam build. |
 | Właściciel, klienci i powiązania | Lokalne konfiguracje klientów, poświadczenia i rejestracje używane w próbie | Ustawić adres MCP i zaufanie TLS per klient. Zachować identyfikatory autorów w historii. Wznowić logowanie właściciela, a urządzenia lub tokeny zarejestrować ponownie, jeśli dokumentowana migracja nie zachowuje ich powiązań. Sprawdzić dotychczasowe ID i powiązania z katalogami bez tworzenia nowych kart. |
+| Próba potwierdzenia MCP | `npm run start:mcp-probe` używa `PM_PORT`, jednorazowego `PM_MCP_PROBE_TOKEN` i osobnej tymczasowej SQLite. Codex przygotowuje próbę i usuwa jej dane oraz konfigurację klienta po odbiorze. | Na Zimie użyć docelowego MCP. Codex zweryfikuje usunięcie kodu próby po zastąpieniu go implementacją M-004. |
 | Przełączenie i powrót | Udany odbiór aplikacji i zachowana kopia | Zamrozić zapisy, zachować kopię wycofania, przełączyć klientów i sprawdzić odczyt oraz zapis po restarcie przy wyłączonym Macu. Po rzeczywistych zapisach na Zimie chronić aktualny stan przed cofnięciem. |
 
 ## Developer Tooling And Setup

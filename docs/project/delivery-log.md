@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-12
+updated: 2026-12-13
 related:
   - docs/project/implementation-plan.md
 ---
@@ -35,3 +35,37 @@ related:
 - Downstream implications: applied
 - Impact and action: zamknięto zależność z DL-001. Do rejestru przeniesienia przy zamknięciu M-001 wykorzystać Node 26.8.1, npm 11.19.0, `npm run build`, `npm start`, domyślne `127.0.0.1:3100`, `PM_PORT`, absolutne nadpisanie `PM_DB_PATH` oraz domyślne `.local-data/dev/project-manager.sqlite`. Żaden sekret nie jest potrzebny do tego zakresu. Sprawdzenie docelowego Linuxa pozostaje w M-006.
 - Next action: `cc-task-spec` dla `M-001-TASK-002` po zaakceptowanym punkcie kontrolnym na `dev`.
+
+## DL-003 - M-001-TASK-002 / revision 1
+
+- Milestone: M-001
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS z Node `26.8.1` i npm `11.19.0` przeszły `npm ci --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Pierwsza instalacja w trybie offline zatrzymała się na braku Vitest `5.1.2` w cache. Kolejna instalacja użyła rejestru publicznego.
+- Verification evidence: niezależny skrypt Node uruchomił zwykły proces oraz próbę MCP na osobnych portach loopback i odczytał obie bazy przez `better-sqlite3` w trybie tylko do odczytu. Przeszły regresja gotowości i migracji, brak `/mcp` przy zwykłym starcie, odmowa startu próby bez tokenu, odrzucenie obcych `Host` i `Origin` oraz brak wspólnego schematu w bazach. `lsof` pokazał pliki SQLite procesu próby ograniczone do jego prywatnego katalogu.
+- Verification evidence: klient SDK `2.5.0` rozmawiał przez `2025-11-25` i `2026-07-28`. W obu przebiegach klient odkrył jedno narzędzie. Własny formularz klienta kontrolnego potwierdził syntetyczny zapis, a ponowienie zwróciło ten sam czas zapisu i jeden rekord. Odmowa, anulowanie, brak możliwości formularza, podanie niewłaściwego ID w odpowiedzi oraz nadmiarowy argument `approved: true` nie zapisały rekordu. Odpowiedź wysłana po 121 sekundach zwróciła `expired` bez mutacji w obu wersjach transportu. W pierwszej próbie wygaśnięcia limit klienta zakończył wcześniej starszą sesję. Powtórzenie z poprawnie ustawionym limitem 145 sekund sprawdziło wynik serwera.
+- Verification evidence: właściciel w lokalnej aplikacji ChatGPT/Codex `26.1209.22210` (build `38863`) zaakceptował formularz dla `probe-accept1` i odrzucił osobny dla `probe-decline1`. `codex-mcp-client` `0.177.1` zestawił sesję `2025-06-18` i zadeklarował `elicitation.form` oraz `elicitation.url`. Przy pierwszym wywołaniu odczyt SQLite pokazał zero znaczników. Odpowiedź MCP `accept` poprzedziła pojawienie się rekordu. Po drugim wywołaniu dla tego samego ID i po odpowiedzi `decline` baza nadal zawierała wyłącznie `probe-accept1` z tym samym czasem zapisu. Oddzielne okno zgody klienta na wywołanie narzędzia nie stanowiło dowodu zapisu. Lokalny obserwator rejestrował tylko wybrane metadane protokołu, a zapytania do SQLite działały niezależnie.
+- Delivery decision: bezpośrednia próba `createProbeGuard` wykazała, że nagłówek `Origin` z lokalnym adresem i ścieżką lub zapytaniem przechodzi do SDK. Prawidłowe nagłówki HTTP przy porcie `80` są odrzucone. [Wniosek o korektę](../tasks/M-001-local-foundation/M-001-TASK-002-mcp-confirmation-probe.md#verification-result--m-001-task-002--revision-1).
+- Deviations: brak osobnego raportu Cursor w tym wątku. Zakres zmian powiązano z zadaniem na podstawie różnic w `src/mcp-probe/`, manifeście i lockfile.
+- Downstream implications: pending
+- Impact and action: M-001 pozostaje w toku. Właściwe chronione operacje MCP czekają na odbiór próby zgodnie z planem.
+- Next action: właściciel zatwierdza wniosek w DL-003. `cc-task-spec` przygotowuje rewizję 2, po której `cc-task-verify` ponowi odbiór.
+
+## DL-004 - M-001-TASK-002 / revision 2
+
+- Milestone: M-001
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64, Node `26.8.1` i npm `11.19.0` przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Zwykły proces odpowiedział `/healthz` `200`, `POST /mcp` `404`, a SQLite zawierała tabelę z migracji `001`. Próba bez tokenu zakończyła się przed nasłuchem. `lsof` pokazał otwartą osobną bazę próby, a SQLite potwierdziła zachowany schemat bazy kontrolnej wskazanej przez `PM_DB_PATH`.
+- Verification evidence: na wolnym porcie w sesji Streamable HTTP przeszły poprawne `Host` dla `127.0.0.1` i `localhost` z poprawnym `Origin` i bez niego. Obcy host, zły port, obcy schemat, ścieżka, końcowy `/`, zapytanie, fragment, dane logowania, lista originów, `Origin: null` oraz brak lub błędny token dały `403`. Odpowiedź `403` na żądania z niepoprawnym JSON potwierdziła ochronę przed parserem i SDK. Bezpośrednie wywołania `createProbeGuard` dla portu `80` zaliczyły formy bez portu i z `:80` wraz z kontrolą tokenu.
+- Verification evidence: właściciel zaakceptował `probe-r2accept` i odrzucił `probe-r2decline` w aplikacji ChatGPT/Codex `26.1209.22210` (build `38863`). Obserwacja lokalnej sesji odnotowała `codex-mcp-client` `0.177.1`, Streamable HTTP `2025-06-18` oraz `elicitation.form` i `elicitation.url`. Przed pierwszą zgodą SQLite miała zero rekordów. Klient ponowił zaakceptowane wywołanie, po czym przesłał `decline` dla osobnego ID. Końcowe zapytanie SQLite zwróciło jeden rekord z czasem pierwszego zapisu.
+- Verification evidence: klient SDK `2.5.0` w trybach `2025-11-25` i `2026-07-28` odkrył jedno narzędzie, otrzymał zapis po zgodzie oraz potwierdził ten sam czas zapisu po ponowieniu. W obu trybach odmowa, anulowanie, brak możliwości formularza, inne ID w odpowiedzi i nadmiarowy argument zostawiły bazę bez nowego rekordu. Odpowiedź po 121 sekundach dała `expired`. Bazę odczytano niezależnie od odpowiedzi MCP.
+- Delivery decision: spełniono A–D oraz korektę DL-003. [Wynik rewizji 2](../tasks/M-001-local-foundation/M-001-TASK-002-mcp-confirmation-probe.md#verification-result--m-001-task-002--revision-2).
+- Deviations: odbiór oparto na kodzie w katalogu roboczym i niezależnym wykonaniu testów. W wątku dostępne było potwierdzenie zakończenia implementacji przez właściciela.
+- Downstream implications: applied
+- Impact and action: zamknięta korekta DL-003. Zapisano lokalny runtime, ustawienia SQLite i odrębny tryb próby w [rejestrze przeniesienia na Zimę](technical-architecture.md#rejestr-zmian-przy-przeniesieniu-na-zimę). Wynik potwierdza wykonalność dialogu wymaganego przez ADR-003 dla etapu M-004. Odbiór rzeczywistych przepływów, konfiguracji pozostałych klientów i Zimy nastąpi w kolejnych kamieniach.
+- Next action: `cc-task-spec` dla M-002.
+
+## Zakończenie kamienia M-001
+
+- Zaakceptowano M-001-TASK-001 w DL-002 oraz M-001-TASK-002 w DL-004. Nie ma otwartych zależności z tych zadań blokujących specyfikację M-002.
