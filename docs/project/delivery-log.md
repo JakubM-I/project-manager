@@ -194,3 +194,28 @@ related:
 - Downstream implications: none
 - Impact and action: M-003 pozostaje w toku. Wspólne podsumowania kroków i dashboard należą do kolejnych pozycji w rejestrze kamienia.
 - Next action: `cc-task-spec` dla M-003-TASK-002.
+
+## DL-014 - M-003-TASK-002 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: instalacja, typecheck, build i 19 testów Vitest przeszły w odrębnej kopii. Chromium i próby HTTP w dwóch sesjach potwierdziły wszystkie edytory, zapis linków, trwałość po restarcie, konflikty i ich rozstrzygnięcia oraz ponowienie bez kolejnej zmiany wersji. Niezależny odczyt SQLite potwierdził jeden wpis polecenia przy ponowieniu.
+- Verification evidence: po akcji „Edytuj na bazie nowszej” fokus trafił na `body`. Axe wykrył `label-content-name-mismatch` wyzwalacza menu statusu w ośmiu sprawdzonych wariantach. [Wynik rewizji 1](../tasks/M-003-project-workspace/M-003-TASK-002-project-card-editing.md#verification-result--m-003-task-002--revision-1).
+- Delivery decision: C wymaga poprawy fokusu i dostępnej nazwy przycisku statusu. Z dostawy należy wycofać zmianę formularza tworzenia poza zamrożonym zakresem.
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Pełny odbiór w mobilnym Safari lub na telefonie pozostaje w M-003.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta dotyczy karty i zakresu dostawy M-003-TASK-002.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-015 - M-003-TASK-002 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: instalacja, typecheck, build i 19 testów Vitest przeszły. Produkcyjny start na osobnej SQLite, dwie sesje, niezależny odczyt bazy i Playwright potwierdziły trwałą edycję, wersje pól, konflikty i ponowienie bez duplikatu. Przeszedł również regresyjny przebieg tworzenia projektu z samą nazwą i ponowienie po utracie odpowiedzi.
+- Delivery decision: spełniono A–C i domknięto DL-014. Fokus po konflikcie trafia do edytora opisu lub szczegółów, a szkic pozostaje widoczny. Dostępne nazwy odznak przeszły dla wszystkich statusów, a axe zwrócił zero naruszeń w ośmiu wariantach karty i czterech próbach statusu. Formularz tworzenia jest zgodny z bazą. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-002-project-card-editing.md#verification-result--m-003-task-002--revision-2).
+- Deviations: lokalna zmiana `src/projects/routes.ts` pozostała poza próbą. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Karta i atomowy zapis pól są dostępne jako baza dalszego prowadzenia kroków. Migrację `004` i nowe wymagania przy odtwarzaniu należy uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-003.
+- Next action: `cc-task-spec` dla M-003-TASK-003.

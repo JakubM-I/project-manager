@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, ChevronLeft, Copy, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, Copy, RefreshCw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { getProject, isUnauthorized, type ProjectView } from '../api';
+import { getProjectCard, isUnauthorized, type ProjectCardView } from '../api';
+import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
 import { Notice } from '../components/Notice';
 import { OwnerTag } from '../components/OwnerTag';
-import { StatusBadge } from '../components/StatusBadge';
-import { formatCreatedAt } from '../format';
+import { useCardEditing } from '../components/useCardEditing';
+import { formatCardDate, formatUpdatedAt } from '../format';
 import { useCurrentPath, useSession } from '../session';
 
 type CardState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly project: ProjectView }
+  | { readonly kind: 'ready'; readonly card: ProjectCardView }
   | { readonly kind: 'missing' }
   | { readonly kind: 'error' };
 
@@ -92,9 +93,9 @@ function CopyIdButton({ id }: { id: string }) {
  * S-003 in the states this milestone uses: a new project with only a name, a
  * loading card, a read error and an unknown id.
  *
- * The resume band is present in the approved order, with the future plan, steps
- * and history sections showing their approved empty text. Controls that belong
- * to editing, steps and status changes arrive with M-003, so none is shown here.
+ * The card reads the fields together with their versions, so every editor opens
+ * on the version it was shown. Steps and history keep their approved empty
+ * states until M-003-TASK-003 and M-003-TASK-004.
  */
 export function ProjectScreen() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -110,8 +111,8 @@ export function ProjectScreen() {
     setState({ kind: 'loading' });
     void (async () => {
       try {
-        const project = await getProject(projectId);
-        setState(project === null ? { kind: 'missing' } : { kind: 'ready', project });
+        const card = await getProjectCard(projectId);
+        setState(card === null ? { kind: 'missing' } : { kind: 'ready', card });
       } catch (error) {
         if (isUnauthorized(error)) {
           session.requireLogin(returnTo);
@@ -171,48 +172,106 @@ export function ProjectScreen() {
         </Notice>
       )}
 
-      {state.kind === 'ready' && <ProjectCard project={state.project} />}
+      {state.kind === 'ready' && (
+        <ProjectCard
+          card={state.card}
+          projectId={projectId}
+          updateCard={(updater) =>
+            setState((current) =>
+              current.kind === 'ready' ? { kind: 'ready', card: updater(current.card) } : current,
+            )
+          }
+        />
+      )}
     </>
   );
 }
 
-function ProjectCard({ project }: { project: ProjectView }) {
-  const createdAt = formatCreatedAt(project.createdAt);
-  const hasState = project.currentState !== null && project.currentState.length > 0;
+function ProjectCard({
+  card,
+  projectId,
+  updateCard,
+}: {
+  card: ProjectCardView;
+  projectId: string | undefined;
+  updateCard: (updater: (current: ProjectCardView) => ProjectCardView) => void;
+}) {
+  const editing = useCardEditing(card, updateCard, projectId);
+  const createdAt = formatCardDate(card.createdAt);
+  const nameChangedAt = formatUpdatedAt(card.versions.name.updatedAt);
 
   return (
     <>
       <header className="pm-detail-header">
         <div className="pm-detail-title-row">
-          <h1 className="pm-detail-title">{project.name}</h1>
-          <StatusBadge status={project.status} />
+          <ProjectTitle controller={editing.fields.name} name={card.name} />
+          <StatusMenu card={card} status={editing.status} />
         </div>
         <div className="pm-detail-meta">
-          <CopyIdButton id={project.id} />
+          <CopyIdButton id={card.id} />
           {createdAt !== null && (
             <span className="pm-detail-created">
-              Utworzony <time dateTime={project.createdAt ?? undefined}>{createdAt}</time>
+              Utworzony <time dateTime={card.createdAt ?? undefined}>{createdAt}</time>
             </span>
           )}
-          {project.createdBy !== null && (
+          {card.createdBy !== null && (
             <span className="pm-detail-created">
-              <OwnerTag authorId={project.createdBy} />
+              <OwnerTag authorId={card.createdBy} />
+            </span>
+          )}
+          {nameChangedAt !== null && (
+            <span className="pm-detail-created">
+              Nazwa zmieniona{' '}
+              <time dateTime={card.versions.name.updatedAt ?? undefined}>{nameChangedAt}</time>
+              {card.versions.name.updatedBy !== null && (
+                <OwnerTag compact authorId={card.versions.name.updatedBy} />
+              )}
             </span>
           )}
         </div>
       </header>
 
-      <div className="pm-resume-band">
-        <section className="pm-card pm-panel" aria-labelledby="state-h">
-          <h2 id="state-h" className="pm-panel__label">
-            Bieżący stan
-          </h2>
-          {hasState ? (
-            <p className="pm-state-text">{project.currentState}</p>
-          ) : (
-            <p className="pm-panel__empty">Nie opisano jeszcze, gdzie jest projekt.</p>
+      {/* Every save, rejection and conflict is announced from one live region. */}
+      <p className="pm-sr-only" role="status" aria-live="polite">
+        {editing.announcement}
+      </p>
+
+      {editing.saveFailure !== null && (
+        <div role="alert" className="pm-save-banner">
+          <span className="pm-save-banner__icon">
+            <AlertTriangle size={18} strokeWidth={1.5} aria-hidden="true" />
+          </span>
+          <span className="pm-save-banner__text">
+            <strong>Nie potwierdzono zapisu.</strong> Zmiana czeka na ponowienie — nic nie zostało
+            nadpisane, a wpisana treść jest zachowana.
+          </span>
+          {editing.saveFailure.retryable && (
+            <button
+              type="button"
+              className="pm-btn pm-btn--primary pm-focus pm-press"
+              onClick={editing.retrySaveFailure}
+            >
+              <RefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />
+              Ponów
+            </button>
           )}
-        </section>
+          <button
+            type="button"
+            className="pm-btn pm-btn--ghost pm-focus pm-press"
+            onClick={editing.dismissSaveFailure}
+          >
+            Ukryj
+          </button>
+        </div>
+      )}
+
+      <div className="pm-resume-band">
+        <StatePanel
+          controller={editing.fields.currentState}
+          savedValue={card.currentState ?? ''}
+          author={card.versions.currentState.updatedBy}
+          updatedAt={card.versions.currentState.updatedAt}
+        />
 
         <section className="pm-next-panel" aria-labelledby="next-h">
           <h2 id="next-h" className="pm-panel__label">
@@ -253,32 +312,30 @@ function ProjectCard({ project }: { project: ProjectView }) {
           <h2 id="context-h" className="pm-sr-only">
             Kontekst projektu
           </h2>
-          <section className="pm-card pm-section__card" aria-labelledby="desc-h">
-            <h2 id="desc-h" className="pm-section__label">
-              Opis
-            </h2>
-            {project.description !== null && project.description.length > 0 ? (
-              <p className="pm-section__body" style={{ marginTop: 4 }}>
-                {project.description}
-              </p>
-            ) : (
-              <p className="pm-section__empty">Brak opisu.</p>
-            )}
-          </section>
-
-          <section className="pm-card pm-section__card" aria-labelledby="plan-h">
-            <h2 id="plan-h" className="pm-section__label">
-              Plan
-            </h2>
-            <p className="pm-section__empty">Plan jest opcjonalny. Możesz prowadzić same kroki.</p>
-          </section>
-
-          <section className="pm-card pm-section__card" aria-labelledby="links-h">
-            <h2 id="links-h" className="pm-section__label">
-              Szczegóły i linki
-            </h2>
-            <p className="pm-section__empty">Brak szczegółów i linków.</p>
-          </section>
+          <CardSection
+            controller={editing.fields.description}
+            headingId="desc-h"
+            savedValue={card.description ?? ''}
+            author={card.versions.description.updatedBy}
+            updatedAt={card.versions.description.updatedAt}
+            emptyText
+          />
+          <CardSection
+            controller={editing.fields.plan}
+            headingId="plan-h"
+            savedValue={card.plan ?? ''}
+            author={card.versions.plan.updatedBy}
+            updatedAt={card.versions.plan.updatedAt}
+            emptyText
+          />
+          <CardSection
+            controller={editing.fields.details}
+            headingId="links-h"
+            savedValue={card.details}
+            author={card.versions.details.updatedBy}
+            updatedAt={card.versions.details.updatedAt}
+            emptyText
+          />
         </aside>
       </div>
     </>

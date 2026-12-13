@@ -19,6 +19,52 @@ export interface ProjectView {
   readonly createdBy: string | null;
 }
 
+/** One saved link of the "Szczegóły i linki" section, in editor order. */
+export interface ProjectLink {
+  readonly label: string;
+  readonly url: string;
+}
+
+/** The details section text together with its ordered links. */
+export interface ProjectDetails {
+  readonly text: string | null;
+  readonly links: readonly ProjectLink[];
+}
+
+/** Every card field that carries its own version. */
+export const PROJECT_FIELDS = [
+  'name',
+  'description',
+  'currentState',
+  'plan',
+  'details',
+  'status',
+] as const;
+
+export type ProjectField = (typeof PROJECT_FIELDS)[number];
+
+/** The card fields that carry their own text; status is changed from its menu. */
+export type TextProjectField = Exclude<ProjectField, 'status'>;
+
+/** One field's version: `0` with no author and no time means never written. */
+export interface ProjectFieldVersion {
+  readonly version: number;
+  readonly updatedAt: string | null;
+  readonly updatedBy: string | null;
+}
+
+export type ProjectFieldVersions = Record<ProjectField, ProjectFieldVersion>;
+
+/** The stored value of one field, in the shape its command writes it. */
+export type ProjectFieldValue = string | null | ProjectDetails | ProjectStatus;
+
+/** The card read: the list fields plus the fields only the card edits. */
+export interface ProjectCardView extends ProjectView {
+  readonly plan: string | null;
+  readonly details: ProjectDetails;
+  readonly versions: ProjectFieldVersions;
+}
+
 export interface CreateProjectInput {
   readonly name: string;
   readonly status: ProjectStatus;
@@ -66,6 +112,8 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 const STATUS_SET: ReadonlySet<string> = new Set(PROJECT_STATUSES);
 
+const FIELD_SET: ReadonlySet<string> = new Set(PROJECT_FIELDS);
+
 function isOptionalString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
@@ -91,6 +139,99 @@ function readProject(value: unknown): ProjectView | null {
     return null;
   }
   return { id, name, status: status as ProjectStatus, description, currentState, createdAt, createdBy };
+}
+
+function readLink(value: unknown): ProjectLink | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { label, url } = candidate;
+  if (typeof label !== 'string' || typeof url !== 'string') {
+    return null;
+  }
+  return { label, url };
+}
+
+function readDetails(value: unknown): ProjectDetails | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { text, links } = candidate;
+  if (!isOptionalString(text) || !Array.isArray(links)) {
+    return null;
+  }
+  const parsed: ProjectLink[] = [];
+  for (const entry of links) {
+    const link = readLink(entry);
+    if (link === null) {
+      return null;
+    }
+    parsed.push(link);
+  }
+  return { text, links: parsed };
+}
+
+function readVersion(value: unknown): ProjectFieldVersion | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { version, updatedAt, updatedBy } = candidate;
+  if (
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 0 ||
+    !isOptionalString(updatedAt) ||
+    !isOptionalString(updatedBy)
+  ) {
+    return null;
+  }
+  return { version, updatedAt, updatedBy };
+}
+
+function readFieldValue(field: ProjectField, value: unknown): { ok: true; value: ProjectFieldValue } | { ok: false } {
+  if (field === 'status') {
+    return typeof value === 'string' && STATUS_SET.has(value)
+      ? { ok: true, value: value as ProjectStatus }
+      : { ok: false };
+  }
+  if (field === 'details') {
+    const details = readDetails(value);
+    return details === null ? { ok: false } : { ok: true, value: details };
+  }
+  if (field === 'name') {
+    return typeof value === 'string' ? { ok: true, value } : { ok: false };
+  }
+  return isOptionalString(value) ? { ok: true, value } : { ok: false };
+}
+
+/** Reads one card answer including the version of every field. */
+function readCard(value: unknown): ProjectCardView | null {
+  const project = readProject(value);
+  if (project === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { plan, details, versions } = candidate;
+  if (!isOptionalString(plan)) {
+    return null;
+  }
+  const parsedDetails = readDetails(details);
+  if (parsedDetails === null || typeof versions !== 'object' || versions === null) {
+    return null;
+  }
+  const source = versions as Record<string, unknown>;
+  const parsedVersions = {} as Record<ProjectField, ProjectFieldVersion>;
+  for (const field of PROJECT_FIELDS) {
+    const version = readVersion(source[field]);
+    if (version === null) {
+      return null;
+    }
+    parsedVersions[field] = version;
+  }
+  return { ...project, plan, details: parsedDetails, versions: parsedVersions };
 }
 
 function readProjectList(value: unknown): ProjectView[] | null {
@@ -263,6 +404,166 @@ export async function createProject(
   }
   if (response.status === 409) {
     return { result: 'conflict' };
+  }
+  if (response.status === 401) {
+    throw httpFailure(401);
+  }
+  return { result: 'failed' };
+}
+
+/** Reads the card including every field version; `null` is the documented `404`. */
+export async function getProjectCard(id: string): Promise<ProjectCardView | null> {
+  const response = await request(`/api/projects/${encodeURIComponent(id)}/card`);
+  if (response.status === 200) {
+    const card = readCard(await readJson(response));
+    if (card === null) {
+      throw invalidResponse();
+    }
+    return card;
+  }
+  if (response.status === 404) {
+    return null;
+  }
+  throw httpFailure(response.status);
+}
+
+/**
+ * What one field or status command produced, in the terms the editors act on.
+ *
+ * A stale draft answers with the server's current value and version of that one
+ * field; the editor compares both versions and keeps its own draft. A key reused
+ * for a changed command is a separate answer from a stale draft, so the panel can
+ * say which one happened.
+ */
+export type FieldCommandOutcome =
+  | {
+      readonly result: 'saved';
+      readonly field: ProjectField;
+      readonly value: ProjectFieldValue;
+      readonly version: ProjectFieldVersion;
+      readonly card: ProjectCardView;
+    }
+  | {
+      readonly result: 'conflict';
+      readonly field: ProjectField;
+      readonly expectedVersion: number;
+      readonly current: { readonly value: ProjectFieldValue; readonly version: ProjectFieldVersion };
+    }
+  | { readonly result: 'idempotency-conflict' }
+  | { readonly result: 'rejected' }
+  | { readonly result: 'missing' }
+  | { readonly result: 'failed' };
+
+/** Reads one saved or conflicting field answer, or `null` when its shape breaks. */
+function readSavedField(value: unknown): FieldCommandOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const field = candidate['field'];
+  const version = readVersion(candidate['version']);
+  const card = readCard(candidate['card']);
+  if (typeof field !== 'string' || !FIELD_SET.has(field) || version === null || card === null) {
+    return null;
+  }
+  const fieldValue = readFieldValue(field as ProjectField, candidate['value']);
+  if (!fieldValue.ok) {
+    return null;
+  }
+  return {
+    result: 'saved',
+    field: field as ProjectField,
+    value: fieldValue.value,
+    version,
+    card,
+  };
+}
+
+function readConflict(value: unknown): FieldCommandOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const field = candidate['field'];
+  const expectedVersion = candidate['expectedVersion'];
+  const current = candidate['current'];
+  if (
+    typeof field !== 'string' ||
+    !FIELD_SET.has(field) ||
+    typeof expectedVersion !== 'number' ||
+    typeof current !== 'object' ||
+    current === null
+  ) {
+    return null;
+  }
+  const currentCandidate = current as Record<string, unknown>;
+  const version = readVersion(currentCandidate['version']);
+  if (version === null) {
+    return null;
+  }
+  const fieldValue = readFieldValue(field as ProjectField, currentCandidate['value']);
+  if (!fieldValue.ok) {
+    return null;
+  }
+  return {
+    result: 'conflict',
+    field: field as ProjectField,
+    expectedVersion,
+    current: { value: fieldValue.value, version },
+  };
+}
+
+/**
+ * Sends one field or status command with the key the editor kept for exactly
+ * this value and base version.
+ *
+ * The body carries only the edited value and the version the draft was read
+ * from; the project, the field and the clock are the server's. `200` covers both
+ * a fresh write and the replay of a lost answer, so a retry never bumps the
+ * version twice.
+ */
+export async function saveField(
+  projectId: string,
+  field: ProjectField,
+  value: unknown,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<FieldCommandOutcome> {
+  const path =
+    field === 'status'
+      ? `/api/projects/${encodeURIComponent(projectId)}/status`
+      : `/api/projects/${encodeURIComponent(projectId)}/fields/${field}`;
+
+  const response = await request(path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': idempotencyKey,
+      ...MUTATION_HEADERS,
+    },
+    body: JSON.stringify({ value, expectedVersion }),
+  });
+
+  if (response.status === 200) {
+    const saved = readSavedField(await readJson(response));
+    if (saved === null) {
+      throw invalidResponse();
+    }
+    return saved;
+  }
+  if (response.status === 409) {
+    const answer = await readJson(response);
+    const conflict = readConflict(answer);
+    if (conflict !== null) {
+      return conflict;
+    }
+    return { result: 'idempotency-conflict' };
+  }
+  if (response.status === 400) {
+    return { result: 'rejected' };
+  }
+  if (response.status === 404) {
+    return { result: 'missing' };
   }
   if (response.status === 401) {
     throw httpFailure(401);

@@ -1140,6 +1140,7 @@ select.pm-input {
 .pm-detail-created {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 40px;
   padding: 0 4px;
 }
@@ -1179,6 +1180,10 @@ select.pm-input {
   margin-top: 4px;
   font-size: 14px;
   color: var(--pm-text-3);
+}
+
+.pm-panel__action {
+  margin-top: 12px;
 }
 
 .pm-next-panel {
@@ -1277,6 +1282,411 @@ select.pm-input {
   font-size: 14px;
   color: var(--pm-text-2);
 }
+
+/* ---------- Card editing (S-003) ---------- */
+
+/*
+ * A section's pencil sits in its header, opposite the label, so every field is
+ * edited from the place that already names it. The button keeps the 44/40 px
+ * target while the icon stays at the section's own size.
+ */
+.pm-section__head,
+.pm-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pm-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  color: var(--pm-text-2);
+}
+
+.pm-icon-btn:hover {
+  background: var(--pm-surface-2);
+}
+
+.pm-icon-btn[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+@media (min-width: 768px) {
+  .pm-icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+.pm-detail-title-row .pm-icon-btn {
+  flex-shrink: 0;
+}
+
+/*
+ * The title editor takes the whole row under the title, so the name is edited at
+ * the size it is read instead of inside a squeezed inline field.
+ */
+.pm-title-editor {
+  flex-basis: 100%;
+  margin-top: 8px;
+}
+
+.pm-editor {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.pm-editor__textarea {
+  min-height: 96px;
+}
+
+.pm-editor__hint {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pm-counter {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--pm-text-3);
+}
+
+.pm-counter--over {
+  color: var(--pm-danger);
+}
+
+.pm-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pm-editor__reference {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--pm-surface-2);
+}
+
+.pm-editor__reference-label {
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-save-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--pm-danger-soft);
+  font-size: 13px;
+}
+
+/*
+ * The banner above the resume band: the same failure an editor shows, repeated
+ * where the owner sees it even if the editor has scrolled away.
+ */
+.pm-save-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  border-radius: 14px;
+  padding: 12px 16px;
+  background: var(--pm-danger-soft);
+  font-size: 14px;
+}
+
+.pm-save-banner__icon {
+  flex-shrink: 0;
+  color: var(--pm-danger);
+}
+
+.pm-save-banner__text {
+  flex: 1 1 16rem;
+}
+
+.pm-save-error__icon {
+  flex-shrink: 0;
+  color: var(--pm-danger);
+}
+
+.pm-save-error__text {
+  flex: 1 1 14rem;
+}
+
+.pm-field-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+/* Links of the details section: label first, domain trailing. */
+.pm-link-list {
+  display: grid;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.pm-link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.pm-link-row:hover {
+  background: var(--pm-surface-2);
+}
+
+.pm-link-row__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.pm-link-row__host {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+@media (min-width: 768px) {
+  .pm-link-row {
+    min-height: 40px;
+  }
+}
+
+/* The link editor keeps one row per link, each with its label and address. */
+.pm-details-editor {
+  display: grid;
+  gap: 16px;
+}
+
+.pm-link-editor {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pm-link-editor__legend {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pm-text-3);
+}
+
+.pm-link-editor__row {
+  display: grid;
+  gap: 8px;
+  align-items: start;
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--pm-surface-2);
+}
+
+.pm-link-editor__icon {
+  color: var(--pm-text-3);
+}
+
+.pm-link-editor__remove {
+  justify-self: end;
+  color: var(--pm-text-2);
+}
+
+@media (min-width: 1024px) {
+  .pm-link-editor__row {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.4fr) auto;
+    align-items: end;
+  }
+}
+
+/*
+ * The conflict comparison: the server's value and the owner's unsaved draft side
+ * by side, the draft outlined in the accent so the pair reads in one glance.
+ */
+.pm-conflict {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.pm-conflict__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--pm-st-paused-soft);
+  font-size: 13px;
+}
+
+.pm-conflict__icon {
+  flex-shrink: 0;
+  color: var(--pm-st-paused);
+}
+
+.pm-conflict__compare {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .pm-conflict__compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pm-conflict__card {
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: inset 0 0 0 1px var(--pm-line);
+}
+
+.pm-conflict__card--mine {
+  box-shadow: inset 0 0 0 1.5px var(--pm-accent);
+}
+
+.pm-conflict__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-conflict__label--accent {
+  color: var(--pm-accent-text);
+}
+
+.pm-conflict__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pm-conflict__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- Status menu ---------- */
+
+.pm-status-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+
+.pm-status-trigger {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 999px;
+}
+
+.pm-status-trigger[aria-disabled='true'] {
+  cursor: default;
+}
+
+@media (min-width: 768px) {
+  .pm-status-trigger {
+    min-height: 40px;
+  }
+}
+
+.pm-status-menu__list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 13rem;
+  padding: 6px;
+  box-shadow: var(--pm-shadow-hover);
+}
+
+.pm-status-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  color: var(--pm-text);
+}
+
+.pm-status-menu__item:hover {
+  background: var(--pm-surface-2);
+}
+
+@media (min-width: 768px) {
+  .pm-status-menu__item {
+    min-height: 40px;
+  }
+}
+
+.pm-status-note {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--pm-text-2);
+}
+
+.pm-status-note--error,
+.pm-status-note--warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.pm-status-note--error {
+  background: var(--pm-danger-soft);
+}
+
+.pm-status-note--warning {
+  background: var(--pm-st-paused-soft);
+}
+
+.pm-status-note__retry {
+  margin-left: auto;
+}
+
 
 /* ---------- Session check screen ---------- */
 .pm-gate {
