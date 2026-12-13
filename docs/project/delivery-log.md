@@ -69,3 +69,31 @@ related:
 ## Zakończenie kamienia M-001
 
 - Zaakceptowano M-001-TASK-001 w DL-002 oraz M-001-TASK-002 w DL-004. Nie ma otwartych zależności z tych zadań blokujących specyfikację M-002.
+
+## DL-005 - M-002-TASK-001 / revision 1
+
+- Milestone: M-002
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64, Node `26.8.1` i npm `11.19.0` przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` oraz `npm run build`. Na losowych portach loopback sprawdzono `/healthz`, start i polecenie `npm run owner:init` z syntetycznym hasłem. Bazę starszego wydania przygotowano przez faktyczną migrację `001` i dodano projekt kontrolny. Po migracji `002` ten projekt zachował ID, nazwę i status. Build bez `002` przerwał start przed utworzeniem pliku SQLite.
+- Verification evidence: CLI zachowało spacje i polski znak z wejścia oraz zaliczyło warianty CRLF i EOF. Odczyt SQLite potwierdził parametry scrypt, losową sól, jeden rekord po powtórzeniu i dwóch równoległych wywołaniach oraz brak nadpisania istniejącego właściciela. W jednej próbie równoległej drugi proces dostał `SQLITE_BUSY` przy otwieraniu nowej bazy, a w powtórzeniu odmowę z powodu istniejącego konta. W obu przypadkach powstało jedno konto.
+- Verification evidence: żądania do `POST`, `GET` i `DELETE /api/session` oraz odczyt SQLite w trybie tylko do odczytu potwierdziły atrybuty ciasteczka, przechowywanie skrótu tokenu, dostęp po restarcie, wymianę przedstawionej sesji, zachowanie innej sesji i unieważnienie po wylogowaniu. Sprawdzono odmowę po wygaśnięciu oraz brak mutacji po odrzuceniu niedozwolonych nagłówków. `403`, `401`, zwykłe `400`, `413` i `415` dla `text/plain` były zgodne z kontraktem. Formy portu `80` sprawdzono na funkcjach ochronnych bez uprzywilejowanego nasłuchu.
+- Delivery decision: kryterium C pozostaje niespełnione. Poprawnie zaadresowany `POST /api/session` z `Content-Type: application/json; charset=iso-8859-1` i osobny z nieznanym `Content-Encoding` powinny dać `415`. Żądanie z `Content-Encoding: gzip` i ciałem innym niż poprawny strumień gzip powinno dać `400`. Wszystkie trzy zwróciły `500` i zachowały stan bazy. [Wniosek o korektę](../tasks/M-002-owner-flow/M-002-TASK-001-local-owner-session.md#verification-result--m-002-task-001--revision-1).
+- Deviations: zakres dostawy ustalono z różnic w katalogu roboczym. W wątku nie było oddzielnego raportu Cursor.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. M-002-TASK-002 zależy od zaakceptowanego kontraktu sesji. Korekta zawiera się w bieżącym zadaniu.
+- Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-006 - M-002-TASK-001 / revision 2
+
+- Milestone: M-002
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64 przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Na portach loopback sprawdzono `/healthz`, brak `/mcp` w zwykłym procesie, start bez konta, migracje świeżej i istniejącej bazy oraz zachowanie projektu po migracji `002`. Sprawdzono rzeczywiste `npm run owner:init` ze standardowego wejścia, inicjowanie powtórne i równoległe, solony scrypt oraz zatrzymanie buildu bez `002` przed utworzeniem SQLite.
+- Verification evidence: `POST`, `GET` i `DELETE /api/session` z niezależnym odczytem plikowej SQLite potwierdziły wydanie ciasteczka, 12-godzinny termin, przechowywanie skrótu tokenu, zachowanie po restarcie oraz wymianę i wylogowanie jednej sesji bez unieważnienia drugiej. Brak konta i błędne hasło zwracały tę samą odpowiedź, a zły, wygasły i wylogowany token dawały `401`. Brak lub błąd nagłówków ochronnych przy mutacji dawał `403`, a preflight nie otrzymał zgody CORS.
+- Verification evidence: przy ważnej sesji wysłano `application/json; charset=iso-8859-1`, nieznane `Content-Encoding` i wadliwe lub ucięte dane `gzip`. Pierwsze dwa przypadki zwróciły `415 unsupported_media_type`, a gzip `400 invalid_request`. Odpowiedzi zawierały `Cache-Control: no-store`, bez `Set-Cookie`. Porównanie rekordów SQLite przed i po żądaniu wykazało brak zmian. Przeszły też poprawny JSON i gzip, puste lub wadliwe ciało, `text/plain` i limit `413`. Błędne parametry scrypt w odrębnych danych próbnych wywołały bezpieczne `500 internal_error` bez zapisu sesji.
+- Delivery decision: spełniono A–C. Korekta DL-005 jest zamknięta. [Wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-001-local-owner-session.md#verification-result--m-002-task-001--revision-2).
+- Deviations: odbiór oparto na kodzie w katalogu roboczym i niezależnym wykonaniu testów HTTP. Próby wykonano na jednorazowych danych. Odbiór formularza w przeglądarce należy do M-002-TASK-003.
+- Downstream implications: applied
+- Impact and action: M-002 pozostaje w toku. M-002-TASK-002 może użyć wspólnej ochrony właściciela i kontraktu sesji. Polecenie `owner:init` i lokalne ustawienia sesji należy uwzględnić przy uzgodnieniu rejestru przeniesienia na Zimę po zamknięciu M-002.
+- Next action: `cc-task-spec` dla M-002-TASK-002.

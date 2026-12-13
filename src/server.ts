@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
+import { OwnerRepository } from './auth/sessions.js';
 import { loadConfig } from './config.js';
 import { openDatabase, type SqliteDatabase } from './db/database.js';
 import {
@@ -35,7 +36,8 @@ function startServer(): RunningServer {
     throw error;
   }
 
-  const server = createApp().listen(config.port, config.host);
+  const owners = new OwnerRepository(database);
+  const server = createApp({ owners, port: config.port }).listen(config.port, config.host);
 
   server.on('error', (error) => {
     database.close();
