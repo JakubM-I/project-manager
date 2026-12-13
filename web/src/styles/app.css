@@ -746,6 +746,144 @@ select.pm-input {
   color: var(--pm-danger);
 }
 
+/* ---------- Search and status filter (S-002) ---------- */
+
+/*
+ * Search and filter work on the loaded registry, so the row stays quiet: one
+ * search field on the left, the counted choices on the right once there is room.
+ */
+.pm-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+  min-width: 0;
+}
+
+/*
+ * Side by side from the same width as the mock. A row too narrow for both still
+ * keeps the field and lets only the choices scroll, never the page.
+ */
+@media (min-width: 1024px) {
+  .pm-toolbar {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+.pm-toolbar__search {
+  min-width: 0;
+}
+
+/* The field takes the mock's 320 px and gives width back on a narrow row. */
+@media (min-width: 1024px) {
+  .pm-toolbar__search {
+    flex: 0 1 320px;
+    min-width: 180px;
+  }
+}
+
+.pm-search {
+  position: relative;
+  display: block;
+}
+
+.pm-search__icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  display: flex;
+  transform: translateY(-50%);
+  color: var(--pm-text-3);
+  pointer-events: none;
+}
+
+.pm-search__input {
+  padding-left: 36px;
+  padding-right: 12px;
+}
+
+/*
+ * Only the group of choices scrolls, so the page never scrolls sideways. On the
+ * phone it bleeds to the screen edges by exactly the content padding it sits in,
+ * so the first chip still starts on the page margin.
+ *
+ * The 5 px inset is the room the panel's focus indicator needs: 2 px outline plus
+ * a 2 px offset reaches 4 px outside a chip, and a scrolling box clips everything
+ * past its padding box. Drawing the ring outward also puts it on the page
+ * background rather than inside the selected chip, where accent against the
+ * selected fill measures only 3.07:1 in the light theme and 2.33:1 in the dark
+ * one. Against `--pm-bg` the same accent measures 5.41:1 and 7.08:1. The matching
+ * negative margins hand the inset back, so no chip moves.
+ */
+.pm-filter {
+  display: flex;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: -5px -16px;
+  padding: 5px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pm-filter::-webkit-scrollbar {
+  display: none;
+}
+
+/* No bleed once the panel has its own side padding. */
+@media (min-width: 768px) {
+  .pm-filter {
+    margin: -5px;
+    padding: 5px;
+  }
+}
+
+.pm-filter__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--pm-surface);
+  box-shadow: var(--pm-shadow);
+  color: var(--pm-text-2);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.pm-filter__option:hover {
+  background: var(--pm-surface-2);
+}
+
+.pm-filter__option[aria-checked='true'] {
+  background: var(--pm-text);
+  box-shadow: none;
+  color: var(--pm-bg);
+  font-weight: 600;
+}
+
+.pm-filter__option[aria-checked='true']:hover {
+  background: var(--pm-text);
+}
+
+.pm-filter__count {
+  font-variant-numeric: tabular-nums;
+  color: var(--pm-text-3);
+}
+
+.pm-filter__option[aria-checked='true'] .pm-filter__count {
+  color: inherit;
+}
+
+@media (min-width: 768px) {
+  .pm-filter__option {
+    min-height: 40px;
+  }
+}
+
 /* ---------- Project list ---------- */
 
 .pm-list {
