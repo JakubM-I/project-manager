@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { isUnauthorized, listProjects, type ProjectView } from '../api';
 import { AddProjectForm } from '../components/AddProjectForm';
+import { ListToolbar } from '../components/ListToolbar';
 import { Notice } from '../components/Notice';
 import { OwnerTag } from '../components/OwnerTag';
 import { StatusBadge } from '../components/StatusBadge';
+import {
+  countByStatusFilter,
+  statusFilterLabel,
+  type StatusFilterValue,
+} from '../components/StatusFilter';
 import { formatCreatedAt } from '../format';
 import { useCurrentPath, useSession } from '../session';
 
@@ -28,15 +34,170 @@ function ListSkeleton() {
 }
 
 /**
+ * Case-folds both the stored name and the typed fragment with Polish casing, so
+ * `Ł`, `Ż` and `Ó` match their own lower-case forms instead of looking like a
+ * different letter.
+ */
+function foldForSearch(value: string): string {
+  return value.toLocaleLowerCase('pl');
+}
+
+/**
+ * The message under "Brak pasujących projektów": it names exactly the criteria
+ * in use, so the owner can see which one to relax.
+ *
+ * The empty-registry notice owns the case with no projects at all, and neutral
+ * criteria always keep every row, so at least one criterion is in play here. The
+ * last branch is only a safe fallback, phrased without naming a criterion.
+ */
+function noResultsText(query: string, filter: StatusFilterValue): string {
+  const status = filter === 'all' ? null : statusFilterLabel(filter);
+  if (query.length === 0) {
+    return status === null
+      ? 'Żaden projekt nie pasuje do wybranych kryteriów.'
+      : `Żaden projekt nie ma wybranego statusu (${status}).`;
+  }
+  const suffix = status === null ? '' : ` ze statusem ${status}`;
+  return `Żaden projekt nie pasuje do „${query}”${suffix}.`;
+}
+
+/**
+ * The loaded registry with S-002's search and status filter.
+ *
+ * Both criteria narrow the same in-memory list, so the row order is the order the
+ * API returned and no keystroke or status change sends another read. The counts
+ * describe the whole registry and therefore never move with the criteria.
+ */
+function ProjectRegistry({ projects }: { projects: readonly ProjectView[] }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<StatusFilterValue>('all');
+  /** Bumped on every clear, so the filter row reveals "Wszystkie" again. */
+  const [revealToken, setRevealToken] = useState(0);
+  const searchField = useRef<HTMLInputElement>(null);
+
+  const counts = useMemo(() => countByStatusFilter(projects), [projects]);
+
+  const needle = foldForSearch(query);
+  const visible = useMemo(
+    () =>
+      projects.filter(
+        (project) =>
+          (filter === 'all' || project.status === filter) &&
+          (needle.length === 0 || foldForSearch(project.name).includes(needle)),
+      ),
+    [projects, filter, needle],
+  );
+
+  /**
+   * Resets both criteria and puts the owner back in the field that stays on the
+   * screen. The token covers the case where "Wszystkie" was already selected but
+   * the row had been scrolled by hand: the selected option must be visible even
+   * though its value did not change.
+   */
+  const clearCriteria = (): void => {
+    setQuery('');
+    setFilter('all');
+    setRevealToken((token) => token + 1);
+    searchField.current?.focus();
+  };
+
+  return (
+    <>
+      <ListToolbar
+        query={query}
+        filter={filter}
+        counts={counts}
+        resultCount={visible.length}
+        onQueryChange={setQuery}
+        onFilterChange={setFilter}
+        revealToken={revealToken}
+        inputRef={searchField}
+      />
+
+      {visible.length === 0 ? (
+        <Notice
+          tone="empty"
+          title="Brak pasujących projektów"
+          action={
+            <button
+              type="button"
+              className="pm-btn pm-btn--secondary pm-focus pm-press"
+              onClick={clearCriteria}
+            >
+              Wyczyść wyszukiwanie i filtr
+            </button>
+          }
+        >
+          {noResultsText(query, filter)}
+        </Notice>
+      ) : (
+        <div className="pm-card pm-list">
+          <div className="pm-list__head" aria-hidden="true">
+            <span>Projekt</span>
+            <span>Status</span>
+            <span className="pm-list__next-cell">Następny krok</span>
+            <span className="pm-list__steps-cell">Kroki</span>
+            <span>Ostatnia zmiana</span>
+          </div>
+          <ul>
+            {visible.map((project) => (
+              <li key={project.id} className="pm-list__row">
+                <Link
+                  to={`/projects/${encodeURIComponent(project.id)}`}
+                  className="pm-list__link pm-focus"
+                >
+                  <span style={{ minWidth: 0 }}>
+                    <span className="pm-list__title-row">
+                      <span className="pm-list__name">{project.name}</span>
+                      <span className="pm-status-mobile">
+                        <StatusBadge status={project.status} size="sm" />
+                      </span>
+                    </span>
+                    <span
+                      className={
+                        project.currentState === null
+                          ? 'pm-list__snippet pm-list__snippet--empty'
+                          : 'pm-list__snippet'
+                      }
+                    >
+                      {project.currentState ?? 'Bez opisu stanu'}
+                    </span>
+                  </span>
+                  <span className="pm-list__status-cell">
+                    <StatusBadge status={project.status} size="sm" />
+                  </span>
+                  <span className="pm-list__next-cell pm-list__cell--muted">
+                    <span className="pm-list__cell-label">Następny krok: </span>Brak kroku
+                  </span>
+                  <span className="pm-list__steps-cell pm-list__cell--muted">
+                    <span className="pm-list__cell-label">Kroki: </span>Brak kroków
+                  </span>
+                  <span className="pm-list__date">
+                    {project.createdBy !== null && <OwnerTag compact authorId={project.createdBy} />}
+                    <span className="pm-num">
+                      {formatCreatedAt(project.createdAt) ?? 'Brak daty utworzenia'}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
  * S-002 as the panel entry point: every project the API returns with its status
  * and the information this milestone actually stores, plus the add form above
  * the list.
  *
- * Search, the status filter and the dashboard arrive in M-003. Steps and later
- * changes have no records yet, so those columns show the approved empty wording
- * ("Brak kroku", "Brak kroków"); the last change of a project that was only
- * created is its creation, which is what the last column shows. A missing date
- * or author stays missing instead of being invented.
+ * Search and the status filter work on that same loaded registry. The dashboard
+ * arrives in M-003. Steps and later changes have no records yet, so those columns
+ * show the approved empty wording ("Brak kroku", "Brak kroków"); the last change
+ * of a project that was only created is its creation, which is what the last
+ * column shows. A missing date or author stays missing instead of being invented.
  */
 export function ListScreen() {
   const navigate = useNavigate();
@@ -70,7 +231,7 @@ export function ListScreen() {
       <div className="pm-page-header">
         <div>
           <h1 className="pm-page-title">Wszystkie projekty</h1>
-          <p className="pm-page-subtitle">Wszystkie projekty w jednym miejscu</p>
+          <p className="pm-page-subtitle">Wyszukaj projekt po nazwie lub statusie</p>
         </div>
         {!adding && (
           <button
@@ -136,58 +297,7 @@ export function ListScreen() {
       )}
 
       {state.kind === 'ready' && state.projects.length > 0 && (
-        <div className="pm-card pm-list">
-          <div className="pm-list__head" aria-hidden="true">
-            <span>Projekt</span>
-            <span>Status</span>
-            <span className="pm-list__next-cell">Następny krok</span>
-            <span className="pm-list__steps-cell">Kroki</span>
-            <span>Ostatnia zmiana</span>
-          </div>
-          <ul>
-            {state.projects.map((project) => (
-              <li key={project.id} className="pm-list__row">
-                <Link
-                  to={`/projects/${encodeURIComponent(project.id)}`}
-                  className="pm-list__link pm-focus"
-                >
-                  <span style={{ minWidth: 0 }}>
-                    <span className="pm-list__title-row">
-                      <span className="pm-list__name">{project.name}</span>
-                      <span className="pm-status-mobile">
-                        <StatusBadge status={project.status} size="sm" />
-                      </span>
-                    </span>
-                    <span
-                      className={
-                        project.currentState === null
-                          ? 'pm-list__snippet pm-list__snippet--empty'
-                          : 'pm-list__snippet'
-                      }
-                    >
-                      {project.currentState ?? 'Bez opisu stanu'}
-                    </span>
-                  </span>
-                  <span className="pm-list__status-cell">
-                    <StatusBadge status={project.status} size="sm" />
-                  </span>
-                  <span className="pm-list__next-cell pm-list__cell--muted">
-                    <span className="pm-list__cell-label">Następny krok: </span>Brak kroku
-                  </span>
-                  <span className="pm-list__steps-cell pm-list__cell--muted">
-                    <span className="pm-list__cell-label">Kroki: </span>Brak kroków
-                  </span>
-                  <span className="pm-list__date">
-                    {project.createdBy !== null && <OwnerTag compact authorId={project.createdBy} />}
-                    <span className="pm-num">
-                      {formatCreatedAt(project.createdAt) ?? 'Brak daty utworzenia'}
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ProjectRegistry projects={state.projects} />
       )}
     </>
   );

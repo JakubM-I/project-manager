@@ -169,3 +169,28 @@ related:
 ## Zakończenie kamienia M-002
 
 - Zaakceptowano M-002-TASK-001 w DL-006, M-002-TASK-002 w DL-008 i M-002-TASK-003 w DL-011. Żadna otwarta zależność z tych zadań nie blokuje specyfikacji M-003.
+
+## DL-012 - M-003-TASK-001 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w odrębnej kopii przeszły `npm ci --offline --no-audit --no-fund`, typecheck i build. Playwright na produkcyjnym serwerze oraz osobnej SQLite potwierdził łączone kryteria, polskie litery, liczniki, kolejność i brak dodatkowych odczytów, otwarcie karty po ID, stany odczytu i utworzenie projektu z samą nazwą.
+- Verification evidence: porównano VR-003/004 w obu motywach przy 390 i 1440 px. Axe zgłosił zero naruszeń w ośmiu wariantach. Pomiar fokusu w ciemnym motywie dał 2,32:1 na zaznaczonej opcji. Przy 390 px po czyszczeniu obu kryteriów opcja „Wszystkie” jest zaznaczona, ale wypada całkowicie poza widoczny fragment grupy.
+- Delivery decision: A i B przeszły. C wymaga poprawy kontrastu fokusu w ciemnym motywie i przywrócenia widoczności zaznaczonego filtra po wyczyszczeniu. [Dowody i zakres korekty](../tasks/M-003-project-workspace/M-003-TASK-001-project-list-search-filters.md#verification-result--m-003-task-001--revision-1).
+- Deviations: sprawdzono kod w katalogu roboczym z trasami backendu z `423f9ac`. Lokalna zmiana w `src/projects/routes.ts` stanowi osobną pracę. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta obejmuje frontend listy i mieści się w M-003-TASK-001.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-013 - M-003-TASK-001 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w izolowanej kopii przeszły instalacja, typecheck, build i start aplikacji. Playwright zweryfikował filtrowanie, liczniki, stany odczytu, otwarcie karty i zapis projektu. Axe zgłosił zero naruszeń w ośmiu wariantach. Porównano VR-003/004 w obu motywach i rozmiarach.
+- Delivery decision: spełniono A–C i domknięto DL-012. Obrys fokusu osiągnął kontrast 5,43:1 w jasnym i 7,11:1 w ciemnym motywie bez przycięcia. Przy 390 px czyszczenie odsłoniło „Wszystkie” po przełączeniu statusu i po samym przewinięciu paska, z fokusem nadal w wyszukiwarce. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-001-project-list-search-filters.md#verification-result--m-003-task-001--revision-2).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Przy 390 px użyto Chromium. Pełna próba w mobilnym Safari lub na telefonie pozostaje do odbioru M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Wspólne podsumowania kroków i dashboard należą do kolejnych pozycji w rejestrze kamienia.
+- Next action: `cc-task-spec` dla M-003-TASK-002.
