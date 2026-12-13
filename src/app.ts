@@ -1,11 +1,23 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import express from 'express';
 import { createSessionRouter } from './auth/routes.js';
 import type { OwnerRepository } from './auth/sessions.js';
+import { projectRoot } from './config.js';
 import { createProjectRouter } from './projects/routes.js';
 import type { ProjectRepository } from './projects/repository.js';
 
 /** Readiness payload: a fixed status, no database path or project data. */
 export const READINESS_PAYLOAD = { status: 'ok' } as const;
+
+/**
+ * Where the panel build lands: `vite.config.ts` writes into `dist/web` next to
+ * the compiled server, so one `npm run build` produces both from the same tree.
+ */
+export const DEFAULT_PANEL_DIRECTORY = resolve(projectRoot, 'dist', 'web');
+
+/** Panel entry file the client routes fall back to. */
+const PANEL_INDEX = 'index.html';
 
 export interface CreateAppOptions {
   /** The owner account and session store, mounted under `/api/session`. */
@@ -16,6 +28,59 @@ export interface CreateAppOptions {
   readonly port: number;
   /** Clock override for deterministic checks. */
   readonly now?: () => number;
+  /** Directory holding the built panel; absent means the panel was not built. */
+  readonly panelDirectory?: string;
+}
+
+/**
+ * Serves the built panel from the same origin as the API.
+ *
+ * Hashed bundles under `/assets` are immutable; the entry document is always
+ * revalidated, so a rebuild is picked up by the next page load. The three panel
+ * addresses answer the entry document too, which is what makes them work when
+ * opened directly or refreshed. Other paths keep their previous answer: the API
+ * stays JSON, and any other address is a plain `404` rather than the panel.
+ *
+ * A build without the panel keeps the server running: the panel addresses answer
+ * a plain `404` and the API keeps its contract.
+ */
+function mountPanel(app: express.Express, directory: string): void {
+  const indexFile = resolve(directory, PANEL_INDEX);
+
+  app.use(
+    '/assets',
+    express.static(resolve(directory, 'assets'), {
+      index: false,
+      fallthrough: true,
+      immutable: true,
+      maxAge: '1y',
+    }),
+  );
+
+  app.use(
+    express.static(directory, {
+      index: false,
+      fallthrough: true,
+      setHeaders: (response) => {
+        response.setHeader('Cache-Control', 'no-cache');
+      },
+    }),
+  );
+
+  const sendPanel = (_request: express.Request, response: express.Response): void => {
+    if (!existsSync(indexFile)) {
+      response.status(404).type('text/plain').send('The panel has not been built.');
+      return;
+    }
+    response.setHeader('Cache-Control', 'no-cache');
+    response.sendFile(indexFile);
+  };
+
+  // The documented panel entry addresses; `strict routing` is off, so a trailing
+  // slash answers the same document.
+  app.get('/', sendPanel);
+  app.get('/projects', sendPanel);
+  app.get('/projects/:projectId', sendPanel);
 }
 
 export function createApp(options: CreateAppOptions): express.Express {
@@ -50,6 +115,8 @@ export function createApp(options: CreateAppOptions): express.Express {
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: 'not_found' });
   });
+
+  mountPanel(app, options.panelDirectory ?? DEFAULT_PANEL_DIRECTORY);
 
   // The last resort stays generic: no message, path, stack or request content is
   // written to the client, so a failure cannot disclose a password or a token.

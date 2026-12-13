@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-13
 sources:
   - https://www.magicpath.ai/files/481890422722015232
 related:
@@ -20,14 +20,15 @@ related:
 
 ## Screen Inventory Summary
 
-Panel ma trzy widoki: Dashboard (S-001) jako punkt wejścia, Wszystkie projekty (S-002) z wyszukiwaniem, filtrem i dodawaniem projektu oraz Kartę projektu (S-003), na której wznawia się i prowadzi pracę. Interakcja agenta przez MCP (S-004) nie ma ekranu. W panelu jej skutki widać jako zapisy oznaczone autorem.
+Panel ma trzy widoki: Dashboard (S-001) jako punkt wejścia, Wszystkie projekty (S-002) z wyszukiwaniem, filtrem i dodawaniem projektu oraz Kartę projektu (S-003), na której wznawia się i prowadzi pracę. Interakcja agenta przez MCP (S-004) nie ma ekranu. W panelu jej skutki widać jako zapisy oznaczone autorem. Przed panelem jest ekran Logowania właściciela (S-005), dodany 2026-12-13 na potrzeby M-002-TASK-003.
 
 ## Navigation And Information Architecture
 
-Nawigacja główna ma dwie pozycje: Dashboard i Wszystkie projekty. Na desktopie jest to boczny pasek z przełącznikiem motywu, a na telefonie górny pasek i dolne zakładki. Karta projektu otwiera się z karty na dashboardzie, z pozycji ostatniej aktywności lub z wiersza listy. Link powrotu wraca do widoku, z którego otwarto kartę („Dashboard” albo „Wszystkie projekty”), i ta pozycja jest zaznaczona w nawigacji. Przy wejściu bezpośrednim (np. z zakładki) powrót prowadzi do listy. Odnośnik „Na podstawie” na karcie otwiera kartę projektu źródłowego.
+Nawigacja główna ma dwie pozycje: Dashboard i Wszystkie projekty. Na desktopie jest to boczny pasek z przełącznikiem motywu, a na telefonie górny pasek i dolne zakładki. Karta projektu otwiera się z karty na dashboardzie, z pozycji ostatniej aktywności lub z wiersza listy. Link powrotu wraca do widoku, z którego otwarto kartę („Dashboard” albo „Wszystkie projekty”), i ta pozycja jest zaznaczona w nawigacji. Przy wejściu bezpośrednim (np. z zakładki) powrót prowadzi do listy. Odnośnik „Na podstawie” na karcie otwiera kartę projektu źródłowego. Bez ważnej sesji zamiast panelu widać Logowanie (S-005), bez nawigacji głównej.
 
 ```mermaid
 flowchart TD
+  S005[S-005 Logowanie] -->|poprawne hasło| S001
   S001[S-001 Dashboard] -->|karta / aktywność| S003[S-003 Karta projektu]
   S001 -->|Wszystkie projekty| S002[S-002 Wszystkie projekty]
   S002 -->|wiersz| S003
@@ -46,6 +47,7 @@ flowchart TD
 | S-002 | Wszystkie projekty | Znalezienie dowolnego projektu i dodanie nowego | Właściciel | Flow-001, Flow-003 | approved-for-architecture |
 | S-003 | Karta projektu | Wznowienie pracy, prowadzenie kroków, historii i kontekstu | Właściciel | Flow-001, Flow-002, Flow-004 | approved-for-architecture |
 | S-004 | Interakcja przez MCP | Odczyt i zapis przez agenta, bez ekranu | Agent | Flow-002–Flow-004 | not-applicable (bez UI) |
+| S-005 | Logowanie | Wejście właściciela do panelu | Właściciel | Wejście do Flow-001–Flow-004 | approved-for-architecture |
 
 ## Screens And States
 
@@ -289,6 +291,74 @@ Open Questions:
 
 - Brak.
 
+### S-005 - Logowanie
+
+Purpose:
+
+Wpuścić właściciela do panelu po podaniu hasła i jasno powiedzieć, co zrobić, gdy to się nie uda.
+
+Primary Users:
+
+- Właściciel.
+
+Related Product Areas, Features, And Flows:
+
+- AC-020, M-002-TASK-003. Wejście do Flow-001–Flow-004 w panelu.
+
+Layout And Hierarchy:
+
+- Jedna karta na tle `bg`, maks. 380 px szerokości, bez paska bocznego i nawigacji.
+- Kolejność: znak aplikacji A-001 (48 px), nazwa „Project Manager” (`h1`, 24/600), pole „Hasło”, przycisk „Zaloguj się” na szerokość karty, niżej miejsce na komunikat o niedostępności.
+- Karta jest zakotwiczona od góry, więc komunikaty wydłużają ją w dół, a pole hasła nie zmienia położenia.
+
+Primary Actions:
+
+- „Zaloguj się” przyciskiem lub klawiszem Enter. Po poprawnym logowaniu otwiera się panel.
+
+Visible Information:
+
+- Nazwa aplikacji, etykieta pola i komunikat dotyczący ostatniej próby.
+
+States:
+
+| Stan | Wygląd i zachowanie | Komunikat |
+| --- | --- | --- |
+| Początkowy | Puste pole, przycisk aktywny. | — |
+| Fokus klawiatury | Pole: obrys 2 px w kolorze akcentu na krawędzi. Przycisk: obrys 2 px z odsunięciem 2 px. | — |
+| Logowanie w toku | Pole tylko do odczytu. Przycisk na tle `accent-soft` nie przyjmuje kolejnego wysłania. | „Logowanie…” na przycisku |
+| Błędne hasło | Pole z obrysem `danger`, komunikat pod nim. Fokus wraca do pola, a wpisana treść jest zaznaczona, więc pisanie ją zastępuje. | „Nieprawidłowe hasło. Spróbuj ponownie.” |
+| Aplikacja niedostępna | Komunikat na tle `danger-soft` pod przyciskiem. Wpisane hasło zostaje w polu, ponowienie tym samym przyciskiem. | „Aplikacja jest niedostępna” / „Sprawdź, czy Project Manager działa, i spróbuj ponownie.” |
+| Puste pole po wysłaniu | Wygląd jak przy błędnym haśle, bez wysyłania żądania. | „Wpisz hasło.” |
+
+Makiety: VR-008 (desktop) i VR-009 (telefon). Ostatni stan widać po wysłaniu pustego formularza.
+
+Interaction Notes:
+
+- Niedostępność oznacza brak odpowiedzi lub błąd po stronie serwera. Nie wolno jej pokazać jako błędnego hasła.
+- Serwer odpowiada tak samo przy błędnym haśle i przy braku konta, dlatego komunikat nie rozróżnia tych przypadków.
+- Komunikat znika po zmianie treści pola lub ponownym wysłaniu.
+- Ekran nie ustawia fokusu automatycznie. Pierwszy Tab prowadzi do pola, drugi do przycisku.
+
+Responsive Notes:
+
+- Desktop: karta wyśrodkowana w poziomie, odstęp od góry 16% wysokości okna, odstęp wewnętrzny 32 px, pole i przycisk 40 px.
+- Telefon: karta 32 px od góry, marginesy boczne 16 px, odstęp wewnętrzny 24 px, pole i przycisk 44 px. Tekst w polu ma 16 px, żeby iOS nie powiększał strony.
+
+Accessibility Notes:
+
+- Widoczna etykieta powiązana z polem, `autocomplete="current-password"`.
+- Błąd pola ma `aria-invalid` i `aria-describedby`. Oba komunikaty mają rolę `alert`.
+- W trakcie logowania formularz ma `aria-busy`, a przycisk `aria-disabled`, dzięki czemu nie traci fokusu.
+- Motyw zgodny z ustawieniem systemu lub wcześniejszym wyborem w panelu. Przełącznik motywu w makiecie należy do narzędzi przeglądu.
+
+References:
+
+- Zatwierdzony znak [A-001](assets/app-mark.svg) i [system projektu](design-system.md).
+
+Open Questions:
+
+- Brak. Właściciel zatwierdził ekran 2026-12-13.
+
 ## Cross-Screen Patterns
 
 - Odznaka statusu i znacznik autora wyglądają tak samo na wszystkich ekranach.
@@ -298,7 +368,8 @@ Open Questions:
 
 ## Deferred Or Out-Of-Scope Screens
 
-- Ustawienia, logowanie i zarządzanie dostępem agentów (sposób uwierzytelniania rozstrzyga architektura).
+- Ustawienia i zarządzanie dostępem agentów.
+- Zakładanie konta, zmiana i odzyskiwanie hasła w panelu. Konto właściciela zakłada lokalne polecenie administracyjne.
 - Widok powiązanych katalogów i zarządzanie powiązaniami w panelu (powiązanie jest zapisywane w katalogu przez agenta).
 - Kolejka potwierdzeń agenta w panelu.
 - Usuwanie projektów i eksport (poza V1).

@@ -84,13 +84,15 @@ Task Delivery Register:
 
 Task Delivery Register:
 
-- Delivery status: in-progress
+- Delivery status: complete
 - [M-002-TASK-001](../tasks/M-002-owner-flow/M-002-TASK-001-local-owner-session.md) — lokalne konto właściciela, sesja i ochrona wewnętrznego HTTP; depends on: M-001-TASK-001; status: accepted
 - [M-002-TASK-002](../tasks/M-002-owner-flow/M-002-TASK-002-protected-project-http.md) — trwałe tworzenie, lista i odczyt projektu po ID przez chronione HTTP; depends on: M-002-TASK-001; status: accepted
-- M-002-TASK-003 — powłoka z A-001–A-004 i przebieg od logowania przez dodanie projektu do karty; depends on: M-002-TASK-001, M-002-TASK-002; status: planned
+- [M-002-TASK-003](../tasks/M-002-owner-flow/M-002-TASK-003-owner-panel.md) — powłoka z A-001–A-004 i przebieg od logowania przez dodanie projektu do karty; depends on: M-002-TASK-001, M-002-TASK-002; status: accepted
 - Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 
-Przed przygotowaniem zadania powłoki Codex potwierdza zasoby, referencje wizualne i środowisko odbioru opisane w M-002. [Specyfikacja ekranów](screen-spec.md#deferred-or-out-of-scope-screens) odłożyła wygląd logowania, więc przed przekazaniem tego widoku do Cursor potrzebna będzie zatwierdzona referencja od Designera.
+Właściciel zatwierdził [S-005 Logowanie](screen-spec.md#s-005---logowanie), VR-008 i VR-009. Codex potwierdził, że obie makiety renderują się odpowiednio przy 1440 i 390 px w Chromium.
+
+13 grudnia 2026 Codex potwierdził dostęp do kodu i renderów VR-003–VR-006 w MagicPath przy 390 i 1440 px oraz do plików A-001 i A-002. W odrębnej kopii na Macu Playwright `1.64.0` uruchomił Chromium `156.0.8078.4`. Przeszła próba narzędzia axe `4.14.1`, a wysłanie żądania logowania z Chromium pozwoliło odczytać pustą listę w jednorazowej bazie. To potwierdza gotowość narzędzi i danych do odbioru panelu. A-003 i A-004 są do dołączenia w zadaniu powłoki zgodnie z architekturą.
 
 ### M-003 - Prowadzenie projektów w panelu
 
