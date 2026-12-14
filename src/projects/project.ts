@@ -1,3 +1,4 @@
+import type { ProjectHistoryEntryView } from './history.js';
 import type { ProjectStepSummary, ProjectStepVersion, ProjectStepView } from './step.js';
 
 /**
@@ -108,6 +109,13 @@ export interface ProjectCardView extends ProjectView {
   readonly stepList: readonly ProjectStepView[];
   /** The version a reorder must present. */
   readonly stepOrder: ProjectStepVersion;
+  /**
+   * The history, newest entry first, with the stable id resolving a tie.
+   *
+   * It is added beside the earlier card fields, which keep their names and shapes,
+   * so the same read opens the history composer and the list without a second call.
+   */
+  readonly history: readonly ProjectHistoryEntryView[];
 }
 
 export function isProjectStatus(value: unknown): value is ProjectStatus {

@@ -243,3 +243,15 @@ related:
 - Downstream implications: none
 - Impact and action: M-003 pozostaje w toku. Wspólna projekcja kroków jest gotowa dla następnych zadań. Migrację `005` należy uwzględnić przy uzgodnieniu rejestru przeniesienia na Zimę na koniec M-003.
 - Next action: `cc-task-spec` dla M-003-TASK-004.
+
+## DL-018 - M-003-TASK-004 / revision 1
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-14
+- Verification evidence: instalacja, typecheck, build i 66 testów Vitest przeszły. Produkcyjny start na osobnej SQLite, dwie sesje, odczyt bazy i Playwright potwierdziły zachowanie autorstwa, dwie kolejne korekty, wersjonowanie oraz brak duplikatów po utracie odpowiedzi i restarcie. Axe nie zgłosił naruszeń w czterech wariantach historii.
+- Delivery decision: spełniono A–C. Utrwalony efekt zapisu można odtworzyć po późniejszej korekcie, a bieżący odczyt pokazuje aktualną treść. [Wynik rewizji 1](../tasks/M-003-project-workspace/M-003-TASK-004-project-history.md#verification-result--m-003-task-004--revision-1).
+- Deviations: autor agenta pochodził z danych syntetycznych. Zapis MCP pozostaje w M-004. Lokalna zmiana w `src/projects/routes.ts` była poza próbą. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Historia dostarcza autorów, treść, daty i metadane korekt dla M-003-TASK-005. Migrację `006` należy uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-003.
+- Next action: `cc-task-spec` dla M-003-TASK-005.

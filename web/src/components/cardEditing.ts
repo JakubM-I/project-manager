@@ -6,6 +6,7 @@ import type {
   ProjectStatus,
 } from '../api';
 import { isLinkAddress } from '../format';
+import { mergeHistory } from './historyEditing';
 import { mergeCardSteps } from './stepEditing';
 
 /**
@@ -244,7 +245,8 @@ export function applyServerValue(
  * outside the card, so no draft is touched here.
  *
  * The steps follow their own versions: `mergeCardSteps` keeps the newer order and
- * every newer step, so a field answer can never roll the step list back.
+ * every newer step, and the history follows each entry's version through
+ * `mergeHistory`, so a field answer can never roll either back.
  */
 export function mergeCard(current: ProjectCardView, incoming: ProjectCardView): ProjectCardView {
   let merged: ProjectCardView = { ...current, id: incoming.id };
@@ -265,7 +267,7 @@ export function mergeCard(current: ProjectCardView, incoming: ProjectCardView): 
     createdAt: incoming.createdAt ?? current.createdAt,
     createdBy: incoming.createdBy ?? current.createdBy,
   };
-  return mergeCardSteps(withMetadata, incoming);
+  return mergeHistory(mergeCardSteps(withMetadata, incoming), incoming);
 }
 
 function fieldValueOfCard(card: ProjectCardView, field: import('../api').ProjectField): ProjectFieldValue {

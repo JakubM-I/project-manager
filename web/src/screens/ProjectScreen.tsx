@@ -3,11 +3,13 @@ import { AlertTriangle, Check, ChevronLeft, Copy, RefreshCw } from 'lucide-react
 import { Link, useParams } from 'react-router-dom';
 import { getProjectCard, isUnauthorized, type ProjectCardView } from '../api';
 import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
+import { HistoryFailureBanner, HistorySection } from '../components/HistorySection';
 import { NextStepPanel } from '../components/NextStepPanel';
 import { Notice } from '../components/Notice';
 import { OwnerTag } from '../components/OwnerTag';
 import { StepList } from '../components/StepList';
 import { useCardEditing } from '../components/useCardEditing';
+import { useHistoryEditing } from '../components/useHistoryEditing';
 import { useStepEditing } from '../components/useStepEditing';
 import { formatCardDate, formatUpdatedAt } from '../format';
 import { useCurrentPath, useSession } from '../session';
@@ -97,8 +99,8 @@ function CopyIdButton({ id }: { id: string }) {
  * loading card, a read error and an unknown id.
  *
  * The card reads the fields together with their versions, so every editor opens
- * on the version it was shown. Steps and history keep their approved empty
- * states until M-003-TASK-003 and M-003-TASK-004.
+ * on the version it was shown, and it reads the steps and the history in the same
+ * answer, so both sections open without a second call.
  */
 export function ProjectScreen() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -201,6 +203,7 @@ function ProjectCard({
 }) {
   const editing = useCardEditing(card, updateCard, projectId);
   const steps = useStepEditing(card, updateCard, projectId);
+  const history = useHistoryEditing(updateCard, projectId);
   const addField = useRef<HTMLInputElement | null>(null);
   const createdAt = formatCardDate(card.createdAt);
   const nameChangedAt = formatUpdatedAt(card.versions.name.updatedAt);
@@ -243,13 +246,16 @@ function ProjectCard({
       </header>
 
       {/* Every save, rejection and conflict is announced from one live region. A
-          step command announces from its own region, so both messages are read
-          without either one being repeated when the other changes. */}
+          step or history command announces from its own region, so both messages
+          are read without either one being repeated when the other changes. */}
       <p className="pm-sr-only" role="status" aria-live="polite">
         {editing.announcement}
       </p>
       <p className="pm-sr-only" role="status" aria-live="polite">
         {steps.announcement}
+      </p>
+      <p className="pm-sr-only" role="status" aria-live="polite">
+        {history.announcement}
       </p>
 
       {editing.saveFailure !== null && (
@@ -308,6 +314,8 @@ function ProjectCard({
         </div>
       )}
 
+      <HistoryFailureBanner editing={history} />
+
       <div className="pm-resume-band">
         <StatePanel
           controller={editing.fields.currentState}
@@ -326,15 +334,7 @@ function ProjectCard({
           </section>
 
           <section className="pm-section" aria-labelledby="hist-h">
-            <h2 id="hist-h" className="pm-section__title">
-              Historia
-            </h2>
-            <div className="pm-inline-notice">
-              <p className="pm-inline-notice__title">Brak zapisanych aktualizacji</p>
-              <p className="pm-inline-notice__text">
-                Wpisy dodane przez Ciebie lub agenta pojawią się tutaj.
-              </p>
-            </div>
+            <HistorySection card={card} editing={history} />
           </section>
         </div>
 

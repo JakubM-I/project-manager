@@ -118,6 +118,54 @@ export type ProjectFieldVersions = Record<ProjectField, ProjectFieldVersion>;
 /** The stored value of one field, in the shape its command writes it. */
 export type ProjectFieldValue = string | null | ProjectDetails | ProjectStatus;
 
+/** Who wrote a history entry or a correction. The panel can only produce `owner`. */
+export const HISTORY_AUTHOR_TYPES = ['owner', 'agent'] as const;
+
+export type HistoryAuthorType = (typeof HISTORY_AUTHOR_TYPES)[number];
+
+/** The channel a history command arrived on. */
+export const HISTORY_SOURCES = ['panel', 'mcp'] as const;
+
+export type HistorySource = (typeof HISTORY_SOURCES)[number];
+
+/**
+ * The identity recorded with one entry or correction.
+ *
+ * `name` is an agent client's name when it is known and is always `null` for the
+ * owner, so the panel never shows an invented agent identity.
+ */
+export interface HistoryAuthor {
+  readonly type: HistoryAuthorType;
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/** The newest correction of one entry, apart from the content it produced. */
+export interface ProjectHistoryCorrection {
+  readonly version: number;
+  readonly author: HistoryAuthor;
+  readonly source: HistorySource;
+  readonly createdAt: string;
+}
+
+/**
+ * One history entry as the card shows it.
+ *
+ * `text` is what readers see now and `originalText` is what its author wrote,
+ * present only once a correction replaced it. `author` and `createdAt` always
+ * describe the entry itself, never the correction.
+ */
+export interface ProjectHistoryEntryView {
+  readonly id: string;
+  readonly text: string;
+  readonly originalText: string | null;
+  readonly version: number;
+  readonly author: HistoryAuthor;
+  readonly source: HistorySource;
+  readonly createdAt: string;
+  readonly lastCorrection: ProjectHistoryCorrection | null;
+}
+
 /** The card read: the list fields plus the fields only the card edits. */
 export interface ProjectCardView extends ProjectView {
   readonly plan: string | null;
@@ -125,6 +173,8 @@ export interface ProjectCardView extends ProjectView {
   readonly versions: ProjectFieldVersions;
   readonly stepList: readonly ProjectStepView[];
   readonly stepOrder: ProjectStepVersion;
+  /** The history, newest entry first, with the stable id resolving a tie. */
+  readonly history: readonly ProjectHistoryEntryView[];
 }
 
 export interface CreateProjectInput {
@@ -371,6 +421,90 @@ function readStepVersion(value: unknown): ProjectStepVersion | null {
   return version === null ? null : version;
 }
 
+const HISTORY_AUTHOR_TYPE_SET: ReadonlySet<string> = new Set(HISTORY_AUTHOR_TYPES);
+const HISTORY_SOURCE_SET: ReadonlySet<string> = new Set(HISTORY_SOURCES);
+
+/** Reads the identity recorded with one entry or correction. */
+function readHistoryAuthor(value: unknown): HistoryAuthor | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { type, id, name } = candidate;
+  if (
+    typeof type !== 'string' ||
+    !HISTORY_AUTHOR_TYPE_SET.has(type) ||
+    typeof id !== 'string' ||
+    id.length === 0 ||
+    !isOptionalString(name)
+  ) {
+    return null;
+  }
+  return { type: type as HistoryAuthorType, id, name };
+}
+
+function readHistorySource(value: unknown): HistorySource | null {
+  return typeof value === 'string' && HISTORY_SOURCE_SET.has(value)
+    ? (value as HistorySource)
+    : null;
+}
+
+/** Reads the newest correction of one entry, apart from the content it produced. */
+function readHistoryCorrection(value: unknown): ProjectHistoryCorrection | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { version, createdAt } = candidate;
+  const author = readHistoryAuthor(candidate['author']);
+  const source = readHistorySource(candidate['source']);
+  if (
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 2 ||
+    typeof createdAt !== 'string' ||
+    author === null ||
+    source === null
+  ) {
+    return null;
+  }
+  return { version, author, source, createdAt };
+}
+
+/** Reads one listed history entry, or `null` when the payload breaks its shape. */
+function readHistoryEntry(value: unknown): ProjectHistoryEntryView | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { id, text, originalText, version, createdAt } = candidate;
+  const author = readHistoryAuthor(candidate['author']);
+  const source = readHistorySource(candidate['source']);
+  const lastCorrection = candidate['lastCorrection'];
+  if (
+    typeof id !== 'string' ||
+    id.length === 0 ||
+    typeof text !== 'string' ||
+    !isOptionalString(originalText) ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 1 ||
+    typeof createdAt !== 'string' ||
+    author === null ||
+    source === null
+  ) {
+    return null;
+  }
+  const correction =
+    lastCorrection === null
+      ? null
+      : readHistoryCorrection(lastCorrection);
+  if (lastCorrection !== null && correction === null) {
+    return null;
+  }
+  return { id, text, originalText, version, author, source, createdAt, lastCorrection: correction };
+}
+
 /** Reads one card answer including the version of every field and the step list. */
 function readCard(value: unknown): ProjectCardView | null {
   const project = readProject(value);
@@ -410,6 +544,23 @@ function readCard(value: unknown): ProjectCardView | null {
   if (parsedOrder === null) {
     return null;
   }
+  // The history arrives beside the earlier card fields. An answer without the key
+  // is read as the documented empty history, so a card written by an earlier
+  // server still opens; a present key must be a list of valid entries.
+  const history = candidate['history'];
+  const parsedHistory: ProjectHistoryEntryView[] = [];
+  if (history !== undefined) {
+    if (!Array.isArray(history)) {
+      return null;
+    }
+    for (const entry of history) {
+      const parsed = readHistoryEntry(entry);
+      if (parsed === null) {
+        return null;
+      }
+      parsedHistory.push(parsed);
+    }
+  }
   return {
     ...project,
     plan,
@@ -417,6 +568,7 @@ function readCard(value: unknown): ProjectCardView | null {
     versions: parsedVersions,
     stepList: parsedSteps,
     stepOrder: parsedOrder,
+    history: parsedHistory,
   };
 }
 
@@ -979,6 +1131,156 @@ export function saveStepOrder(
     projectId,
     'steps/order',
     { stepIds, expectedVersion },
+    idempotencyKey,
+  );
+}
+
+/**
+ * What one history command produced, in the terms the history section acts on.
+ *
+ * A saved answer keeps the recorded entry apart from the current card: the entry
+ * is what the command wrote and is what a replay of a lost answer returns, while
+ * `currentCard` is a fresh read that may already carry a newer correction from
+ * another session. Neither is presented as the other.
+ *
+ * A stale correction answers with the version the command presented and the
+ * server's current entry for that same entry, so the card compares both without a
+ * second read; a key reused for a changed command and an entry that no longer
+ * belongs to the project stay separate answers.
+ */
+export type HistoryCommandOutcome =
+  | {
+      readonly result: 'saved';
+      readonly effect: ProjectHistoryEntryView;
+      readonly currentCard: ProjectCardView;
+    }
+  | {
+      readonly result: 'conflict';
+      readonly expectedVersion: number;
+      readonly current: ProjectHistoryEntryView;
+    }
+  | { readonly result: 'idempotency-conflict' }
+  | { readonly result: 'rejected' }
+  | { readonly result: 'missing' }
+  | { readonly result: 'entry-missing' }
+  | { readonly result: 'failed' };
+
+/** Reads one saved or conflicting history answer, or `null` when its shape breaks. */
+function readSavedHistory(value: unknown): HistoryCommandOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const effect = readHistoryEntry(candidate['effect']);
+  const card = readCard(candidate['currentCard']);
+  if (effect === null || card === null) {
+    return null;
+  }
+  return { result: 'saved', effect, currentCard: card };
+}
+
+function readHistoryConflict(value: unknown): HistoryCommandOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const expectedVersion = candidate['expectedVersion'];
+  const current = readHistoryEntry(candidate['current']);
+  if (typeof expectedVersion !== 'number' || !Number.isSafeInteger(expectedVersion) || current === null) {
+    return null;
+  }
+  return { result: 'conflict', expectedVersion, current };
+}
+
+/**
+ * Sends one history command with the key the panel kept for exactly this content
+ * and base version.
+ *
+ * The body carries only what the command writes and the version the panel read;
+ * the project, the entry, the author and the clock come from the request and the
+ * server. `200` covers both a fresh write and the replay of a lost answer, so a
+ * retry never appends a second entry or bumps a version twice.
+ */
+async function sendHistoryCommand(
+  projectId: string,
+  path: string,
+  body: unknown,
+  idempotencyKey: string,
+): Promise<HistoryCommandOutcome> {
+  const response = await request(
+    `/api/projects/${encodeURIComponent(projectId)}/${path}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+        ...MUTATION_HEADERS,
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (response.status === 200) {
+    const saved = readSavedHistory(await readJson(response));
+    if (saved === null) {
+      throw invalidResponse();
+    }
+    return saved;
+  }
+  if (response.status === 409) {
+    const answer = await readJson(response);
+    const conflict = readHistoryConflict(answer);
+    if (conflict !== null) {
+      return conflict;
+    }
+    if (typeof answer === 'object' && answer !== null) {
+      const error = (answer as Record<string, unknown>)['error'];
+      if (error === 'idempotency_conflict') {
+        return { result: 'idempotency-conflict' };
+      }
+    }
+    return { result: 'failed' };
+  }
+  if (response.status === 400) {
+    return { result: 'rejected' };
+  }
+  if (response.status === 404) {
+    const answer = await readJson(response);
+    if (typeof answer === 'object' && answer !== null) {
+      const error = (answer as Record<string, unknown>)['error'];
+      if (error === 'entry_not_found') {
+        return { result: 'entry-missing' };
+      }
+    }
+    return { result: 'missing' };
+  }
+  if (response.status === 401) {
+    throw httpFailure(401);
+  }
+  return { result: 'failed' };
+}
+
+/** Appends one entry; an append needs no expected version. */
+export function addHistoryEntry(
+  projectId: string,
+  text: string,
+  idempotencyKey: string,
+): Promise<HistoryCommandOutcome> {
+  return sendHistoryCommand(projectId, 'history', { text }, idempotencyKey);
+}
+
+/** Replaces one entry's current text, based on the version it was read from. */
+export function correctHistoryEntry(
+  projectId: string,
+  entryId: string,
+  text: string,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<HistoryCommandOutcome> {
+  return sendHistoryCommand(
+    projectId,
+    `history/${encodeURIComponent(entryId)}/correct`,
+    { text, expectedVersion },
     idempotencyKey,
   );
 }
