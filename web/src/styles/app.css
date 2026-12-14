@@ -302,6 +302,18 @@ select.pm-input {
   box-shadow: inset 0 0 0 1px var(--pm-line);
 }
 
+/* An agent keeps the agent colour and icon on every screen that names an author. */
+.pm-author--agent {
+  color: var(--pm-agent);
+  font-weight: 500;
+}
+
+.pm-author--agent .pm-author__mark {
+  background: var(--pm-agent-soft);
+  color: var(--pm-agent);
+  box-shadow: none;
+}
+
 /* ---------- Shell alert ---------- */
 
 .pm-shell-alert {
@@ -2182,6 +2194,295 @@ select.pm-input {
   padding: 0 4px;
   font-size: 13px;
   color: var(--pm-text-3);
+}
+
+/* ---------- History (S-003) ---------- */
+
+/*
+ * The composer opens the section, so a new entry is written where the list is
+ * read. Its focus ring belongs to the whole card, as with the add-step field.
+ */
+.pm-history {
+  display: grid;
+  gap: 12px;
+}
+
+.pm-history__composer {
+  padding: 12px;
+}
+
+.pm-history__composer-field {
+  display: block;
+}
+
+.pm-history__composer-input {
+  width: 100%;
+  min-height: 44px;
+  resize: vertical;
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--pm-text);
+}
+
+.pm-history__composer-input::placeholder {
+  color: var(--pm-text-3);
+}
+
+.pm-history__composer-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pm-history__composer-foot .pm-counter {
+  margin-right: auto;
+}
+
+.pm-history__composer-error {
+  margin-top: 8px;
+}
+
+/* One entry keeps the mock-up's shape: a quiet row that lifts on hover. */
+.pm-history__list {
+  display: grid;
+  gap: 2px;
+}
+
+.pm-history__entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 12px;
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.pm-history__entry:hover {
+  background: var(--pm-surface-2);
+}
+
+.pm-history__mark {
+  padding-top: 2px;
+}
+
+.pm-history__body {
+  min-width: 0;
+}
+
+.pm-history__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+/* The entry's author is the one loud thing in its header. */
+.pm-history__author {
+  font-weight: 600;
+  color: var(--pm-text);
+}
+
+/* The agent's name stays in the agent colour, as the design system requires. */
+.pm-history__author--agent {
+  color: var(--pm-agent);
+}
+
+.pm-history__time {
+  color: var(--pm-text-3);
+}
+
+/*
+ * "Skorygowano" is a quiet warning: it names the state of the entry and toggles
+ * the original content, which it explains both before and after the toggle.
+ */
+.pm-history__corrected {
+  min-height: 44px;
+  border-radius: 6px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pm-st-paused);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+@media (min-width: 768px) {
+  .pm-history__corrected {
+    min-height: 40px;
+  }
+}
+
+.pm-history__correct {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  color: var(--pm-text-2);
+}
+
+.pm-history__correct:hover {
+  background: var(--pm-surface);
+  color: var(--pm-text);
+}
+
+@media (min-width: 768px) {
+  .pm-history__correct {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
+.pm-history__text {
+  margin-top: 6px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--pm-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The replaced content stays readable but clearly not current. */
+.pm-history__original {
+  margin-top: 8px;
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--pm-surface-2);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--pm-text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pm-history__editor {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.pm-history__editor-field {
+  display: block;
+}
+
+.pm-history__editor-input {
+  width: 100%;
+  min-height: 44px;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.pm-history__editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pm-history__editor-actions .pm-counter {
+  margin-right: auto;
+}
+
+.pm-history__editor-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--pm-danger);
+}
+
+.pm-history__editor-reference {
+  margin: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--pm-surface-2);
+  font-size: 12px;
+  color: var(--pm-text-2);
+}
+
+/*
+ * A stale correction compares the server's entry with the kept draft, then the
+ * three decisions S-003 defines for every conflict.
+ */
+.pm-history__conflict {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.pm-history__conflict-text {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--pm-st-paused-soft);
+  font-size: 13px;
+}
+
+.pm-history__conflict-compare {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 768px) {
+  .pm-history__conflict-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pm-history__conflict-card {
+  display: grid;
+  gap: 6px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: inset 0 0 0 1px var(--pm-line);
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pm-history__conflict-card--mine {
+  box-shadow: inset 0 0 0 1.5px var(--pm-accent);
+}
+
+.pm-history__conflict-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-history__conflict-label--accent {
+  color: var(--pm-accent-text);
+}
+
+.pm-history__conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (max-width: 639px) {
+  .pm-history__entry {
+    padding: 10px 8px;
+  }
+
+  .pm-history__conflict-actions .pm-btn,
+  .pm-history__editor-actions .pm-btn {
+    flex: 1 1 auto;
+  }
 }
 
 /* ---------- Session check screen ---------- */

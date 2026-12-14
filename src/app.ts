@@ -5,6 +5,8 @@ import { createSessionRouter } from './auth/routes.js';
 import type { OwnerRepository } from './auth/sessions.js';
 import { projectRoot } from './config.js';
 import { createProjectFieldRouter } from './projects/field-routes.js';
+import { createProjectHistoryRouter } from './projects/history-routes.js';
+import type { ProjectHistoryRepository } from './projects/history-repository.js';
 import { createProjectRouter } from './projects/routes.js';
 import type { ProjectRepository } from './projects/repository.js';
 import { createProjectStepRouter } from './projects/step-routes.js';
@@ -29,6 +31,8 @@ export interface CreateAppOptions {
   readonly projects: ProjectRepository;
   /** The project steps, mounted under `/api/projects/:projectId/steps`. */
   readonly steps: ProjectStepRepository;
+  /** The project history, mounted under `/api/projects/:projectId/history`. */
+  readonly history: ProjectHistoryRepository;
   /** The port the process actually listens on, used by the Host and Origin rules. */
   readonly port: number;
   /** Clock override for deterministic checks. */
@@ -123,6 +127,20 @@ export function createApp(options: CreateAppOptions): express.Express {
     createProjectStepRouter({
       projects: options.projects,
       steps: options.steps,
+      owners: options.owners,
+      port: options.port,
+      ...(options.now !== undefined && { now: options.now }),
+    }),
+  );
+
+  // The history writes sit beside the step and field writes: they answer the same
+  // way — the recorded effect plus a fresh card read — and neither router touches
+  // the create, list or read contracts.
+  app.use(
+    '/api/projects',
+    createProjectHistoryRouter({
+      projects: options.projects,
+      history: options.history,
       owners: options.owners,
       port: options.port,
       ...(options.now !== undefined && { now: options.now }),

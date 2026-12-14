@@ -16,7 +16,14 @@ interface AppliedVersionRow {
 const MIGRATION_FILE_PATTERN = /^(\d{3})_[a-z0-9_-]+\.sql$/;
 
 /** Migration versions the application cannot start without. */
-export const REQUIRED_MIGRATION_VERSIONS: readonly string[] = ['001', '002', '003', '004', '005'];
+export const REQUIRED_MIGRATION_VERSIONS: readonly string[] = [
+  '001',
+  '002',
+  '003',
+  '004',
+  '005',
+  '006',
+];
 
 const CREATE_REGISTRY_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS schema_migrations (

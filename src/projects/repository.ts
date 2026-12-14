@@ -17,6 +17,7 @@ import {
   type ProjectView,
 } from './project.js';
 import { emptyStepSummary, summarizeSteps, type ProjectStepSummary } from './step.js';
+import { readHistory } from './history-repository.js';
 import {
   initializeStepOrder,
   readStepSummaries,
@@ -440,6 +441,7 @@ export class ProjectRepository {
       versions,
       stepList,
       stepOrder: readStepVersion(this.database, id),
+      history: readHistory(this.database, id),
     };
   }
 
