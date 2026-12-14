@@ -9,6 +9,65 @@ export const PROJECT_STATUSES = ['planned', 'active', 'paused', 'done'] as const
 
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
+/** The two stored step states; a command always names the one it wants. */
+export const STEP_STATES = ['open', 'done'] as const;
+
+export type StepState = (typeof STEP_STATES)[number];
+
+/** The next step the card and the list show, or `null` when there is none. */
+export interface ProjectStepReference {
+  readonly id: string;
+  readonly text: string;
+}
+
+/** The next step and the progress, derived by the same rule on both views. */
+export interface ProjectStepSummary {
+  readonly total: number;
+  readonly done: number;
+  readonly nextStep: ProjectStepReference | null;
+}
+
+/** The version a reorder must present. */
+export interface ProjectStepVersion {
+  readonly version: number;
+  readonly updatedAt: string | null;
+  readonly updatedBy: string | null;
+}
+
+/** One step as the card lists it, in the confirmed order. */
+export interface ProjectStepView {
+  readonly id: string;
+  readonly text: string;
+  readonly state: StepState;
+  readonly version: number;
+  readonly createdAt: string;
+  readonly createdBy: string;
+  readonly updatedAt: string | null;
+  readonly updatedBy: string | null;
+  readonly doneAt: string | null;
+  readonly doneBy: string | null;
+}
+
+/**
+ * What one confirmed step command produced, as the register recorded it.
+ *
+ * The effect describes the command, not the project: a step effect carries the
+ * step at the version that command produced, an order effect carries the order it
+ * wrote. The current card arrives separately, so a replay can hand back the first
+ * answer without pretending a later change never happened.
+ */
+export type ProjectStepCommandEffect =
+  | {
+      readonly kind: 'step';
+      readonly step: ProjectStepView;
+      readonly orderVersion: ProjectStepVersion;
+    }
+  | {
+      readonly kind: 'order';
+      readonly stepIds: readonly string[];
+      readonly orderVersion: ProjectStepVersion;
+    };
+
 export interface ProjectView {
   readonly id: string;
   readonly name: string;
@@ -17,6 +76,7 @@ export interface ProjectView {
   readonly currentState: string | null;
   readonly createdAt: string | null;
   readonly createdBy: string | null;
+  readonly steps: ProjectStepSummary;
 }
 
 /** One saved link of the "Szczegóły i linki" section, in editor order. */
@@ -63,6 +123,8 @@ export interface ProjectCardView extends ProjectView {
   readonly plan: string | null;
   readonly details: ProjectDetails;
   readonly versions: ProjectFieldVersions;
+  readonly stepList: readonly ProjectStepView[];
+  readonly stepOrder: ProjectStepVersion;
 }
 
 export interface CreateProjectInput {
@@ -118,6 +180,89 @@ function isOptionalString(value: unknown): value is string | null {
   return value === null || typeof value === 'string';
 }
 
+const STEP_STATE_SET: ReadonlySet<string> = new Set(STEP_STATES);
+
+/** Reads the next-step reference of one project; `null` means there is none. */
+function readStepReference(value: unknown): ProjectStepReference | null {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'object') {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { id, text } = candidate;
+  if (typeof id !== 'string' || id.length === 0 || typeof text !== 'string') {
+    return null;
+  }
+  return { id, text };
+}
+
+/** Reads the summary both views show, or `null` when the payload breaks its shape. */
+function readStepSummary(value: unknown): ProjectStepSummary | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { total, done, nextStep } = candidate;
+  if (
+    typeof total !== 'number' ||
+    !Number.isSafeInteger(total) ||
+    total < 0 ||
+    typeof done !== 'number' ||
+    !Number.isSafeInteger(done) ||
+    done < 0 ||
+    done > total
+  ) {
+    return null;
+  }
+  const next = readStepReference(nextStep);
+  if (nextStep !== null && next === null) {
+    return null;
+  }
+  return { total, done, nextStep: next };
+}
+
+/** Reads one listed step, including the version its next command presents. */
+function readStep(value: unknown): ProjectStepView | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { id, text, state, version, createdAt, createdBy, updatedAt, updatedBy, doneAt, doneBy } =
+    candidate;
+  if (
+    typeof id !== 'string' ||
+    id.length === 0 ||
+    typeof text !== 'string' ||
+    typeof state !== 'string' ||
+    !STEP_STATE_SET.has(state) ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 0 ||
+    typeof createdAt !== 'string' ||
+    typeof createdBy !== 'string' ||
+    !isOptionalString(updatedAt) ||
+    !isOptionalString(updatedBy) ||
+    !isOptionalString(doneAt) ||
+    !isOptionalString(doneBy)
+  ) {
+    return null;
+  }
+  return {
+    id,
+    text,
+    state: state as StepState,
+    version,
+    createdAt,
+    createdBy,
+    updatedAt,
+    updatedBy,
+    doneAt,
+    doneBy,
+  };
+}
+
 /** Reads one project answer, or `null` when the payload breaks its shape. */
 function readProject(value: unknown): ProjectView | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -138,7 +283,20 @@ function readProject(value: unknown): ProjectView | null {
   ) {
     return null;
   }
-  return { id, name, status: status as ProjectStatus, description, currentState, createdAt, createdBy };
+  const steps = readStepSummary(candidate['steps']);
+  if (steps === null) {
+    return null;
+  }
+  return {
+    id,
+    name,
+    status: status as ProjectStatus,
+    description,
+    currentState,
+    createdAt,
+    createdBy,
+    steps,
+  };
 }
 
 function readLink(value: unknown): ProjectLink | null {
@@ -207,14 +365,20 @@ function readFieldValue(field: ProjectField, value: unknown): { ok: true; value:
   return isOptionalString(value) ? { ok: true, value } : { ok: false };
 }
 
-/** Reads one card answer including the version of every field. */
+/** Reads the version of the step order, which a reorder must present. */
+function readStepVersion(value: unknown): ProjectStepVersion | null {
+  const version = readVersion(value);
+  return version === null ? null : version;
+}
+
+/** Reads one card answer including the version of every field and the step list. */
 function readCard(value: unknown): ProjectCardView | null {
   const project = readProject(value);
   if (project === null) {
     return null;
   }
   const candidate = value as Record<string, unknown>;
-  const { plan, details, versions } = candidate;
+  const { plan, details, versions, stepList, stepOrder } = candidate;
   if (!isOptionalString(plan)) {
     return null;
   }
@@ -231,7 +395,29 @@ function readCard(value: unknown): ProjectCardView | null {
     }
     parsedVersions[field] = version;
   }
-  return { ...project, plan, details: parsedDetails, versions: parsedVersions };
+  if (!Array.isArray(stepList)) {
+    return null;
+  }
+  const parsedSteps: ProjectStepView[] = [];
+  for (const entry of stepList) {
+    const step = readStep(entry);
+    if (step === null) {
+      return null;
+    }
+    parsedSteps.push(step);
+  }
+  const parsedOrder = readStepVersion(stepOrder);
+  if (parsedOrder === null) {
+    return null;
+  }
+  return {
+    ...project,
+    plan,
+    details: parsedDetails,
+    versions: parsedVersions,
+    stepList: parsedSteps,
+    stepOrder: parsedOrder,
+  };
 }
 
 function readProjectList(value: unknown): ProjectView[] | null {
@@ -569,4 +755,230 @@ export async function saveField(
     throw httpFailure(401);
   }
   return { result: 'failed' };
+}
+
+/**
+ * What one step command produced, in the terms the step list acts on.
+ *
+ * A saved answer keeps the recorded effect apart from the current card: the
+ * effect is what the command wrote and is what a replay of a lost answer returns,
+ * while `currentCard` is a fresh read that may already carry a newer change from
+ * another session. Neither is presented as the other.
+ *
+ * A stale draft answers with which version was stale — the step's own or the
+ * project's order — so the list can name the right row or the list itself and
+ * refresh to the current state; a key reused for a changed command and a list
+ * that is not exactly the project's steps stay separate answers.
+ */
+export type StepCommandOutcome =
+  | {
+      readonly result: 'saved';
+      readonly effect: ProjectStepCommandEffect;
+      readonly currentCard: ProjectCardView;
+    }
+  | {
+      readonly result: 'conflict';
+      readonly target: 'step' | 'order';
+      readonly stepId: string | null;
+      readonly expectedVersion: number;
+      /** The step as it is stored now, when the stale version was a step's. */
+      readonly current: { readonly text: string; readonly version: number } | null;
+    }
+  | { readonly result: 'idempotency-conflict' }
+  | { readonly result: 'invalid-order' }
+  | { readonly result: 'rejected' }
+  | { readonly result: 'missing' }
+  | { readonly result: 'failed' };
+
+/** Reads one recorded effect, or `null` when its shape breaks. */
+function readStepEffect(value: unknown): ProjectStepCommandEffect | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const orderVersion = readVersion(candidate['orderVersion']);
+  if (orderVersion === null) {
+    return null;
+  }
+  if (candidate['kind'] === 'step') {
+    const step = readStep(candidate['step']);
+    return step === null ? null : { kind: 'step', step, orderVersion };
+  }
+  if (candidate['kind'] === 'order') {
+    const stepIds = candidate['stepIds'];
+    if (!Array.isArray(stepIds) || !stepIds.every((id) => typeof id === 'string')) {
+      return null;
+    }
+    return { kind: 'order', stepIds: stepIds as string[], orderVersion };
+  }
+  return null;
+}
+
+/** Reads one saved or conflicting step answer, or `null` when its shape breaks. */
+function readSavedStep(value: unknown): StepCommandOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const effect = readStepEffect(candidate['effect']);
+  const card = readCard(candidate['currentCard']);
+  if (effect === null || card === null) {
+    return null;
+  }
+  return { result: 'saved', effect, currentCard: card };
+}
+
+function isStepConflictTarget(value: unknown): value is 'step' | 'order' {
+  return value === 'step' || value === 'order';
+}
+
+function readStepConflict(value: unknown): StepCommandOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const target = candidate['target'];
+  const stepId = candidate['stepId'];
+  const expectedVersion = candidate['expectedVersion'];
+  if (
+    !isStepConflictTarget(target) ||
+    (stepId !== null && typeof stepId !== 'string') ||
+    typeof expectedVersion !== 'number'
+  ) {
+    return null;
+  }
+  if (target === 'step') {
+    const step = readStep(candidate['currentStep']);
+    if (step === null) {
+      return null;
+    }
+    return {
+      result: 'conflict',
+      target,
+      stepId,
+      expectedVersion,
+      current: { text: step.text, version: step.version },
+    };
+  }
+  return { result: 'conflict', target, stepId, expectedVersion, current: null };
+}
+
+/**
+ * Sends one step command with the key the panel kept for exactly this content and
+ * base version.
+ *
+ * The body carries only what the command writes and the version the panel read;
+ * the project, the step and the clock come from the request and the server. `200`
+ * covers both a fresh write and the replay of a lost answer, so a retry never
+ * appends a second step or bumps a version twice.
+ */
+async function sendStepCommand(
+  projectId: string,
+  path: string,
+  body: unknown,
+  idempotencyKey: string,
+): Promise<StepCommandOutcome> {
+  const response = await request(
+    `/api/projects/${encodeURIComponent(projectId)}/${path}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+        ...MUTATION_HEADERS,
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (response.status === 200) {
+    const saved = readSavedStep(await readJson(response));
+    if (saved === null) {
+      throw invalidResponse();
+    }
+    return saved;
+  }
+  if (response.status === 409) {
+    const answer = await readJson(response);
+    const conflict = readStepConflict(answer);
+    if (conflict !== null) {
+      return conflict;
+    }
+    if (typeof answer === 'object' && answer !== null) {
+      const error = (answer as Record<string, unknown>)['error'];
+      if (error === 'invalid_order') {
+        return { result: 'invalid-order' };
+      }
+      if (error === 'idempotency_conflict') {
+        return { result: 'idempotency-conflict' };
+      }
+    }
+    return { result: 'failed' };
+  }
+  if (response.status === 400) {
+    return { result: 'rejected' };
+  }
+  if (response.status === 404) {
+    return { result: 'missing' };
+  }
+  if (response.status === 401) {
+    throw httpFailure(401);
+  }
+  return { result: 'failed' };
+}
+
+/** Appends one open step; the append needs no order version. */
+export function addStep(
+  projectId: string,
+  text: string,
+  idempotencyKey: string,
+): Promise<StepCommandOutcome> {
+  return sendStepCommand(projectId, 'steps', { text }, idempotencyKey);
+}
+
+/** Replaces one step's text based on the version it was read from. */
+export function saveStepText(
+  projectId: string,
+  stepId: string,
+  text: string,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<StepCommandOutcome> {
+  return sendStepCommand(
+    projectId,
+    `steps/${encodeURIComponent(stepId)}/text`,
+    { text, expectedVersion },
+    idempotencyKey,
+  );
+}
+
+/** Sets one step to the explicit state, `done` or `open`, on its own version. */
+export function saveStepState(
+  projectId: string,
+  stepId: string,
+  state: StepState,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<StepCommandOutcome> {
+  return sendStepCommand(
+    projectId,
+    `steps/${encodeURIComponent(stepId)}/state`,
+    { state, expectedVersion },
+    idempotencyKey,
+  );
+}
+
+/** Writes the complete order, based on the order version the panel was shown. */
+export function saveStepOrder(
+  projectId: string,
+  stepIds: readonly string[],
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<StepCommandOutcome> {
+  return sendStepCommand(
+    projectId,
+    'steps/order',
+    { stepIds, expectedVersion },
+    idempotencyKey,
+  );
 }

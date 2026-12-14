@@ -9,6 +9,7 @@ import {
   runMigrations,
 } from './db/migrations.js';
 import { ProjectRepository } from './projects/repository.js';
+import { ProjectStepRepository } from './projects/step-repository.js';
 
 interface RunningServer {
   readonly server: Server;
@@ -39,7 +40,8 @@ function startServer(): RunningServer {
 
   const owners = new OwnerRepository(database);
   const projects = new ProjectRepository(database);
-  const server = createApp({ owners, projects, port: config.port }).listen(
+  const steps = new ProjectStepRepository(database);
+  const server = createApp({ owners, projects, steps, port: config.port }).listen(
     config.port,
     config.host,
   );

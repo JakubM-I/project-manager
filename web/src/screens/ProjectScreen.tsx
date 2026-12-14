@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronLeft, Copy, RefreshCw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { getProjectCard, isUnauthorized, type ProjectCardView } from '../api';
 import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
+import { NextStepPanel } from '../components/NextStepPanel';
 import { Notice } from '../components/Notice';
 import { OwnerTag } from '../components/OwnerTag';
+import { StepList } from '../components/StepList';
 import { useCardEditing } from '../components/useCardEditing';
+import { useStepEditing } from '../components/useStepEditing';
 import { formatCardDate, formatUpdatedAt } from '../format';
 import { useCurrentPath, useSession } from '../session';
 
@@ -197,8 +200,16 @@ function ProjectCard({
   updateCard: (updater: (current: ProjectCardView) => ProjectCardView) => void;
 }) {
   const editing = useCardEditing(card, updateCard, projectId);
+  const steps = useStepEditing(card, updateCard, projectId);
+  const addField = useRef<HTMLInputElement | null>(null);
   const createdAt = formatCardDate(card.createdAt);
   const nameChangedAt = formatUpdatedAt(card.versions.name.updatedAt);
+
+  const focusAddField = (): void => {
+    const field = addField.current;
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus();
+  };
 
   return (
     <>
@@ -231,9 +242,14 @@ function ProjectCard({
         </div>
       </header>
 
-      {/* Every save, rejection and conflict is announced from one live region. */}
+      {/* Every save, rejection and conflict is announced from one live region. A
+          step command announces from its own region, so both messages are read
+          without either one being repeated when the other changes. */}
       <p className="pm-sr-only" role="status" aria-live="polite">
         {editing.announcement}
+      </p>
+      <p className="pm-sr-only" role="status" aria-live="polite">
+        {steps.announcement}
       </p>
 
       {editing.saveFailure !== null && (
@@ -265,6 +281,33 @@ function ProjectCard({
         </div>
       )}
 
+      {steps.failure !== null && (
+        <div role="alert" className="pm-save-banner">
+          <span className="pm-save-banner__icon">
+            <AlertTriangle size={18} strokeWidth={1.5} aria-hidden="true" />
+          </span>
+          <span className="pm-save-banner__text">
+            <strong>{steps.failure.message}</strong> Zmiana czeka na ponowienie — nic nie zostało
+            nadpisane.
+          </span>
+          <button
+            type="button"
+            className="pm-btn pm-btn--primary pm-focus pm-press"
+            onClick={steps.retryFailure}
+          >
+            <RefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />
+            Ponów
+          </button>
+          <button
+            type="button"
+            className="pm-btn pm-btn--ghost pm-focus pm-press"
+            onClick={steps.dismissFailure}
+          >
+            Ukryj
+          </button>
+        </div>
+      )}
+
       <div className="pm-resume-band">
         <StatePanel
           controller={editing.fields.currentState}
@@ -273,26 +316,13 @@ function ProjectCard({
           updatedAt={card.versions.currentState.updatedAt}
         />
 
-        <section className="pm-next-panel" aria-labelledby="next-h">
-          <h2 id="next-h" className="pm-panel__label">
-            Następny krok
-          </h2>
-          <div aria-live="polite">
-            <p className="pm-next-title">Brak kolejnego kroku</p>
-            <p className="pm-next-text">Nie musisz układać planu – wystarczy jeden krok.</p>
-          </div>
-        </section>
+        <NextStepPanel card={card} editing={steps} onFocusAdd={focusAddField} />
       </div>
 
       <div className="pm-detail-columns">
         <div className="pm-detail-work">
           <section className="pm-section" aria-labelledby="steps-h">
-            <h2 id="steps-h" className="pm-section__title">
-              Kroki
-            </h2>
-            <div className="pm-inline-notice">
-              <p className="pm-inline-notice__title">Brak kroków</p>
-            </div>
+            <StepList card={card} editing={steps} addFieldRef={addField} />
           </section>
 
           <section className="pm-section" aria-labelledby="hist-h">

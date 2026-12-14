@@ -7,6 +7,8 @@ import { projectRoot } from './config.js';
 import { createProjectFieldRouter } from './projects/field-routes.js';
 import { createProjectRouter } from './projects/routes.js';
 import type { ProjectRepository } from './projects/repository.js';
+import { createProjectStepRouter } from './projects/step-routes.js';
+import type { ProjectStepRepository } from './projects/step-repository.js';
 
 /** Readiness payload: a fixed status, no database path or project data. */
 export const READINESS_PAYLOAD = { status: 'ok' } as const;
@@ -25,6 +27,8 @@ export interface CreateAppOptions {
   readonly owners: OwnerRepository;
   /** The project records, mounted under `/api/projects`. */
   readonly projects: ProjectRepository;
+  /** The project steps, mounted under `/api/projects/:projectId/steps`. */
+  readonly steps: ProjectStepRepository;
   /** The port the process actually listens on, used by the Host and Origin rules. */
   readonly port: number;
   /** Clock override for deterministic checks. */
@@ -105,6 +109,20 @@ export function createApp(options: CreateAppOptions): express.Express {
     '/api/projects',
     createProjectFieldRouter({
       projects: options.projects,
+      owners: options.owners,
+      port: options.port,
+      ...(options.now !== undefined && { now: options.now }),
+    }),
+  );
+
+  // The step writes live beside the field writes: they share the card read, so a
+  // confirmed step change can answer with the same card shape the field routes
+  // answer with, and neither router touches the create, list or read contracts.
+  app.use(
+    '/api/projects',
+    createProjectStepRouter({
+      projects: options.projects,
+      steps: options.steps,
       owners: options.owners,
       port: options.port,
       ...(options.now !== undefined && { now: options.now }),

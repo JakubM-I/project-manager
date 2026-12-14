@@ -1,3 +1,5 @@
+import type { ProjectStepSummary, ProjectStepVersion, ProjectStepView } from './step.js';
+
 /**
  * The project record as the internal JSON API presents it, together with the
  * field rules the create and field routes enforce.
@@ -85,6 +87,13 @@ export interface ProjectView {
   readonly createdAt: string | null;
   /** Owner id recorded with the creation, or `null` for earlier records. */
   readonly createdBy: string | null;
+  /**
+   * The next step and the progress, derived by the same rule the card uses.
+   *
+   * It is added beside the earlier fields, which keep their names, order and
+   * null rules, so every existing reader still sees exactly what it saw before.
+   */
+  readonly steps: ProjectStepSummary;
 }
 
 /**
@@ -95,6 +104,10 @@ export interface ProjectCardView extends ProjectView {
   readonly plan: string | null;
   readonly details: ProjectDetails;
   readonly versions: ProjectFieldVersions;
+  /** The steps in the confirmed order, as the card lists them. */
+  readonly stepList: readonly ProjectStepView[];
+  /** The version a reorder must present. */
+  readonly stepOrder: ProjectStepVersion;
 }
 
 export function isProjectStatus(value: unknown): value is ProjectStatus {

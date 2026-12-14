@@ -13,6 +13,7 @@ import {
   type StatusFilterValue,
 } from '../components/StatusFilter';
 import { formatCreatedAt } from '../format';
+import { nextStepText, progressText } from '../components/stepEditing';
 import { useCurrentPath, useSession } from '../session';
 
 type ListState =
@@ -166,11 +167,35 @@ function ProjectRegistry({ projects }: { projects: readonly ProjectView[] }) {
                   <span className="pm-list__status-cell">
                     <StatusBadge status={project.status} size="sm" />
                   </span>
-                  <span className="pm-list__next-cell pm-list__cell--muted">
-                    <span className="pm-list__cell-label">Następny krok: </span>Brak kroku
+                  <span
+                    className={
+                      project.steps.nextStep === null
+                        ? 'pm-list__next-cell pm-list__cell--muted'
+                        : 'pm-list__next-cell'
+                    }
+                  >
+                    <span className="pm-list__cell-label">Następny krok: </span>
+                    {nextStepText(project.steps.nextStep, project.steps.total)}
                   </span>
-                  <span className="pm-list__steps-cell pm-list__cell--muted">
-                    <span className="pm-list__cell-label">Kroki: </span>Brak kroków
+                  <span
+                    className={
+                      project.steps.total === 0
+                        ? 'pm-list__steps-cell pm-list__cell--muted'
+                        : 'pm-list__steps-cell'
+                    }
+                  >
+                    <span className="pm-list__cell-label">Kroki: </span>
+                    <span className="pm-num">
+                      {progressText(project.steps.total, project.steps.done)}
+                    </span>
+                    {project.steps.total > 0 && (
+                      <span className="pm-list__progress" aria-hidden="true">
+                        <span
+                          className="pm-list__progress-fill"
+                          style={{ width: `${(project.steps.done / project.steps.total) * 100}%` }}
+                        />
+                      </span>
+                    )}
                   </span>
                   <span className="pm-list__date">
                     {project.createdBy !== null && <OwnerTag compact authorId={project.createdBy} />}
@@ -194,10 +219,13 @@ function ProjectRegistry({ projects }: { projects: readonly ProjectView[] }) {
  * the list.
  *
  * Search and the status filter work on that same loaded registry. The dashboard
- * arrives in M-003. Steps and later changes have no records yet, so those columns
- * show the approved empty wording ("Brak kroku", "Brak kroków"); the last change
- * of a project that was only created is its creation, which is what the last
- * column shows. A missing date or author stays missing instead of being invented.
+ * arrives in M-003. The next-step and progress columns use the step summary the
+ * list response carries, which the server derives with the same rule the card
+ * uses, so a row and the card it opens never disagree; a project with no steps
+ * shows the approved "Brak kroku" / "Brak kroków" wording. The last change of a
+ * project that was only created is its creation, which is what the last column
+ * shows; history arrives in M-003-TASK-004. A missing date or author stays
+ * missing instead of being invented.
  */
 export function ListScreen() {
   const navigate = useNavigate();

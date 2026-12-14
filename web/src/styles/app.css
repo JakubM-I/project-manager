@@ -103,6 +103,13 @@ body {
   outline-offset: 2px;
 }
 
+/* A composite field whose visible focus belongs on the whole row. */
+.pm-focus-within:focus-within {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+
 .pm-press {
   transition-property: scale, background-color, color, box-shadow;
   transition-duration: 120ms;
@@ -976,6 +983,25 @@ select.pm-input {
   color: var(--pm-text-3);
 }
 
+/* The progress of a row: the count, then a thin bar beside it. */
+.pm-list__progress {
+  display: inline-block;
+  width: 40px;
+  height: 4px;
+  margin-left: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pm-line);
+  vertical-align: middle;
+}
+
+.pm-list__progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--pm-st-active);
+}
+
 .pm-list__cell-label {
   color: var(--pm-text-3);
 }
@@ -1189,7 +1215,27 @@ select.pm-input {
 .pm-next-panel {
   padding: 20px;
   border-radius: 14px;
+  background: var(--pm-accent-soft);
+}
+
+.pm-next-panel--idle {
   background: var(--pm-surface-2);
+}
+
+.pm-next-panel .pm-panel__label {
+  color: var(--pm-accent-text);
+}
+
+.pm-next-panel--idle .pm-panel__label {
+  color: var(--pm-text-3);
+}
+
+.pm-next-panel__body {
+  margin-top: 8px;
+}
+
+.pm-next-panel__actions {
+  margin-top: 16px;
 }
 
 .pm-next-title {
@@ -1687,6 +1733,456 @@ select.pm-input {
   margin-left: auto;
 }
 
+
+/* ---------- Steps (S-003) ---------- */
+
+/*
+ * The step list is one card with a row per step and the add field beneath it.
+ *
+ * The row keeps the approved order — grip, checkbox, number, text, the "Następny"
+ * marker, the author of a done step, the "…" menu — and every control keeps the
+ * 44 px touch target on a phone and the 40 px one on a wider screen. The grip is
+ * decorative for assistive technology: the menu's "Przenieś wyżej/niżej" is the
+ * keyboard path to the same order write.
+ */
+.pm-steps {
+  display: grid;
+  gap: 12px;
+}
+
+.pm-steps__count {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--pm-text-3);
+}
+
+.pm-steps__box {
+  overflow: visible;
+}
+
+.pm-steps__list {
+  display: grid;
+}
+
+.pm-steps__box--empty .pm-steps__add {
+  border-top: 0;
+}
+
+.pm-step {
+  position: relative;
+  border-top: 1px solid var(--pm-line);
+}
+
+.pm-step:first-child {
+  border-top: 0;
+}
+
+.pm-step--dragging {
+  opacity: 0.55;
+}
+
+.pm-step--drop-target {
+  box-shadow: inset 0 2px 0 0 var(--pm-accent);
+}
+
+.pm-step__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 8px;
+}
+
+.pm-step__grip {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  flex-shrink: 0;
+  color: var(--pm-text-3);
+  opacity: 0.5;
+  cursor: grab;
+}
+
+.pm-step:hover .pm-step__grip,
+.pm-step:focus-within .pm-step__grip {
+  opacity: 1;
+}
+
+@media (min-width: 768px) {
+  .pm-step__grip {
+    height: 40px;
+  }
+}
+
+.pm-step__checkbox {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 10px;
+}
+
+@media (min-width: 768px) {
+  .pm-step__checkbox {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.pm-step__box {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px var(--pm-text-3);
+  color: var(--pm-on-status);
+}
+
+.pm-step__box--done {
+  background: var(--pm-st-active);
+  box-shadow: none;
+}
+
+.pm-step__index {
+  width: 20px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-step__text {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.pm-step--next .pm-step__text {
+  font-weight: 600;
+}
+
+.pm-step--done .pm-step__text {
+  color: var(--pm-text-3);
+  text-decoration: line-through;
+}
+
+.pm-step__badge {
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--pm-accent-soft);
+  color: var(--pm-accent-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pm-step__author {
+  flex-shrink: 0;
+}
+
+.pm-step__menu-anchor {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+}
+
+.pm-step__menu-trigger {
+  color: var(--pm-text-2);
+}
+
+.pm-step__menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 14rem;
+  padding: 6px;
+  box-shadow: var(--pm-shadow-hover);
+}
+
+.pm-step__menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  text-align: left;
+}
+
+.pm-step__menu-item:hover:not(:disabled) {
+  background: var(--pm-surface-2);
+}
+
+.pm-step__menu-item:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+@media (min-width: 768px) {
+  .pm-step__menu-item {
+    min-height: 40px;
+  }
+}
+
+/* The row editor takes the rest of the row; on a phone it also wraps below it. */
+.pm-step__editor {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 4px 10px;
+}
+
+.pm-step__editor-field {
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-step__editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.pm-step__editor-actions .pm-counter {
+  margin-right: auto;
+}
+
+.pm-step__editor-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--pm-danger);
+}
+
+.pm-step__editor-reference {
+  margin: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--pm-surface-2);
+  font-size: 12px;
+  color: var(--pm-text-2);
+}
+
+@media (min-width: 640px) {
+  .pm-step__editor {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .pm-step__editor-actions {
+    flex-basis: 100%;
+  }
+}
+
+/*
+ * On a phone an open editor takes the whole row under the grip and checkbox, so
+ * the text is edited at a readable width instead of squeezed beside the number.
+ */
+@media (max-width: 639px) {
+  .pm-step__editor,
+  .pm-step__conflict {
+    flex-basis: 100%;
+    padding-left: 8px;
+  }
+}
+
+/*
+ * The conflict of one step's text: the server's value and the owner's unsaved
+ * draft side by side, the draft outlined in the accent, then the three decisions.
+ */
+.pm-step__conflict {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  padding: 10px 8px 12px;
+}
+
+.pm-step__conflict-text {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--pm-st-paused-soft);
+  font-size: 13px;
+}
+
+.pm-step__conflict-compare {
+  display: grid;
+  gap: 10px;
+}
+
+@media (min-width: 768px) {
+  .pm-step__conflict-compare {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.pm-step__conflict-card {
+  display: grid;
+  gap: 6px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: inset 0 0 0 1px var(--pm-line);
+  font-size: 14px;
+}
+
+.pm-step__conflict-card--mine {
+  box-shadow: inset 0 0 0 1.5px var(--pm-accent);
+}
+
+.pm-step__conflict-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-step__conflict-label--accent {
+  color: var(--pm-accent-text);
+}
+
+.pm-step__conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/*
+ * A row notice sits under the row it belongs to, and the list notice above the
+ * box: both are the documented conflict and error wording, never one mixed with
+ * the other.
+ */
+.pm-step__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+/* The list-level notice sits above the box, with room for its dismiss action. */
+.pm-steps__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.pm-steps__notice--conflict {
+  background: var(--pm-st-paused-soft);
+}
+
+.pm-steps__notice--error {
+  background: var(--pm-danger-soft);
+}
+
+.pm-steps__notice--error .pm-step__notice-icon {
+  color: var(--pm-danger);
+}
+
+.pm-steps__notice .pm-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.pm-step .pm-step__notice {
+  margin: 0 12px 10px;
+}
+
+.pm-step__notice--conflict {
+  background: var(--pm-st-paused-soft);
+}
+
+.pm-step__notice--error {
+  background: var(--pm-danger-soft);
+}
+
+.pm-step__notice-icon {
+  flex-shrink: 0;
+  color: var(--pm-st-paused);
+}
+
+.pm-step__notice--error .pm-step__notice-icon {
+  color: var(--pm-danger);
+}
+
+.pm-step__notice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.pm-step__notice .pm-btn {
+  flex-shrink: 0;
+}
+
+/* The add field closes the list and keeps its focus ring on the whole row. */
+.pm-steps__add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--pm-line);
+  padding: 4px 8px;
+}
+
+.pm-steps__add-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  flex-shrink: 0;
+  color: var(--pm-text-3);
+}
+
+.pm-steps__add-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.pm-steps__add-input {
+  width: 100%;
+  height: 44px;
+  background: transparent;
+  border: 0;
+  font-size: 14px;
+  color: var(--pm-text);
+}
+
+.pm-steps__add-input::placeholder {
+  color: var(--pm-text-3);
+}
+
+@media (min-width: 768px) {
+  .pm-steps__add-input {
+    height: 40px;
+  }
+}
+
+.pm-steps__add-error {
+  margin: 0;
+  padding: 0 16px 12px;
+}
+
+.pm-steps__hint {
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--pm-text-3);
+}
 
 /* ---------- Session check screen ---------- */
 .pm-gate {

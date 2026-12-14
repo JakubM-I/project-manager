@@ -6,6 +6,7 @@ import type {
   ProjectStatus,
 } from '../api';
 import { isLinkAddress } from '../format';
+import { mergeCardSteps } from './stepEditing';
 
 /**
  * The editing model of the card.
@@ -241,6 +242,9 @@ export function applyServerValue(
  * already shown, so a confirmed save refreshes the card without ever stepping
  * back a newer value another response already delivered. Unsaved drafts live
  * outside the card, so no draft is touched here.
+ *
+ * The steps follow their own versions: `mergeCardSteps` keeps the newer order and
+ * every newer step, so a field answer can never roll the step list back.
  */
 export function mergeCard(current: ProjectCardView, incoming: ProjectCardView): ProjectCardView {
   let merged: ProjectCardView = { ...current, id: incoming.id };
@@ -256,11 +260,12 @@ export function mergeCard(current: ProjectCardView, incoming: ProjectCardView): 
       incoming.versions[field],
     );
   }
-  return {
+  const withMetadata: ProjectCardView = {
     ...merged,
     createdAt: incoming.createdAt ?? current.createdAt,
     createdBy: incoming.createdBy ?? current.createdBy,
   };
+  return mergeCardSteps(withMetadata, incoming);
 }
 
 function fieldValueOfCard(card: ProjectCardView, field: import('../api').ProjectField): ProjectFieldValue {
