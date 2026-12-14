@@ -7,18 +7,13 @@ export const STATUS_LABELS: Record<ProjectStatus, string> = {
   done: 'Zakończony',
 };
 
-const CREATED_AT_FORMAT = new Intl.DateTimeFormat('pl-PL', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
-
 /**
  * The card's dates, in Polish and in the owner's zone.
  *
  * The server stores UTC and the architecture names Europe/Warsaw as the owner's
- * default, so every date the card shows — the creation date and each field's last
- * write — is formatted in that zone rather than the browser's own.
+ * default, so every date the card and the summaries show — the creation date, each
+ * field's last write and the time of the newest change — is formatted in that zone
+ * rather than the browser's own.
  */
 const CARD_DATE_FORMAT = new Intl.DateTimeFormat('pl-PL', {
   timeZone: 'Europe/Warsaw',
@@ -36,18 +31,7 @@ const CARD_DATE_TIME_FORMAT = new Intl.DateTimeFormat('pl-PL', {
   minute: '2-digit',
 });
 
-/**
- * The creation date as the list reads it.
- *
- * A stored value the browser cannot parse and a missing value both answer
- * `null`, so the list shows no date instead of an invented one.
- */
-export function formatCreatedAt(value: string | null): string | null {
-  const date = parseDate(value);
-  return date === null ? null : CREATED_AT_FORMAT.format(date);
-}
-
-/** The creation date on the card, in the owner's documented zone. */
+/** The creation date on the card and in the summaries, in the owner's zone. */
 export function formatCardDate(value: string | null): string | null {
   const date = parseDate(value);
   return date === null ? null : CARD_DATE_FORMAT.format(date);
@@ -57,6 +41,51 @@ export function formatCardDate(value: string | null): string | null {
 export function formatUpdatedAt(value: string | null): string | null {
   const date = parseDate(value);
   return date === null ? null : CARD_DATE_TIME_FORMAT.format(date);
+}
+
+/**
+ * The time of a confirmed change, as the dashboard and the list read it.
+ *
+ * The mock-up speaks in relative terms ("12 min", "2 godz.", "wczoraj", "3 dni",
+ * "2 tyg."), so a change within the last five weeks is described relative to the
+ * given moment and anything older keeps its date. A value the browser cannot parse
+ * and a missing value answer `null`, so no time is invented.
+ */
+export function formatRelativeTime(value: string | null, nowMs: number): string | null {
+  const date = parseDate(value);
+  if (date === null) {
+    return null;
+  }
+  const minutes = Math.floor((nowMs - date.getTime()) / 60_000);
+  // A stored time slightly ahead of this browser's clock is still "now" rather
+  // than a negative age.
+  if (minutes < 1) {
+    return 'teraz';
+  }
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    return hours === 1 ? '1 godz.' : `${hours} godz.`;
+  }
+  const days = Math.floor(hours / 24);
+  if (days === 1) {
+    return 'wczoraj';
+  }
+  if (days < 7) {
+    return `${days} dni`;
+  }
+  const weeks = Math.floor(days / 7);
+  if (weeks < 5) {
+    return `${weeks} tyg.`;
+  }
+  return CARD_DATE_FORMAT.format(date);
+}
+
+/** The full stored time, for the title of a relative label. */
+export function formatChangeTime(value: string | null): string | null {
+  return formatUpdatedAt(value);
 }
 
 function parseDate(value: string | null): Date | null {

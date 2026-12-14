@@ -2527,3 +2527,308 @@ select.pm-input {
     display: inline;
   }
 }
+
+/* ---------- Dashboard (S-001) ---------- */
+
+/*
+ * One column on the phone, the activity below the cards; from 1280 px the
+ * activity moves into its own right column. The card grid itself splits into two
+ * columns from 768 px, which is the width the screen spec names.
+ */
+.pm-dashboard {
+  display: grid;
+  gap: 32px;
+  align-items: start;
+}
+
+@media (min-width: 1280px) {
+  .pm-dashboard {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+.pm-dashboard > section {
+  min-width: 0;
+}
+
+.pm-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.pm-section-head__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pm-section-head__count {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--pm-text-3);
+}
+
+.pm-section-head__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--pm-accent-text);
+}
+
+@media (min-width: 768px) {
+  .pm-section-head__link {
+    min-height: 40px;
+  }
+}
+
+.pm-section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--pm-accent-text);
+}
+
+@media (min-width: 768px) {
+  .pm-section-link {
+    min-height: 40px;
+  }
+}
+
+.pm-dash-cards {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 768px) {
+  .pm-dash-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A card is one link, so its own hover and focus carry the whole surface. */
+.pm-card--interactive {
+  transition-property: box-shadow;
+  transition-duration: 140ms;
+  transition-timing-function: ease-out;
+}
+
+.pm-card--interactive:hover {
+  box-shadow: var(--pm-shadow-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pm-card--interactive {
+    transition-duration: 0ms;
+  }
+}
+
+.pm-dash-project {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.pm-dash-project__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pm-dash-project__name {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * The state keeps three lines, so a long description never pushes the next-step
+ * panel below the fold of the card.
+ */
+.pm-dash-project__state {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--pm-text-2);
+}
+
+.pm-dash-project__state--empty {
+  color: var(--pm-text-3);
+}
+
+.pm-next-step {
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--pm-accent-soft);
+}
+
+.pm-next-step--idle {
+  background: var(--pm-surface-2);
+}
+
+.pm-next-step__label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pm-accent-text);
+}
+
+.pm-next-step--idle .pm-next-step__label {
+  color: var(--pm-text-3);
+}
+
+.pm-next-step__text {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--pm-text);
+}
+
+.pm-next-step--idle .pm-next-step__text {
+  color: var(--pm-text-2);
+}
+
+.pm-dash-project__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.pm-dash-project__changed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--pm-text-3);
+  white-space: nowrap;
+}
+
+/* The progress of a card: the count and a thin bar, or the approved empty word. */
+.pm-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-progress__empty {
+  color: var(--pm-text-3);
+}
+
+.pm-progress__track {
+  display: block;
+  width: 56px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pm-line);
+}
+
+.pm-progress__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--pm-st-active);
+}
+
+.pm-progress__count {
+  color: var(--pm-text-3);
+}
+
+.pm-activity {
+  overflow: hidden;
+}
+
+.pm-activity__item + .pm-activity__item {
+  border-top: 1px solid var(--pm-line);
+}
+
+.pm-activity__link {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.pm-activity__link:hover {
+  background: var(--pm-surface-2);
+}
+
+.pm-activity__author {
+  padding-top: 2px;
+}
+
+.pm-activity__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-activity__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pm-activity__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pm-activity__time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-activity__what {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--pm-text-2);
+}
+
+.pm-activity__status {
+  display: block;
+  margin-top: 6px;
+}
+
+.pm-activity__skeleton {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.pm-activity__skeleton + .pm-activity__skeleton {
+  border-top: 1px solid var(--pm-line);
+}

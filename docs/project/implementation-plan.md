@@ -4,7 +4,7 @@ version: 1
 status: ready-for-task-specification
 stage: implementation-plan
 created: 2026-12-12
-updated: 2026-12-14
+updated: 2026-12-15
 sources:
   - docs/project/functional-spec.md
   - docs/project/asset-manifest.md
@@ -110,12 +110,12 @@ Właściciel zatwierdził [S-005 Logowanie](screen-spec.md#s-005---logowanie), V
 
 Task Delivery Register:
 
-- Delivery status: in-progress
+- Delivery status: complete
 - [M-003-TASK-001](../tasks/M-003-project-workspace/M-003-TASK-001-project-list-search-filters.md) — wyszukiwanie po nazwie i filtr statusu na liście; depends on: M-002-TASK-003; status: accepted
 - [M-003-TASK-002](../tasks/M-003-project-workspace/M-003-TASK-002-project-card-editing.md) — edycja pól karty, planu i statusu oraz konflikty pól i statusu; depends on: M-003-TASK-001; status: accepted
 - [M-003-TASK-003](../tasks/M-003-project-workspace/M-003-TASK-003-project-steps.md) — prowadzenie kroków, ich kolejność, konflikty i wspólny następny krok na karcie i liście; depends on: M-003-TASK-002; status: accepted
 - [M-003-TASK-004](../tasks/M-003-project-workspace/M-003-TASK-004-project-history.md) — historia, autorzy, korekty i bezpieczne ponawianie aktualizacji; depends on: M-003-TASK-003; status: accepted
-- M-003-TASK-005 — dashboard jako wejście, ostatnia aktywność, podsumowania i powrót do widoku źródłowego; depends on: M-003-TASK-001, M-003-TASK-003, M-003-TASK-004; status: planned
+- [M-003-TASK-005](../tasks/M-003-project-workspace/M-003-TASK-005-owner-dashboard.md) — dashboard jako wejście, ostatnia aktywność, podsumowania i powrót do widoku źródłowego; depends on: M-003-TASK-001, M-003-TASK-003, M-003-TASK-004; status: accepted
 - Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 
 ### M-004 - Wspólne dane, powiązania katalogów i zapisy MCP w Codexie

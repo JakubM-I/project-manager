@@ -1,24 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
-import { isUnauthorized, listProjects, type ProjectView } from '../api';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { isUnauthorized, listProjects, type ProjectSummaryView } from '../api';
 import { AddProjectForm } from '../components/AddProjectForm';
+import { ChangeAuthorTag } from '../components/ChangeAuthorTag';
 import { ListToolbar } from '../components/ListToolbar';
 import { Notice } from '../components/Notice';
-import { OwnerTag } from '../components/OwnerTag';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   countByStatusFilter,
   statusFilterLabel,
   type StatusFilterValue,
 } from '../components/StatusFilter';
-import { formatCreatedAt } from '../format';
+import { formatChangeTime, formatRelativeTime } from '../format';
 import { nextStepText, progressText } from '../components/stepEditing';
+import { cardLinkState, cardPath } from '../navigation';
 import { useCurrentPath, useSession } from '../session';
 
 type ListState =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly projects: readonly ProjectView[] }
+  | { readonly kind: 'ready'; readonly projects: readonly ProjectSummaryView[] }
   | { readonly kind: 'error' };
 
 function ListSkeleton() {
@@ -68,13 +69,18 @@ function noResultsText(query: string, filter: StatusFilterValue): string {
  * Both criteria narrow the same in-memory list, so the row order is the order the
  * API returned and no keystroke or status change sends another read. The counts
  * describe the whole registry and therefore never move with the criteria.
+ *
+ * The last column reads the same projection the dashboard uses: the newest
+ * confirmed change with the identity and the time its own record keeps, or an
+ * explicit "no change" when the project has none.
  */
-function ProjectRegistry({ projects }: { projects: readonly ProjectView[] }) {
+function ProjectRegistry({ projects }: { projects: readonly ProjectSummaryView[] }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<StatusFilterValue>('all');
   /** Bumped on every clear, so the filter row reveals "Wszystkie" again. */
   const [revealToken, setRevealToken] = useState(0);
   const searchField = useRef<HTMLInputElement>(null);
+  const nowMs = Date.now();
 
   const counts = useMemo(() => countByStatusFilter(projects), [projects]);
 
@@ -144,7 +150,8 @@ function ProjectRegistry({ projects }: { projects: readonly ProjectView[] }) {
             {visible.map((project) => (
               <li key={project.id} className="pm-list__row">
                 <Link
-                  to={`/projects/${encodeURIComponent(project.id)}`}
+                  to={cardPath(project.id)}
+                  state={cardLinkState('list')}
                   className="pm-list__link pm-focus"
                 >
                   <span style={{ minWidth: 0 }}>
@@ -198,10 +205,20 @@ function ProjectRegistry({ projects }: { projects: readonly ProjectView[] }) {
                     )}
                   </span>
                   <span className="pm-list__date">
-                    {project.createdBy !== null && <OwnerTag compact authorId={project.createdBy} />}
-                    <span className="pm-num">
-                      {formatCreatedAt(project.createdAt) ?? 'Brak daty utworzenia'}
-                    </span>
+                    {project.lastChange === null ? (
+                      <span>Brak zmiany</span>
+                    ) : (
+                      <>
+                        <ChangeAuthorTag author={project.lastChange.author} compact />
+                        <time
+                          className="pm-num"
+                          dateTime={project.lastChange.at}
+                          title={formatChangeTime(project.lastChange.at) ?? undefined}
+                        >
+                          {formatRelativeTime(project.lastChange.at, nowMs) ?? 'Brak daty zmiany'}
+                        </time>
+                      </>
+                    )}
                   </span>
                 </Link>
               </li>
@@ -214,25 +231,39 @@ function ProjectRegistry({ projects }: { projects: readonly ProjectView[] }) {
 }
 
 /**
- * S-002 as the panel entry point: every project the API returns with its status
- * and the information this milestone actually stores, plus the add form above
- * the list.
+ * S-002: every project the API returns with its status, the next step, the
+ * progress and the newest confirmed change, plus the add form above the list.
  *
- * Search and the status filter work on that same loaded registry. The dashboard
- * arrives in M-003. The next-step and progress columns use the step summary the
- * list response carries, which the server derives with the same rule the card
- * uses, so a row and the card it opens never disagree; a project with no steps
- * shows the approved "Brak kroku" / "Brak kroków" wording. The last change of a
- * project that was only created is its creation, which is what the last column
- * shows; history arrives in M-003-TASK-004. A missing date or author stays
- * missing instead of being invented.
+ * Search and the status filter work on that same loaded registry. The dashboard is
+ * S-001 and is the panel's entry point; this list stays a separate view reached by
+ * the navigation, the dashboard links and the direct address. The next-step and
+ * progress columns use the step summary the list response carries, which the server
+ * derives with the same rule the card uses, so a row and the card it opens never
+ * disagree; a project with no steps shows the approved "Brak kroku" / "Brak kroków"
+ * wording. The last column reads the same projection the dashboard shows, so a row
+ * and its activity entry name the same author and time; a project whose stored
+ * records carry no date answers "Brak zmiany" instead of an invented time.
+ *
+ * The dashboard's "Dodaj projekt" and "Dodaj pierwszy projekt" ask for this screen
+ * with `openAdd` in the navigation state, which opens the same form here once and
+ * then clears the state, so a refresh never reopens a form the owner dismissed.
  */
 export function ListScreen() {
   const navigate = useNavigate();
   const session = useSession();
   const returnTo = useCurrentPath();
+  const location = useLocation();
   const [state, setState] = useState<ListState>({ kind: 'loading' });
   const [adding, setAdding] = useState(false);
+
+  // A request from the dashboard opens the approved form here, once.
+  useEffect(() => {
+    const request: unknown = location.state;
+    if (typeof request === 'object' && request !== null && 'openAdd' in request) {
+      setAdding(true);
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+    }
+  }, [location.pathname, location.search, location.state, navigate]);
 
   const load = useCallback((): void => {
     setState({ kind: 'loading' });
@@ -277,7 +308,9 @@ export function ListScreen() {
       {adding && (
         <AddProjectForm
           onCancel={() => setAdding(false)}
-          onCreated={(project) => navigate(`/projects/${encodeURIComponent(project.id)}`)}
+          onCreated={(project) =>
+            navigate(cardPath(project.id), { state: cardLinkState('list') })
+          }
         />
       )}
 

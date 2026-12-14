@@ -11,6 +11,7 @@ import { createProjectRouter } from './projects/routes.js';
 import type { ProjectRepository } from './projects/repository.js';
 import { createProjectStepRouter } from './projects/step-routes.js';
 import type { ProjectStepRepository } from './projects/step-repository.js';
+import { createProjectDashboardRouter } from './projects/dashboard-routes.js';
 
 /** Readiness payload: a fixed status, no database path or project data. */
 export const READINESS_PAYLOAD = { status: 'ok' } as const;
@@ -45,8 +46,8 @@ export interface CreateAppOptions {
  * Serves the built panel from the same origin as the API.
  *
  * Hashed bundles under `/assets` are immutable; the entry document is always
- * revalidated, so a rebuild is picked up by the next page load. The three panel
- * addresses answer the entry document too, which is what makes them work when
+ * revalidated, so a rebuild is picked up by the next page load. Every panel
+ * address answers the entry document too, which is what makes them work when
  * opened directly or refreshed. Other paths keep their previous answer: the API
  * stays JSON, and any other address is a plain `404` rather than the panel.
  *
@@ -141,6 +142,19 @@ export function createApp(options: CreateAppOptions): express.Express {
     createProjectHistoryRouter({
       projects: options.projects,
       history: options.history,
+      owners: options.owners,
+      port: options.port,
+      ...(options.now !== undefined && { now: options.now }),
+    }),
+  );
+
+  // The dashboard read lives beside `/api/projects` rather than under it, so no
+  // project id can ever be shadowed by it and every project address keeps the
+  // answer of the route that already owns it.
+  app.use(
+    '/api/dashboard',
+    createProjectDashboardRouter({
+      projects: options.projects,
       owners: options.owners,
       port: options.port,
       ...(options.now !== undefined && { now: options.now }),

@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-14
+updated: 2026-12-15
 related:
   - docs/project/implementation-plan.md
 ---
@@ -255,3 +255,32 @@ related:
 - Downstream implications: none
 - Impact and action: M-003 pozostaje w toku. Historia dostarcza autorów, treść, daty i metadane korekt dla M-003-TASK-005. Migrację `006` należy uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-003.
 - Next action: `cc-task-spec` dla M-003-TASK-005.
+
+## DL-019 - M-003-TASK-005 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-15
+- Verification evidence: instalacja, typecheck, build, 78 testów Vitest i niezależne próby HTTP oraz Chromium przebiegły pomyślnie dla głównej projekcji, nawigacji, formularza i ponowienia odczytu. Axe nie zgłosił naruszeń w czterech wariantach dashboardu.
+- Delivery decision: przy identycznym czasie dwóch korekt jednego wpisu dashboard łączy treść drugiej korekty z autorem pierwszej. A wymaga powiązania tekstu i autora z tym samym zdarzeniem. [Dowody i zakres korekty](../tasks/M-003-project-workspace/M-003-TASK-005-owner-dashboard.md#verification-result--m-003-task-005--revision-1).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Mobilne Safari pozostaje do sprawdzenia przed zamknięciem M-003. Start symulatora zatrzymał się na wymaganiu uwierzytelnienia instalacji składników Xcode.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta dotyczy wspólnej projekcji ostatniej zmiany dla dashboardu i listy.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-020 - M-003-TASK-005 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-15
+- Verification evidence: przeszły typecheck, build, 82 testy Vitest oraz niezależne próby HTTP i Chromium na osobnej SQLite. Przy dwóch korektach o tym samym czasie lista i dashboard użyły autora, tekstu i czasu wyższej wersji zgodnie z odczytem karty. Axe zgłosił zero naruszeń w czterech wariantach.
+- Verification evidence: mobilne Safari w symulatorze iPhone’a z iOS 27.1 zaliczyło logowanie, dodanie projektu, kroki, aktualizację i korektę historii, filtrowanie, otwarcie z aktywności i powrót do dashboardu.
+- Delivery decision: spełniono A–C i domknięto DL-019. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-005-owner-dashboard.md#verification-result--m-003-task-005--revision-2).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` pozostała poza próbą. Odbiór mobilny wykonano w Safari na symulatorze i na danych syntetycznych.
+- Downstream implications: applied
+- Impact and action: uzgodniono [rejestr przeniesienia na Zimę](technical-architecture.md#rejestr-zmian-przy-przeniesieniu-na-zimę) dla migracji `004`–`006` i danych odtwarzających aktywność. M-004 otrzymuje działający panel, wersjonowane dane i atomowe rejestry ponowień.
+- Next action: `cc-task-spec` dla M-004.
+
+## Zakończenie kamienia M-003
+
+- Zaakceptowano M-003-TASK-001 w DL-013, M-003-TASK-002 w DL-015, M-003-TASK-003 w DL-017, M-003-TASK-004 w DL-018 i M-003-TASK-005 w DL-020. Żaden otwarty wpływ z tego kamienia nie blokuje specyfikacji M-004.

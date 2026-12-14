@@ -27,8 +27,17 @@ export function useSession(): SessionControls {
   return value;
 }
 
-/** Only panel addresses are worth returning to after a login. */
+/**
+ * Only panel addresses are worth returning to after a login.
+ *
+ * The dashboard (`/`), the list and any card address are the panel's own views; a
+ * refresh or a direct entry into any of them therefore lands on the same view once
+ * the owner signs in again.
+ */
 export function protectedAddress(path: string): string | null {
   const [pathname] = path.split(/[?#]/);
+  if (pathname === '/' || pathname === '') {
+    return '/';
+  }
   return pathname === '/projects' || (pathname ?? '').startsWith('/projects/') ? path : null;
 }

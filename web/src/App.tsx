@@ -2,10 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { checkSession, signOut } from './api';
 import { Shell } from './components/Shell';
+import { DashboardScreen } from './screens/DashboardScreen';
 import { ListScreen } from './screens/ListScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { ProjectScreen } from './screens/ProjectScreen';
 import { SessionContext, protectedAddress, type SessionControls } from './session';
+
+/** The panel's entry point: the dashboard after login and for any unknown address. */
+export const PANEL_ENTRY = '/';
 
 type Gate =
   | { readonly kind: 'checking' }
@@ -63,7 +67,7 @@ export function App() {
 
   const signedOut = useCallback((): void => {
     setGate({ kind: 'anonymous', returnTo: null, unavailable: false });
-    navigate('/projects', { replace: true });
+    navigate(PANEL_ENTRY, { replace: true });
   }, [navigate]);
 
   const controls = useMemo<SessionControls>(() => ({ requireLogin, signedOut }), [
@@ -73,7 +77,7 @@ export function App() {
 
   const handleSignedIn = (): void => {
     const remembered = gate.kind === 'anonymous' ? gate.returnTo : null;
-    const target = remembered ?? protectedAddress(currentPath) ?? '/projects';
+    const target = remembered ?? protectedAddress(currentPath) ?? PANEL_ENTRY;
     setGate({ kind: 'authenticated' });
     if (target !== currentPath) {
       navigate(target, { replace: true });
@@ -125,9 +129,10 @@ export function App() {
         signOutFailed={signOutFailed}
       >
         <Routes>
+          <Route path="/" element={<DashboardScreen />} />
           <Route path="/projects" element={<ListScreen />} />
           <Route path="/projects/:projectId" element={<ProjectScreen />} />
-          <Route path="*" element={<Navigate to="/projects" replace />} />
+          <Route path="*" element={<Navigate to={PANEL_ENTRY} replace />} />
         </Routes>
       </Shell>
     </SessionContext.Provider>
