@@ -1,0 +1,376 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertTriangle, Check, ChevronLeft, Copy, RefreshCw } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { getProjectCard, isUnauthorized, type ProjectCardView } from '../api';
+import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
+import { HistoryFailureBanner, HistorySection } from '../components/HistorySection';
+import { NextStepPanel } from '../components/NextStepPanel';
+import { Notice } from '../components/Notice';
+import { OwnerTag } from '../components/OwnerTag';
+import { StepList } from '../components/StepList';
+import { useCardEditing } from '../components/useCardEditing';
+import { useHistoryEditing } from '../components/useHistoryEditing';
+import { useStepEditing } from '../components/useStepEditing';
+import { formatCardDate, formatUpdatedAt } from '../format';
+import { returnTarget, useCardSource } from '../navigation';
+import { useCurrentPath, useSession } from '../session';
+
+type CardState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly card: ProjectCardView }
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'error' };
+
+function CardSkeleton() {
+  return (
+    <div aria-hidden="true">
+      <div style={{ display: 'grid', gap: 10, marginBottom: 24 }}>
+        <span className="pm-skeleton" style={{ width: '40%', height: 26 }} />
+        <span className="pm-skeleton" style={{ width: '25%', height: 12 }} />
+      </div>
+      <div className="pm-resume-band">
+        <div className="pm-card pm-panel">
+          <span className="pm-skeleton" style={{ width: '30%', height: 11 }} />
+          <span className="pm-skeleton" style={{ display: 'block', width: '85%', height: 14, marginTop: 12 }} />
+          <span className="pm-skeleton" style={{ display: 'block', width: '60%', height: 14, marginTop: 8 }} />
+        </div>
+        <div className="pm-next-panel">
+          <span className="pm-skeleton" style={{ width: '35%', height: 11 }} />
+          <span className="pm-skeleton" style={{ display: 'block', width: '70%', height: 16, marginTop: 12 }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Copies the project id, with the browser clipboard as the only target.
+ *
+ * The accessible name is built from the visible label, so it always contains the
+ * `ID <value>` text the owner sees; the action is spelled out by a hidden span
+ * inside the same button. The confirmation is a separate live region, so it
+ * never changes the button's own name. A denied permission is not reported as a
+ * copy: the owner can still select the id from the text.
+ */
+function CopyIdButton({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  const copy = (): void => {
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(id);
+        setCopied(true);
+      } catch {
+        setCopied(false);
+      }
+    })();
+  };
+
+  return (
+    <span className="pm-id-cluster">
+      <button type="button" className="pm-id-button pm-focus" onClick={copy}>
+        <span className="pm-id-button__value">ID {id}</span>
+        <span className="pm-sr-only">Kopiuj identyfikator projektu</span>
+        <Copy size={13} strokeWidth={1.5} aria-hidden="true" />
+      </button>
+      <span className="pm-id-button__confirm" role="status">
+        {copied ? (
+          <>
+            <Check size={13} strokeWidth={2} aria-hidden="true" />
+            Skopiowano
+          </>
+        ) : (
+          ''
+        )}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * S-003 in the states this milestone uses: a new project with only a name, a
+ * loading card, a read error and an unknown id.
+ *
+ * The card reads the fields together with their versions, so every editor opens
+ * on the version it was shown, and it reads the steps and the history in the same
+ * answer, so both sections open without a second call.
+ */
+export function ProjectScreen() {
+  const { projectId } = useParams<{ projectId: string }>();
+  const session = useSession();
+  const returnTo = useCurrentPath();
+  const cardSource = useCardSource();
+  const back = returnTarget(cardSource);
+  const [state, setState] = useState<CardState>({ kind: 'loading' });
+
+  const load = useCallback((): void => {
+    if (projectId === undefined) {
+      setState({ kind: 'missing' });
+      return;
+    }
+    setState({ kind: 'loading' });
+    void (async () => {
+      try {
+        const card = await getProjectCard(projectId);
+        setState(card === null ? { kind: 'missing' } : { kind: 'ready', card });
+      } catch (error) {
+        if (isUnauthorized(error)) {
+          session.requireLogin(returnTo);
+          return;
+        }
+        setState({ kind: 'error' });
+      }
+    })();
+  }, [projectId, returnTo, session]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  return (
+    <>
+      <Link to={back.to} className="pm-back-link pm-focus">
+        <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+        {back.label}
+      </Link>
+
+      {state.kind === 'loading' && (
+        <>
+          <p className="pm-sr-only" role="status">
+            Wczytywanie karty projektu…
+          </p>
+          <CardSkeleton />
+        </>
+      )}
+
+      {state.kind === 'error' && (
+        <Notice
+          tone="error"
+          title="Nie udało się wczytać karty projektu"
+          action={
+            <button type="button" className="pm-btn pm-btn--secondary pm-focus pm-press" onClick={load}>
+              <RefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />
+              Spróbuj ponownie
+            </button>
+          }
+        >
+          Karta nie została usunięta. Spróbuj ponownie za chwilę.
+        </Notice>
+      )}
+
+      {state.kind === 'missing' && (
+        <Notice
+          tone="empty"
+          title="Nie znaleziono projektu"
+          action={
+            <Link to="/projects" className="pm-btn pm-btn--secondary pm-focus pm-press">
+              Wróć do listy
+            </Link>
+          }
+        >
+          Ten projekt nie istnieje albo jego ID jest nieprawidłowe.
+        </Notice>
+      )}
+
+      {state.kind === 'ready' && (
+        <ProjectCard
+          card={state.card}
+          projectId={projectId}
+          updateCard={(updater) =>
+            setState((current) =>
+              current.kind === 'ready' ? { kind: 'ready', card: updater(current.card) } : current,
+            )
+          }
+        />
+      )}
+    </>
+  );
+}
+
+function ProjectCard({
+  card,
+  projectId,
+  updateCard,
+}: {
+  card: ProjectCardView;
+  projectId: string | undefined;
+  updateCard: (updater: (current: ProjectCardView) => ProjectCardView) => void;
+}) {
+  const editing = useCardEditing(card, updateCard, projectId);
+  const steps = useStepEditing(card, updateCard, projectId);
+  const history = useHistoryEditing(updateCard, projectId);
+  const addField = useRef<HTMLInputElement | null>(null);
+  const createdAt = formatCardDate(card.createdAt);
+  const nameChangedAt = formatUpdatedAt(card.versions.name.updatedAt);
+
+  const focusAddField = (): void => {
+    const field = addField.current;
+    field?.scrollIntoView({ block: 'center' });
+    field?.focus();
+  };
+
+  return (
+    <>
+      <header className="pm-detail-header">
+        <div className="pm-detail-title-row">
+          <ProjectTitle controller={editing.fields.name} name={card.name} />
+          <StatusMenu card={card} status={editing.status} />
+        </div>
+        <div className="pm-detail-meta">
+          <CopyIdButton id={card.id} />
+          {createdAt !== null && (
+            <span className="pm-detail-created">
+              Utworzony <time dateTime={card.createdAt ?? undefined}>{createdAt}</time>
+            </span>
+          )}
+          {card.createdBy !== null && (
+            <span className="pm-detail-created">
+              <OwnerTag authorId={card.createdBy} />
+            </span>
+          )}
+          {nameChangedAt !== null && (
+            <span className="pm-detail-created">
+              Nazwa zmieniona{' '}
+              <time dateTime={card.versions.name.updatedAt ?? undefined}>{nameChangedAt}</time>
+              {card.versions.name.updatedBy !== null && (
+                <OwnerTag compact authorId={card.versions.name.updatedBy} />
+              )}
+            </span>
+          )}
+        </div>
+      </header>
+
+      {/* Every save, rejection and conflict is announced from one live region. A
+          step or history command announces from its own region, so both messages
+          are read without either one being repeated when the other changes. */}
+      <p className="pm-sr-only" role="status" aria-live="polite">
+        {editing.announcement}
+      </p>
+      <p className="pm-sr-only" role="status" aria-live="polite">
+        {steps.announcement}
+      </p>
+      <p className="pm-sr-only" role="status" aria-live="polite">
+        {history.announcement}
+      </p>
+
+      {editing.saveFailure !== null && (
+        <div role="alert" className="pm-save-banner">
+          <span className="pm-save-banner__icon">
+            <AlertTriangle size={18} strokeWidth={1.5} aria-hidden="true" />
+          </span>
+          <span className="pm-save-banner__text">
+            <strong>Nie potwierdzono zapisu.</strong> Zmiana czeka na ponowienie — nic nie zostało
+            nadpisane, a wpisana treść jest zachowana.
+          </span>
+          {editing.saveFailure.retryable && (
+            <button
+              type="button"
+              className="pm-btn pm-btn--primary pm-focus pm-press"
+              onClick={editing.retrySaveFailure}
+            >
+              <RefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />
+              Ponów
+            </button>
+          )}
+          <button
+            type="button"
+            className="pm-btn pm-btn--ghost pm-focus pm-press"
+            onClick={editing.dismissSaveFailure}
+          >
+            Ukryj
+          </button>
+        </div>
+      )}
+
+      {steps.failure !== null && (
+        <div role="alert" className="pm-save-banner">
+          <span className="pm-save-banner__icon">
+            <AlertTriangle size={18} strokeWidth={1.5} aria-hidden="true" />
+          </span>
+          <span className="pm-save-banner__text">
+            <strong>{steps.failure.message}</strong> Zmiana czeka na ponowienie — nic nie zostało
+            nadpisane.
+          </span>
+          <button
+            type="button"
+            className="pm-btn pm-btn--primary pm-focus pm-press"
+            onClick={steps.retryFailure}
+          >
+            <RefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />
+            Ponów
+          </button>
+          <button
+            type="button"
+            className="pm-btn pm-btn--ghost pm-focus pm-press"
+            onClick={steps.dismissFailure}
+          >
+            Ukryj
+          </button>
+        </div>
+      )}
+
+      <HistoryFailureBanner editing={history} />
+
+      <div className="pm-resume-band">
+        <StatePanel
+          controller={editing.fields.currentState}
+          savedValue={card.currentState ?? ''}
+          author={card.versions.currentState.updatedBy}
+          updatedAt={card.versions.currentState.updatedAt}
+        />
+
+        <NextStepPanel card={card} editing={steps} onFocusAdd={focusAddField} />
+      </div>
+
+      <div className="pm-detail-columns">
+        <div className="pm-detail-work">
+          <section className="pm-section" aria-labelledby="steps-h">
+            <StepList card={card} editing={steps} addFieldRef={addField} />
+          </section>
+
+          <section className="pm-section" aria-labelledby="hist-h">
+            <HistorySection card={card} editing={history} />
+          </section>
+        </div>
+
+        <aside className="pm-detail-aside" aria-labelledby="context-h">
+          <h2 id="context-h" className="pm-sr-only">
+            Kontekst projektu
+          </h2>
+          <CardSection
+            controller={editing.fields.description}
+            headingId="desc-h"
+            savedValue={card.description ?? ''}
+            author={card.versions.description.updatedBy}
+            updatedAt={card.versions.description.updatedAt}
+            emptyText
+          />
+          <CardSection
+            controller={editing.fields.plan}
+            headingId="plan-h"
+            savedValue={card.plan ?? ''}
+            author={card.versions.plan.updatedBy}
+            updatedAt={card.versions.plan.updatedAt}
+            emptyText
+          />
+          <CardSection
+            controller={editing.fields.details}
+            headingId="links-h"
+            savedValue={card.details}
+            author={card.versions.details.updatedBy}
+            updatedAt={card.versions.details.updatedAt}
+            emptyText
+          />
+        </aside>
+      </div>
+    </>
+  );
+}

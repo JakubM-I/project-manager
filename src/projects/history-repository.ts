@@ -1,0 +1,497 @@
+import { randomUUID } from 'node:crypto';
+import type { SqliteDatabase } from '../db/database.js';
+import {
+  compareHistoryEntries,
+  type HistoryActor,
+  type HistoryAuthor,
+  type HistorySource,
+  type ProjectHistoryCorrection,
+  type ProjectHistoryEntryView,
+} from './history.js';
+import {
+  ADD_HISTORY_ENTRY_OPERATION,
+  CORRECT_HISTORY_ENTRY_OPERATION,
+  type AddHistoryCommand,
+  type CorrectHistoryCommand,
+} from './history-request.js';
+
+interface EntryRow {
+  id: string;
+  project_id: string;
+  original_text: string;
+  text: string;
+  version: number;
+  author_type: string;
+  author_id: string;
+  author_name: string | null;
+  source: string;
+  created_at: string;
+  updated_at: string | null;
+}
+
+interface CorrectionRow {
+  entry_id: string;
+  version: number;
+  text: string;
+  author_type: string;
+  author_id: string;
+  author_name: string | null;
+  source: string;
+  created_at: string;
+}
+
+interface HistoryCommandRow {
+  project_id: string;
+  entry_id: string;
+  request_fingerprint: string;
+  result_snapshot: string;
+}
+
+const SELECT_ENTRIES_SQL = `
+  SELECT id, project_id, original_text, text, version, author_type, author_id,
+         author_name, source, created_at, updated_at
+  FROM project_history_entry
+  WHERE project_id = ?
+  ORDER BY created_at DESC, id ASC
+`;
+
+const SELECT_ENTRY_SQL = `
+  SELECT id, project_id, original_text, text, version, author_type, author_id,
+         author_name, source, created_at, updated_at
+  FROM project_history_entry
+  WHERE project_id = ? AND id = ?
+`;
+
+const SELECT_CORRECTIONS_SQL = `
+  SELECT entry_id, version, text, author_type, author_id, author_name, source, created_at
+  FROM project_history_correction
+  WHERE entry_id = ?
+  ORDER BY version DESC
+`;
+
+const INSERT_ENTRY_SQL = `
+  INSERT INTO project_history_entry
+    (id, project_id, original_text, text, version, author_type, author_id, author_name,
+     source, created_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+const UPDATE_ENTRY_TEXT_SQL = `
+  UPDATE project_history_entry
+  SET text = ?, version = ?, updated_at = ?
+  WHERE project_id = ? AND id = ?
+`;
+
+const INSERT_CORRECTION_SQL = `
+  INSERT INTO project_history_correction
+    (entry_id, version, text, author_type, author_id, author_name, source, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+const SELECT_HISTORY_COMMAND_SQL = `
+  SELECT project_id, entry_id, request_fingerprint, result_snapshot
+  FROM project_history_command
+  WHERE owner_id = ? AND operation = ? AND idempotency_key = ?
+`;
+
+const INSERT_HISTORY_COMMAND_SQL = `
+  INSERT INTO project_history_command
+    (owner_id, operation, idempotency_key, project_id, entry_id, request_fingerprint,
+     result_snapshot, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+const SELECT_PROJECT_EXISTS_SQL = 'SELECT id FROM projects WHERE id = ?';
+
+/**
+ * One history command's answer.
+ *
+ * `applied` and `replayed` both carry the effect the command produced — the entry
+ * as that command left it, with the correction metadata it wrote — so a replay
+ * after a lost answer hands back exactly what the first answer gave, even if a
+ * later correction has since replaced the text. A stale correction answers with
+ * the server's current entry for the same comparison the card fields use, and the
+ * stored entry is untouched by the check.
+ */
+export type HistoryCommandOutcome =
+  | {
+      readonly result: 'applied' | 'replayed';
+      readonly effect: ProjectHistoryEntryView;
+    }
+  | {
+      readonly result: 'version_conflict';
+      readonly expectedVersion: number;
+      readonly current: ProjectHistoryEntryView;
+    }
+  | { readonly result: 'idempotency_conflict' }
+  | { readonly result: 'not_found' }
+  | { readonly result: 'entry_not_found' };
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isOptionalString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function isAuthor(value: unknown): value is HistoryAuthor {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const type = value['type'];
+  const id = value['id'];
+  return (
+    (type === 'owner' || type === 'agent') &&
+    typeof id === 'string' &&
+    id.length > 0 &&
+    isOptionalString(value['name']) &&
+    (type === 'agent' || value['name'] === null)
+  );
+}
+
+function isCorrection(value: unknown): value is ProjectHistoryCorrection {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    typeof value['version'] === 'number' &&
+    Number.isSafeInteger(value['version']) &&
+    value['version'] >= 2 &&
+    isAuthor(value['author']) &&
+    (value['source'] === 'panel' || value['source'] === 'mcp') &&
+    typeof value['createdAt'] === 'string'
+  );
+}
+
+function isEntryView(value: unknown): value is ProjectHistoryEntryView {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const lastCorrection = value['lastCorrection'];
+  return (
+    typeof value['id'] === 'string' &&
+    value['id'].length > 0 &&
+    typeof value['text'] === 'string' &&
+    isOptionalString(value['originalText']) &&
+    typeof value['version'] === 'number' &&
+    Number.isSafeInteger(value['version']) &&
+    value['version'] >= 1 &&
+    isAuthor(value['author']) &&
+    (value['source'] === 'panel' || value['source'] === 'mcp') &&
+    typeof value['createdAt'] === 'string' &&
+    (lastCorrection === null || isCorrection(lastCorrection))
+  );
+}
+
+/**
+ * Reads back the entry stored with a history command.
+ *
+ * Like the field snapshot, a shape that does not match means the register was
+ * changed outside this code, and that must fail instead of answering success.
+ */
+function readHistorySnapshot(snapshot: string): ProjectHistoryEntryView {
+  const parsed: unknown = JSON.parse(snapshot);
+  if (!isEntryView(parsed)) {
+    throw new Error('The stored history result does not match the entry shape.');
+  }
+  return parsed;
+}
+
+/** The schema restricts the column to the two author types. */
+function toAuthor(row: EntryRow | CorrectionRow): HistoryAuthor {
+  return {
+    type: row.author_type === 'agent' ? 'agent' : 'owner',
+    id: row.author_id,
+    name: row.author_name,
+  };
+}
+
+function toCorrection(row: CorrectionRow): ProjectHistoryCorrection {
+  return {
+    version: row.version,
+    author: toAuthor(row),
+    source: row.source as HistorySource,
+    createdAt: row.created_at,
+  };
+}
+
+/** One stored entry, with its newest correction when it was corrected. */
+function toEntryView(row: EntryRow, corrections: readonly CorrectionRow[]): ProjectHistoryEntryView {
+  const [newest] = corrections;
+  return {
+    id: row.id,
+    text: row.text,
+    // Only a corrected entry carries its first content: before any correction the
+    // current text is the original one, and repeating it would invent a history.
+    originalText: row.version > 1 ? row.original_text : null,
+    version: row.version,
+    author: toAuthor(row),
+    source: row.source as HistorySource,
+    createdAt: row.created_at,
+    lastCorrection: newest === undefined ? null : toCorrection(newest),
+  };
+}
+
+/**
+ * Reads the history of one project.
+ *
+ * One ordered query serves every entry and one ordered query serves every
+ * correction of that project, so the cost stays two reads however many entries
+ * the history holds.
+ */
+export function readHistory(
+  database: SqliteDatabase,
+  projectId: string,
+): ProjectHistoryEntryView[] {
+  const rows = database.prepare(SELECT_ENTRIES_SQL).all(projectId) as EntryRow[];
+  if (rows.length === 0) {
+    return [];
+  }
+  const correctionsOf = new Map<string, CorrectionRow[]>();
+  const corrections = database
+    .prepare(
+      `SELECT corrections.entry_id, corrections.version, corrections.text,
+              corrections.author_type, corrections.author_id, corrections.author_name,
+              corrections.source, corrections.created_at
+       FROM project_history_correction AS corrections
+       JOIN project_history_entry AS entries ON entries.id = corrections.entry_id
+       WHERE entries.project_id = ?
+       ORDER BY corrections.entry_id ASC, corrections.version DESC`,
+    )
+    .all(projectId) as CorrectionRow[];
+  for (const correction of corrections) {
+    const list = correctionsOf.get(correction.entry_id) ?? [];
+    list.push(correction);
+    correctionsOf.set(correction.entry_id, list);
+  }
+  return rows
+    .map((row) => toEntryView(row, correctionsOf.get(row.id) ?? []))
+    .sort(compareHistoryEntries);
+}
+
+/**
+ * Reads and writes the history of projects.
+ *
+ * Reads only ever select. Every command — its decision, the row it changes, the
+ * correction row it adds and its idempotency record — runs in one write-locked
+ * transaction, so a replay is answered from the register, a stale correction
+ * writes nothing, and a failed write leaves neither an entry nor a success record
+ * behind.
+ *
+ * A correction raises only the entry's own version: the project's fields, plan,
+ * steps and status are separate data and are never touched here.
+ */
+export class ProjectHistoryRepository {
+  private readonly database: SqliteDatabase;
+
+  constructor(database: SqliteDatabase) {
+    this.database = database;
+  }
+
+  /** The history of one project, newest first, with stable ids resolving ties. */
+  listEntries(projectId: string): ProjectHistoryEntryView[] {
+    return readHistory(this.database, projectId);
+  }
+
+  /** Whether the project exists; the read route answers `404` before listing. */
+  hasProject(projectId: string): boolean {
+    return this.database.prepare(SELECT_PROJECT_EXISTS_SQL).get(projectId) !== undefined;
+  }
+
+  /**
+   * Appends one entry written by the authenticated actor.
+   *
+   * The append needs no expected version because it cannot contradict a newer
+   * correction. The author type, the source and the time come from the caller,
+   * which derives them from the authenticated context — never from the body.
+   */
+  addEntry(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    command: AddHistoryCommand,
+    actor: HistoryActor,
+    nowMs: number,
+  ): HistoryCommandOutcome {
+    const apply = this.database.transaction((): HistoryCommandOutcome => {
+      const existing = this.readCommand(ownerId, ADD_HISTORY_ENTRY_OPERATION, idempotencyKey);
+      if (existing !== undefined) {
+        return this.replay(existing, fingerprint);
+      }
+      if (!this.projectExists(projectId)) {
+        return { result: 'not_found' };
+      }
+
+      const now = new Date(nowMs).toISOString();
+      const entryId = randomUUID();
+      this.database
+        .prepare(INSERT_ENTRY_SQL)
+        .run(
+          entryId,
+          projectId,
+          command.text,
+          command.text,
+          1,
+          actor.type,
+          actor.id,
+          actor.name,
+          actor.source,
+          now,
+          null,
+        );
+      const effect = this.entryEffect(projectId, entryId);
+      this.registerCommand(
+        ownerId,
+        ADD_HISTORY_ENTRY_OPERATION,
+        idempotencyKey,
+        projectId,
+        entryId,
+        fingerprint,
+        effect,
+        now,
+      );
+
+      return { result: 'applied', effect };
+    });
+
+    return apply.immediate();
+  }
+
+  /**
+   * Replaces the current text of one entry.
+   *
+   * The replaced content and the corrector's own identity, time and resulting
+   * version go into a correction row, so the entry's original content and the
+   * original author stay readable however many corrections follow. A command based
+   * on an older version writes nothing and answers the server's current entry.
+   */
+  correctEntry(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    entryId: string,
+    command: CorrectHistoryCommand,
+    actor: HistoryActor,
+    nowMs: number,
+  ): HistoryCommandOutcome {
+    const apply = this.database.transaction((): HistoryCommandOutcome => {
+      const existing = this.readCommand(ownerId, CORRECT_HISTORY_ENTRY_OPERATION, idempotencyKey);
+      if (existing !== undefined) {
+        return this.replay(existing, fingerprint);
+      }
+      if (!this.projectExists(projectId)) {
+        return { result: 'not_found' };
+      }
+
+      const row = this.database.prepare(SELECT_ENTRY_SQL).get(projectId, entryId) as
+        | EntryRow
+        | undefined;
+      if (row === undefined) {
+        return { result: 'entry_not_found' };
+      }
+      if (row.version !== command.expectedVersion) {
+        return {
+          result: 'version_conflict',
+          expectedVersion: command.expectedVersion,
+          current: this.entryView(row),
+        };
+      }
+
+      const now = new Date(nowMs).toISOString();
+      const version = row.version + 1;
+      // The correction records what it replaced, before the entry takes the new text.
+      this.database
+        .prepare(INSERT_CORRECTION_SQL)
+        .run(entryId, version, row.text, actor.type, actor.id, actor.name, actor.source, now);
+      this.database.prepare(UPDATE_ENTRY_TEXT_SQL).run(command.text, version, now, projectId, entryId);
+      const effect = this.entryEffect(projectId, entryId);
+      this.registerCommand(
+        ownerId,
+        CORRECT_HISTORY_ENTRY_OPERATION,
+        idempotencyKey,
+        projectId,
+        entryId,
+        fingerprint,
+        effect,
+        now,
+      );
+
+      return { result: 'applied', effect };
+    });
+
+    return apply.immediate();
+  }
+
+  /**
+   * Answers a command already stored under this key.
+   *
+   * The same fingerprint replays the stored entry as it was written; a different
+   * command under the same key is refused, and the two answers stay
+   * distinguishable so the panel can say which one happened.
+   */
+  private replay(existing: HistoryCommandRow, fingerprint: string): HistoryCommandOutcome {
+    if (existing.request_fingerprint !== fingerprint) {
+      return { result: 'idempotency_conflict' };
+    }
+    return { result: 'replayed', effect: readHistorySnapshot(existing.result_snapshot) };
+  }
+
+  private projectExists(projectId: string): boolean {
+    return this.database.prepare(SELECT_PROJECT_EXISTS_SQL).get(projectId) !== undefined;
+  }
+
+  private readCommand(
+    ownerId: string,
+    operation: string,
+    idempotencyKey: string,
+  ): HistoryCommandRow | undefined {
+    return this.database
+      .prepare(SELECT_HISTORY_COMMAND_SQL)
+      .get(ownerId, operation, idempotencyKey) as HistoryCommandRow | undefined;
+  }
+
+  private registerCommand(
+    ownerId: string,
+    operation: string,
+    idempotencyKey: string,
+    projectId: string,
+    entryId: string,
+    fingerprint: string,
+    effect: ProjectHistoryEntryView,
+    now: string,
+  ): void {
+    this.database
+      .prepare(INSERT_HISTORY_COMMAND_SQL)
+      .run(
+        ownerId,
+        operation,
+        idempotencyKey,
+        projectId,
+        entryId,
+        fingerprint,
+        JSON.stringify(effect),
+        now,
+      );
+  }
+
+  /** The newest stored state of one entry, read inside the command's transaction. */
+  private entryEffect(projectId: string, entryId: string): ProjectHistoryEntryView {
+    const row = this.database.prepare(SELECT_ENTRY_SQL).get(projectId, entryId) as
+      | EntryRow
+      | undefined;
+    if (row === undefined) {
+      throw new Error('The history entry disappeared inside its own write transaction.');
+    }
+    return this.entryView(row);
+  }
+
+  private entryView(row: EntryRow): ProjectHistoryEntryView {
+    const corrections = this.database
+      .prepare(SELECT_CORRECTIONS_SQL)
+      .all(row.id) as CorrectionRow[];
+    return toEntryView(row, corrections);
+  }
+}

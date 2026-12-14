@@ -1,0 +1,720 @@
+import { randomUUID } from 'node:crypto';
+import type { SqliteDatabase } from '../db/database.js';
+import type { CreateProjectInput } from './create-request.js';
+import type { ProjectFieldCommand } from './field-request.js';
+import { fieldCommandOperation } from './field-request.js';
+import { compareActivityItems, readProjectChanges } from './change-repository.js';
+import {
+  FIELD_STORAGE_NAMES,
+  PROJECT_FIELDS,
+  fieldFromStorageName,
+  initialFieldVersions,
+  isProjectStatus,
+  type ProjectActivityItem,
+  type ProjectCardView,
+  type ProjectDashboardView,
+  type ProjectDetails,
+  type ProjectField,
+  type ProjectFieldValue,
+  type ProjectFieldVersion,
+  type ProjectFieldVersions,
+  type ProjectLink,
+  type ProjectSummaryView,
+  type ProjectView,
+} from './project.js';
+import { emptyStepSummary, summarizeSteps, type ProjectStepSummary } from './step.js';
+import { readHistory } from './history-repository.js';
+import {
+  initializeStepOrder,
+  readStepSummaries,
+  readStepSummary,
+  readStepVersion,
+  readSteps,
+} from './step-repository.js';
+
+/**
+ * The name recorded for the create operation in the idempotency register.
+ *
+ * The key is scoped to this operation together with the owner, so a later kind
+ * of command can reuse the same key spelling without colliding.
+ */
+export const CREATE_PROJECT_OPERATION = 'create_project';
+
+interface ProjectRow {
+  id: string;
+  name: string;
+  status: string;
+  description: string | null;
+  current_state: string | null;
+  plan: string | null;
+  details_text: string | null;
+  created_at: string | null;
+  created_by: string | null;
+}
+
+interface CreateCommandRow {
+  request_fingerprint: string;
+  project_id: string;
+  result_snapshot: string;
+}
+
+interface FieldVersionRow {
+  field: string;
+  version: number;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+interface FieldCommandRow {
+  project_id: string;
+  request_fingerprint: string;
+  result_snapshot: string;
+}
+
+interface LinkRow {
+  label: string;
+  url: string;
+}
+
+/** What one create command produced, in the terms the route answers with. */
+export type CreateProjectOutcome =
+  | { readonly result: 'created'; readonly project: ProjectView }
+  | { readonly result: 'replayed'; readonly project: ProjectView }
+  | { readonly result: 'conflict' };
+
+/**
+ * What one field or status command produced.
+ *
+ * A stale draft answers with the server's current value and version of that one
+ * field, so the panel can compare both versions without inventing anything; the
+ * independent fields of the same project are untouched by the check.
+ */
+export type FieldCommandOutcome =
+  | {
+      readonly result: 'applied' | 'replayed';
+      readonly card: ProjectCardView;
+      readonly field: ProjectField;
+      readonly value: ProjectFieldValue;
+      readonly version: ProjectFieldVersion;
+    }
+  | {
+      readonly result: 'version_conflict';
+      readonly field: ProjectField;
+      readonly expectedVersion: number;
+      readonly current: { readonly value: ProjectFieldValue; readonly version: ProjectFieldVersion };
+    }
+  | { readonly result: 'idempotency_conflict' }
+  | { readonly result: 'not_found' };
+
+const PROJECT_COLUMNS = `
+  id, name, status, description, current_state, plan, details_text, created_at, created_by
+`;
+
+// Records without a creation date sort last; `id` resolves a tie between two
+// records of the same instant so the order is stable across reads.
+const SELECT_PROJECTS_SQL = `
+  SELECT${PROJECT_COLUMNS}
+  FROM projects
+  ORDER BY created_at DESC NULLS LAST, id ASC
+`;
+
+const SELECT_PROJECT_BY_ID_SQL = `
+  SELECT${PROJECT_COLUMNS}
+  FROM projects
+  WHERE id = ?
+`;
+
+const INSERT_PROJECT_SQL = `
+  INSERT INTO projects
+    (id, name, status, description, current_state, plan, details_text, created_at, created_by)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+const SELECT_CREATE_COMMAND_SQL = `
+  SELECT request_fingerprint, project_id, result_snapshot
+  FROM project_create_command
+  WHERE owner_id = ? AND operation = ? AND idempotency_key = ?
+`;
+
+const INSERT_CREATE_COMMAND_SQL = `
+  INSERT INTO project_create_command
+    (owner_id, operation, idempotency_key, request_fingerprint, project_id, result_snapshot, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+`;
+
+const SELECT_FIELD_VERSIONS_SQL = `
+  SELECT field, version, updated_at, updated_by
+  FROM project_field_version
+  WHERE project_id = ?
+`;
+
+const INSERT_FIELD_VERSION_SQL = `
+  INSERT INTO project_field_version (project_id, field, version, updated_at, updated_by)
+  VALUES (?, ?, ?, ?, ?)
+  ON CONFLICT (project_id, field) DO UPDATE SET
+    version = excluded.version,
+    updated_at = excluded.updated_at,
+    updated_by = excluded.updated_by
+`;
+
+const SELECT_FIELD_COMMAND_SQL = `
+  SELECT project_id, request_fingerprint, result_snapshot
+  FROM project_field_command
+  WHERE owner_id = ? AND operation = ? AND idempotency_key = ?
+`;
+
+const INSERT_FIELD_COMMAND_SQL = `
+  INSERT INTO project_field_command
+    (owner_id, operation, idempotency_key, project_id, request_fingerprint, result_snapshot, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
+`;
+
+const SELECT_LINKS_SQL = `
+  SELECT label, url
+  FROM project_link
+  WHERE project_id = ?
+  ORDER BY position ASC
+`;
+
+const DELETE_LINKS_SQL = 'DELETE FROM project_link WHERE project_id = ?';
+
+const INSERT_LINK_SQL = `
+  INSERT INTO project_link (project_id, position, label, url)
+  VALUES (?, ?, ?, ?)
+`;
+
+/** The column one text field is stored in, so the write SQL stays a single statement. */
+const TEXT_FIELD_COLUMNS = {
+  name: 'name',
+  description: 'description',
+  currentState: 'current_state',
+  plan: 'plan',
+  details: 'details_text',
+} as const;
+
+/**
+ * The schema restricts `status` to the four V1 values, so a stored row always
+ * carries one of them; the narrow cast keeps the view free of a second default.
+ *
+ * The step summary comes from the same rule the card uses, so a project with no
+ * rows simply answers the empty summary instead of a separate default.
+ */
+function toProjectView(row: ProjectRow, steps: ProjectStepSummary): ProjectView {
+  return {
+    id: row.id,
+    name: row.name,
+    status: row.status as ProjectView['status'],
+    description: row.description,
+    currentState: row.current_state,
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+    steps,
+  };
+}
+
+function optionalString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function isFieldVersion(value: unknown): value is ProjectFieldVersion {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate['version'] === 'number' &&
+    optionalString(candidate['updatedAt']) &&
+    optionalString(candidate['updatedBy'])
+  );
+}
+
+function isLink(value: unknown): value is ProjectLink {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate['label'] === 'string' && typeof candidate['url'] === 'string';
+}
+
+/**
+ * Reads back the answer stored with a create command.
+ *
+ * The snapshot is written by this module only, so a shape that does not match
+ * means the register was changed outside this code; that is a failure, not an
+ * answer, and it must not be reported as a successful replay.
+ *
+ * The stored answer describes the project as it was created and carries no step
+ * summary: steps belong to their own records, so a replay reads them fresh and
+ * never repeats a step list the create call could not have known.
+ */
+function readSnapshot(snapshot: string): Omit<ProjectView, 'steps'> {
+  const parsed: unknown = JSON.parse(snapshot);
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('The stored create result is not an object.');
+  }
+
+  const candidate = parsed as Record<string, unknown>;
+  const { id, name, status, description, currentState, createdAt, createdBy } = candidate;
+  if (
+    typeof id !== 'string' ||
+    typeof name !== 'string' ||
+    !isProjectStatus(status) ||
+    !optionalString(description) ||
+    !optionalString(currentState) ||
+    !optionalString(createdAt) ||
+    !optionalString(createdBy)
+  ) {
+    throw new Error('The stored create result does not match the project shape.');
+  }
+
+  return { id, name, status, description, currentState, createdAt, createdBy };
+}
+
+/** The stored result of one field command: what it wrote and the version it produced. */
+interface StoredFieldResult {
+  readonly projectId: string;
+  readonly field: ProjectField;
+  readonly value: ProjectFieldValue;
+  readonly version: ProjectFieldVersion;
+}
+
+/**
+ * Reads back the result stored with a field command.
+ *
+ * Like the create snapshot, a shape that does not match means the register was
+ * changed outside this code, and that must fail instead of answering success.
+ */
+function readFieldSnapshot(snapshot: string): StoredFieldResult {
+  const parsed: unknown = JSON.parse(snapshot);
+  if (typeof parsed !== 'object' || parsed === null) {
+    throw new Error('The stored field result is not an object.');
+  }
+
+  const candidate = parsed as Record<string, unknown>;
+  const projectId = candidate['projectId'];
+  const field = candidate['field'];
+  const value = candidate['value'];
+  const version = candidate['version'];
+  if (typeof projectId !== 'string' || !isField(field) || !isFieldVersion(version)) {
+    throw new Error('The stored field result does not match the field shape.');
+  }
+  if (!isStoredValue(field, value)) {
+    throw new Error('The stored field result carries a value of the wrong shape.');
+  }
+
+  return { projectId, field, value, version };
+}
+
+function isField(value: unknown): value is ProjectField {
+  return typeof value === 'string' && (PROJECT_FIELDS as readonly string[]).includes(value);
+}
+
+function isStoredValue(field: ProjectField, value: unknown): value is ProjectFieldValue {
+  if (field === 'status') {
+    return isProjectStatus(value);
+  }
+  if (field === 'details') {
+    if (typeof value !== 'object' || value === null) {
+      return false;
+    }
+    const candidate = value as Record<string, unknown>;
+    return (
+      optionalString(candidate['text']) &&
+      Array.isArray(candidate['links']) &&
+      candidate['links'].every(isLink)
+    );
+  }
+  if (field === 'name') {
+    return typeof value === 'string';
+  }
+  return optionalString(value);
+}
+
+/** The current value of one field, in the shape the field writes. */
+function fieldValueOf(row: ProjectRow, field: ProjectField, links: readonly ProjectLink[]): ProjectFieldValue {
+  switch (field) {
+    case 'name':
+      return row.name;
+    case 'status':
+      return row.status as ProjectView['status'];
+    case 'description':
+      return row.description;
+    case 'currentState':
+      return row.current_state;
+    case 'plan':
+      return row.plan;
+    case 'details':
+      return { text: row.details_text, links: [...links] } satisfies ProjectDetails;
+  }
+}
+
+/** The value one command writes, in the shape stored for the field. */
+function commandValueOf(command: ProjectFieldCommand): ProjectFieldValue {
+  switch (command.field) {
+    case 'name':
+      return command.name;
+    case 'status':
+      return command.status;
+    case 'details':
+      return command.details;
+    default:
+      return command.text;
+  }
+}
+
+/**
+ * Reads and writes project records.
+ *
+ * Reads only ever select; every write that belongs to one command — the project
+ * row and its idempotency record — happens in a single immediate transaction.
+ */
+export class ProjectRepository {
+  private readonly database: SqliteDatabase;
+
+  constructor(database: SqliteDatabase) {
+    this.database = database;
+  }
+
+  /**
+   * Every project, in the documented order, with the fields the card exposes and
+   * the newest confirmed change of each.
+   *
+   * The previous fields keep their names, order and null rules, so every reader of
+   * the list contract keeps working; the change is read once for the whole
+   * registry rather than once per row, so a large registry still costs a small,
+   * fixed number of reads.
+   */
+  listProjects(): ProjectSummaryView[] {
+    const rows = this.database.prepare(SELECT_PROJECTS_SQL).all() as ProjectRow[];
+    const steps = readStepSummaries(this.database);
+    const changes = readProjectChanges(this.database);
+    return rows.map((row) => ({
+      ...toProjectView(row, steps.get(row.id) ?? emptyStepSummary()),
+      lastChange: changes.get(row.id) ?? null,
+    }));
+  }
+
+  /**
+   * The S-001 projection: the registry size, the active projects and the last five
+   * distinct changes, all from one read of the same data the list and the card use.
+   *
+   * The active section keeps the registry order, so a card sits where the list
+   * would show it. The activity section is ordered by the stored change time, most
+   * recent first, with the documented tie order, and only projects that have a
+   * stored change with a time appear; a project without one stays in the registry
+   * and, when active, in the active section.
+   */
+  readDashboard(activityLimit: number): ProjectDashboardView {
+    const summaries = this.listProjects();
+    const activity: ProjectActivityItem[] = [];
+    for (const project of summaries) {
+      if (project.lastChange === null) {
+        continue;
+      }
+      activity.push({
+        projectId: project.id,
+        projectName: project.name,
+        projectStatus: project.status,
+        change: project.lastChange,
+      });
+    }
+    activity.sort(compareActivityItems);
+
+    return {
+      registryCount: summaries.length,
+      active: summaries.filter((project) => project.status === 'active'),
+      activity: activity.slice(0, Math.max(0, activityLimit)),
+    };
+  }
+
+  /**
+   * Reads one project by the exact stored id.
+   *
+   * The id is treated as an opaque string, so a project created before the UUID
+   * convention is still found by the identifier it already had.
+   */
+  findProject(id: string): ProjectView | undefined {
+    const row = this.database.prepare(SELECT_PROJECT_BY_ID_SQL).get(id) as ProjectRow | undefined;
+    return row === undefined ? undefined : toProjectView(row, readStepSummary(this.database, id));
+  }
+
+  /**
+   * Reads one card: the list fields, the editable context, the version of every
+   * field and the steps in their confirmed order, so one read opens any editor
+   * and lists the steps without a second call.
+   *
+   * A field a field command never wrote answers version `0` with no author and
+   * no time, which is the same initial state the migration stores for projects
+   * that existed before this version.
+   */
+  findCard(id: string): ProjectCardView | undefined {
+    const row = this.database.prepare(SELECT_PROJECT_BY_ID_SQL).get(id) as ProjectRow | undefined;
+    if (row === undefined) {
+      return undefined;
+    }
+
+    const links = this.database.prepare(SELECT_LINKS_SQL).all(id) as LinkRow[];
+    const versions = this.readVersions(id);
+    const stepList = readSteps(this.database, id);
+
+    return {
+      ...toProjectView(row, stepList.length === 0 ? emptyStepSummary() : summarizeSteps(stepList)),
+      plan: row.plan,
+      details: { text: row.details_text, links },
+      versions,
+      stepList,
+      stepOrder: readStepVersion(this.database, id),
+      history: readHistory(this.database, id),
+    };
+  }
+
+  /**
+   * Creates a project once per idempotency key.
+   *
+   * The command lookup, the project insert, its field versions and the command
+   * insert run inside one write-locked transaction, so a concurrent or repeated
+   * retry either sees the stored command or waits for it instead of creating a
+   * second project. A failure anywhere in the transaction rolls back both rows
+   * and leaves the key unused.
+   */
+  createProject(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    input: CreateProjectInput,
+    nowMs: number,
+  ): CreateProjectOutcome {
+    const create = this.database.transaction((): CreateProjectOutcome => {
+      const existing = this.database
+        .prepare(SELECT_CREATE_COMMAND_SQL)
+        .get(ownerId, CREATE_PROJECT_OPERATION, idempotencyKey) as
+        | CreateCommandRow
+        | undefined;
+
+      if (existing !== undefined) {
+        if (existing.request_fingerprint !== fingerprint) {
+          return { result: 'conflict' };
+        }
+        const stored = readSnapshot(existing.result_snapshot);
+        return {
+          result: 'replayed',
+          project: { ...stored, steps: readStepSummary(this.database, stored.id) },
+        };
+      }
+
+      const id = randomUUID();
+      const createdAt = new Date(nowMs).toISOString();
+      const project: Omit<ProjectView, 'steps'> = {
+        id,
+        name: input.name,
+        status: input.status,
+        description: input.description,
+        currentState: input.currentState,
+        createdAt,
+        createdBy: ownerId,
+      };
+
+      this.database
+        .prepare(INSERT_PROJECT_SQL)
+        .run(
+          id,
+          project.name,
+          project.status,
+          project.description,
+          project.currentState,
+          null,
+          null,
+          project.createdAt,
+          project.createdBy,
+        );
+      this.insertInitialVersions(id);
+      // A new project has no steps and no order change, which is the same stored
+      // state the migration writes for every project that existed before it.
+      initializeStepOrder(this.database, id);
+      this.database
+        .prepare(INSERT_CREATE_COMMAND_SQL)
+        .run(
+          ownerId,
+          CREATE_PROJECT_OPERATION,
+          idempotencyKey,
+          fingerprint,
+          id,
+          JSON.stringify(project),
+          createdAt,
+        );
+
+      return { result: 'created', project: { ...project, steps: emptyStepSummary() } };
+    });
+
+    return create.immediate();
+  }
+
+  /**
+   * Applies one field or status command once per key.
+   *
+   * The whole decision runs inside one write-locked transaction: a replay is
+   * answered from the stored result; a key already used for a different command
+   * is refused; a draft based on an older version of that one field is answered
+   * with the server's current value instead of being written; and only a current
+   * draft writes the value, the next version and the stored result. Because the
+   * write, the version bump and the register row share the transaction, a failed
+   * or conflicting attempt leaves no value, no version and no success record
+   * behind.
+   */
+  applyFieldCommand(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    command: ProjectFieldCommand,
+    nowMs: number,
+  ): FieldCommandOutcome {
+    const operation = fieldCommandOperation(command.field);
+
+    const apply = this.database.transaction((): FieldCommandOutcome => {
+      const existing = this.database
+        .prepare(SELECT_FIELD_COMMAND_SQL)
+        .get(ownerId, operation, idempotencyKey) as FieldCommandRow | undefined;
+
+      if (existing !== undefined) {
+        if (existing.request_fingerprint !== fingerprint) {
+          return { result: 'idempotency_conflict' };
+        }
+        // The fingerprint names the project, so a replay always belongs to the
+        // project that was asked for; the card is read fresh for it.
+        const stored = readFieldSnapshot(existing.result_snapshot);
+        const card = this.findCard(stored.projectId);
+        if (card === undefined) {
+          return { result: 'not_found' };
+        }
+        return {
+          result: 'replayed',
+          card,
+          field: stored.field,
+          value: stored.value,
+          version: stored.version,
+        };
+      }
+
+      const row = this.database.prepare(SELECT_PROJECT_BY_ID_SQL).get(projectId) as
+        | ProjectRow
+        | undefined;
+      if (row === undefined) {
+        return { result: 'not_found' };
+      }
+
+      const links = this.database.prepare(SELECT_LINKS_SQL).all(projectId) as LinkRow[];
+      const versions = this.readVersions(projectId);
+      const current = versions[command.field];
+
+      if (current.version !== command.expectedVersion) {
+        return {
+          result: 'version_conflict',
+          field: command.field,
+          expectedVersion: command.expectedVersion,
+          current: { value: fieldValueOf(row, command.field, links), version: current },
+        };
+      }
+
+      const value = commandValueOf(command);
+      const updatedAt = new Date(nowMs).toISOString();
+      const version: ProjectFieldVersion = {
+        version: current.version + 1,
+        updatedAt,
+        updatedBy: ownerId,
+      };
+
+      this.writeFieldValue(projectId, command, value);
+      this.database
+        .prepare(INSERT_FIELD_VERSION_SQL)
+        .run(
+          projectId,
+          FIELD_STORAGE_NAMES[command.field],
+          version.version,
+          version.updatedAt,
+          version.updatedBy,
+        );
+      this.database
+        .prepare(INSERT_FIELD_COMMAND_SQL)
+        .run(
+          ownerId,
+          operation,
+          idempotencyKey,
+          projectId,
+          fingerprint,
+          JSON.stringify({ projectId, field: command.field, value, version }),
+          updatedAt,
+        );
+
+      const card = this.findCard(projectId);
+      if (card === undefined) {
+        throw new Error('The project disappeared inside its own write transaction.');
+      }
+
+      return { result: 'applied', card, field: command.field, value, version };
+    });
+
+    return apply.immediate();
+  }
+
+  /** Every field's version, with the initial state for the fields not stored yet. */
+  private readVersions(projectId: string): ProjectFieldVersions {
+    const rows = this.database.prepare(SELECT_FIELD_VERSIONS_SQL).all(projectId) as FieldVersionRow[];
+    const versions = initialFieldVersions();
+    for (const row of rows) {
+      const field = fieldFromStorageName(row.field);
+      if (field === undefined) {
+        continue;
+      }
+      versions[field] = {
+        version: row.version,
+        updatedAt: row.updated_at,
+        updatedBy: row.updated_by,
+      };
+    }
+    return versions;
+  }
+
+  /** Stores the initial version of every field for a project created now. */
+  private insertInitialVersions(projectId: string): void {
+    const insert = this.database.prepare(INSERT_FIELD_VERSION_SQL);
+    for (const field of PROJECT_FIELDS) {
+      insert.run(projectId, FIELD_STORAGE_NAMES[field], 0, null, null);
+    }
+  }
+
+  /**
+   * Writes one field's value.
+   *
+   * The text fields share a single statement whose column comes from the fixed
+   * field table, never from request text; the details section also replaces its
+   * ordered links, so the text and the list always change together.
+   */
+  private writeFieldValue(
+    projectId: string,
+    command: ProjectFieldCommand,
+    value: ProjectFieldValue,
+  ): void {
+    if (command.field === 'status') {
+      this.database
+        .prepare('UPDATE projects SET status = ? WHERE id = ?')
+        .run(command.status, projectId);
+      return;
+    }
+
+    if (command.field === 'details') {
+      const details = command.details;
+      this.database.prepare('UPDATE projects SET details_text = ? WHERE id = ?').run(details.text, projectId);
+      this.database.prepare(DELETE_LINKS_SQL).run(projectId);
+      const insert = this.database.prepare(INSERT_LINK_SQL);
+      details.links.forEach((link, position) => {
+        insert.run(projectId, position, link.label, link.url);
+      });
+      return;
+    }
+
+    const text = value as string | null;
+    const column = TEXT_FIELD_COLUMNS[command.field];
+    this.database.prepare(`UPDATE projects SET ${column} = ? WHERE id = ?`).run(text, projectId);
+  }
+}

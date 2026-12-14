@@ -1,0 +1,12 @@
+/* Logowanie: stany pola i przycisku ponad wspólne pm.css */
+.pm-input[aria-invalid='true'] { border-color: var(--pm-danger); }
+.pm-input[aria-invalid='true']:focus { outline-color: var(--pm-danger); }
+/* Tylko do przeglądu: .login-field-focus i .login-focus pokazują fokus także wtedy, gdy okno podglądu nie jest aktywne. */
+.login-field-focus { outline: 2px solid var(--pm-accent); outline-offset: -1px; border-color: transparent; }
+.login-field-focus[aria-invalid='true'] { outline-color: var(--pm-danger); }
+.login-focus { outline: 2px solid var(--pm-accent); outline-offset: 2px; }
+.login-primary { background: var(--pm-accent); color: var(--pm-on-accent); }
+.login-primary[aria-disabled='true'] { background: var(--pm-accent-soft); color: var(--pm-accent-text); cursor: default; }
+.login-primary[aria-disabled='true']:active { scale: 1; }
+.login-page { padding-top: 32px; }
+@media (min-width: 768px) { .login-page { padding-top: 16vh; } }
