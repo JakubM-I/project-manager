@@ -1,0 +1,295 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openDatabase, type SqliteDatabase } from './database.js';
+import { prepareMigrations, runMigrations } from './migrations.js';
+
+let directory: string;
+let database: SqliteDatabase;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'pm-migrations-'));
+  database = openDatabase(join(directory, 'test.sqlite'));
+});
+
+afterEach(() => {
+  if (database.open) {
+    database.close();
+  }
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function apply(upTo?: string): void {
+  const migrations = prepareMigrations(resolve(import.meta.dirname, '..', '..', 'migrations'));
+  runMigrations(
+    database,
+    upTo === undefined ? migrations : migrations.filter((migration) => migration.version <= upTo),
+  );
+}
+
+describe('migration 004', () => {
+  it('keeps projects, create results and metadata stored before it runs', () => {
+    apply('003');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status) VALUES (?, ?, ?)',
+      )
+      .run('legacy-2', 'Bez metadanych', 'planned');
+    database
+      .prepare(
+        `INSERT INTO project_create_command
+           (owner_id, operation, idempotency_key, request_fingerprint, project_id, result_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'owner',
+        'create_project',
+        'key-1',
+        'a'.repeat(64),
+        'legacy-1',
+        '{"id":"legacy-1"}',
+        '2026-01-02T03:04:05.000Z',
+      );
+
+    apply();
+
+    const rows = database
+      .prepare('SELECT id, name, status, description, current_state, created_at, created_by, plan, details_text FROM projects ORDER BY id')
+      .all() as Record<string, unknown>[];
+    expect(rows).toEqual([
+      {
+        id: 'legacy-1',
+        name: 'Starszy projekt',
+        status: 'active',
+        description: 'Opis',
+        current_state: 'Stan',
+        created_at: '2026-01-02T03:04:05.000Z',
+        created_by: 'owner',
+        plan: null,
+        details_text: null,
+      },
+      {
+        id: 'legacy-2',
+        name: 'Bez metadanych',
+        status: 'planned',
+        description: null,
+        current_state: null,
+        created_at: null,
+        created_by: null,
+        plan: null,
+        details_text: null,
+      },
+    ]);
+
+    const commands = database
+      .prepare('SELECT idempotency_key, project_id, result_snapshot FROM project_create_command')
+      .all();
+    expect(commands).toEqual([
+      { idempotency_key: 'key-1', project_id: 'legacy-1', result_snapshot: '{"id":"legacy-1"}' },
+    ]);
+
+    // Every existing project starts every field at version 0 with no author or time.
+    const versions = database
+      .prepare('SELECT project_id, field, version, updated_at, updated_by FROM project_field_version ORDER BY project_id, field')
+      .all() as Record<string, unknown>[];
+    expect(versions).toHaveLength(12);
+    for (const row of versions) {
+      expect(row['version']).toBe(0);
+      expect(row['updated_at']).toBeNull();
+      expect(row['updated_by']).toBeNull();
+    }
+  });
+
+  it('refuses a version row that claims a write without an author or time', () => {
+    apply();
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Projekt', 'planned');
+
+    expect(() =>
+      database
+        .prepare('INSERT INTO project_field_version (project_id, field, version) VALUES (?, ?, ?)')
+        .run('p1', 'plan', 1),
+    ).toThrow();
+  });
+});
+
+describe('migration 006', () => {
+  it('keeps projects, steps and registers, and starts an empty history', () => {
+    apply('005');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by, plan, details_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner', 'Plan', 'Szczegóły');
+    database
+      .prepare(
+        `INSERT INTO project_step
+           (id, project_id, position, text, state, version, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('s1', 'legacy-1', 0, 'Krok', 'open', 0, '2026-01-02T03:04:05.000Z', 'owner');
+    database
+      .prepare(
+        `INSERT INTO project_step_command
+           (owner_id, operation, idempotency_key, project_id, request_fingerprint, result_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('owner', 'add_project_step', 'step-1', 'legacy-1', 'a'.repeat(64), '{}', '2026-01-02T03:04:05.000Z');
+
+    apply();
+
+    const row = database
+      .prepare('SELECT id, name, status, plan, details_text FROM projects WHERE id = ?')
+      .get('legacy-1') as Record<string, unknown>;
+    expect(row).toEqual({
+      id: 'legacy-1',
+      name: 'Starszy projekt',
+      status: 'active',
+      plan: 'Plan',
+      details_text: 'Szczegóły',
+    });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_step').get()).toEqual({ count: 1 });
+    expect(
+      database.prepare('SELECT idempotency_key FROM project_step_command').all(),
+    ).toEqual([{ idempotency_key: 'step-1' }]);
+    // Every existing project simply has no entries.
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_history_entry').get()).toEqual({ count: 0 });
+    expect(
+      database.prepare('SELECT COUNT(*) AS count FROM project_history_correction').get(),
+    ).toEqual({ count: 0 });
+  });
+
+  it('refuses an entry without text, an owner entry claiming an agent name and a correction of version one', () => {
+    apply();
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Projekt', 'planned');
+
+    const insert = (entryId: string, text: string, version: number, authorType: string, authorName: string | null): void => {
+      database
+        .prepare(
+          `INSERT INTO project_history_entry
+             (id, project_id, original_text, text, version, author_type, author_id, author_name, source, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(entryId, 'p1', text, text, version, authorType, 'owner', authorName, 'panel', '2026-01-02T03:04:05.000Z', null);
+    };
+
+    expect(() => insert('e1', '   ', 1, 'owner', null)).toThrow();
+    expect(() => insert('e1', 'Wpis', 1, 'owner', 'Codex')).toThrow();
+    expect(() => insert('e1', 'Wpis', 0, 'owner', null)).toThrow();
+    expect(() => insert('e1', 'Wpis', 1, 'robot', null)).toThrow();
+    insert('e1', 'Wpis', 1, 'owner', null);
+    // An agent entry keeps its known client name.
+    insert('e2', 'Wpis agenta', 1, 'agent', 'Codex');
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_history_correction
+             (entry_id, version, text, author_type, author_id, author_name, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run('e1', 1, 'Poprawa', 'owner', 'owner', null, 'panel', '2026-01-02T03:04:05.000Z'),
+    ).toThrow();
+  });
+});
+
+describe('migration 005', () => {
+  it('keeps projects, field versions and command registers, and adds an empty step order', () => {
+    apply('004');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by, plan, details_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner', 'Plan', 'Szczegóły');
+    database
+      .prepare('INSERT INTO project_field_version (project_id, field, version) VALUES (?, ?, ?)')
+      .run('legacy-1', 'plan', 0);
+    database
+      .prepare(
+        `INSERT INTO project_field_command
+           (owner_id, operation, idempotency_key, project_id, request_fingerprint, result_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('owner', 'set_project_field:plan', 'plan-1', 'legacy-1', 'a'.repeat(64), '{}', '2026-01-02T03:04:05.000Z');
+
+    apply();
+
+    const row = database
+      .prepare('SELECT id, name, status, plan, details_text, created_by FROM projects WHERE id = ?')
+      .get('legacy-1') as Record<string, unknown>;
+    expect(row).toEqual({
+      id: 'legacy-1',
+      name: 'Starszy projekt',
+      status: 'active',
+      plan: 'Plan',
+      details_text: 'Szczegóły',
+      created_by: 'owner',
+    });
+
+    // The register and the field versions survive untouched.
+    const commands = database
+      .prepare('SELECT idempotency_key FROM project_field_command')
+      .all() as { idempotency_key: string }[];
+    expect(commands).toEqual([{ idempotency_key: 'plan-1' }]);
+    const versions = database
+      .prepare('SELECT COUNT(*) AS count FROM project_field_version WHERE project_id = ?')
+      .get('legacy-1') as { count: number };
+    expect(versions.count).toBeGreaterThan(0);
+
+    // Every existing project starts with no steps and an unchanged order.
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_step').get()).toEqual({ count: 0 });
+    expect(
+      database
+        .prepare('SELECT project_id, version, updated_at, updated_by FROM project_step_order')
+        .all(),
+    ).toEqual([{ project_id: 'legacy-1', version: 0, updated_at: null, updated_by: null }]);
+  });
+
+  it('refuses a done step without an author and a duplicate position', () => {
+    apply();
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Projekt', 'planned');
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_step
+             (id, project_id, position, text, state, version, created_at, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run('s1', 'p1', 0, 'Krok', 'done', 0, '2026-01-02T03:04:05.000Z', 'owner'),
+    ).toThrow();
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_step
+             (id, project_id, position, text, state, version, created_at, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run('s1', 'p1', 0, '  ', 'open', 0, '2026-01-02T03:04:05.000Z', 'owner'),
+    ).toThrow();
+
+    database
+      .prepare(
+        `INSERT INTO project_step
+           (id, project_id, position, text, state, version, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('s1', 'p1', 0, 'Krok', 'open', 0, '2026-01-02T03:04:05.000Z', 'owner');
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_step
+             (id, project_id, position, text, state, version, created_at, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run('s2', 'p1', 0, 'Drugi', 'open', 0, '2026-01-02T03:04:05.000Z', 'owner'),
+    ).toThrow();
+  });
+});

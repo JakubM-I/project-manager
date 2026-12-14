@@ -1,0 +1,286 @@
+---
+artifact: delivery-log
+version: 1
+status: active
+created: 2026-12-12
+updated: 2026-12-15
+related:
+  - docs/project/implementation-plan.md
+---
+
+# Delivery Log
+
+## DL-001 - M-001-TASK-001 / revision 1
+
+- Milestone: M-001
+- Outcome: changes-required
+- Date: 2026-12-12
+- Verification evidence: w świeżej kopii `npm ci --no-audit --no-fund`, `npm run typecheck` i `npm run build` przeszły. Na macOS arm64, Node 26.8.1 i npm 11.19.0 uruchomiono `npm start` na dwóch wolnych portach z odrębnymi `PM_DB_PATH`. Sprawdzono nasłuch przez `lsof`, `/healthz`, stan plików przez zapytania SQLite oraz ustawienia połączenia przez import funkcji otwierającej bazę. Restart zachował wpis i jedną wersję. Błędna konfiguracja oraz migracja z dopisanym DDL i zapisem do nieistniejącej tabeli kończyły proces przed gotowością. Próba awarii migracji nie zostawiła tabel ani wersji.
+- Verification evidence: dwa wyniki ujemne dały błędny sukces. Wstawienie samej nazwy do `projects` zapisało `id = NULL`. Start z pustym katalogiem `dist/migrations` zwrócił `/healthz` HTTP 200. Zapytanie o tabele tej bazy zwróciło pustą listę.
+- Delivery decision: [korekta w kontrakcie](../tasks/M-001-local-foundation/M-001-TASK-001-local-start-sqlite-migration.md#verification-result--m-001-task-001--revision-1). Wymagany jest identyfikator projektu na poziomie SQLite oraz odmowa startu przy braku pierwszej migracji w buildzie.
+- Deviations: oba błędy są w zakresie rewizji 1. Brak osobnego raportu Cursor w bieżącym wątku. Implementację zidentyfikowano na podstawie zakresu zmian i sprawdzono niezależnie.
+- Downstream implications: pending
+- Impact and action: M-001-TASK-002 czeka na zaakceptowaną i zapisaną w checkpointcie poprawkę pierwszego zadania. Brak zmiany produktu, architektury lub planu.
+- Next action: użytkownik zatwierdza wniosek o korektę. `cc-task-spec` przygotowuje rewizję 2, a `cc-task-verify` po implementacji ponawia próby.
+
+## DL-002 - M-001-TASK-001 / revision 2
+
+- Milestone: M-001
+- Outcome: accepted
+- Date: 2026-12-12
+- Verification evidence: macOS arm64, Node 26.8.1 i npm 11.19.0. Na świeżej kopii przeszły `npm ci --offline --no-audit --no-fund` z cache użytego w DL-001, `npm run typecheck` i `npm run build`. Niezależna jednorazowa próba uruchamiała `npm start` z dwoma parami `PM_PORT` i `PM_DB_PATH`, sprawdzała `lsof`, `GET /healthz` i zapytania do baz SQLite. PRAGMA z funkcji aplikacji: `foreign_keys=1`, `journal_mode=wal`, `busy_timeout=5000`. Restart zachował syntetyczny wpis i jeden wpis migracji `001`. Przy błędnym porcie, błędnej ścieżce i nieudanym DDL nie powstała gotowość. Nieudana migracja wycofała DDL i rejestr wersji.
+- Verification evidence: próby `INSERT INTO projects(name) VALUES (...)` oraz `INSERT INTO projects(id,name) VALUES (NULL,...)` zostały odrzucone przez ograniczenie `NOT NULL`. W jednorazowych buildach z pustym katalogiem migracji, tylko wersją `002` lub brakiem katalogu uruchomienie `node` z poprawnym testowym portem i ścieżką bazy zwróciło błąd brakującej `001`, a `lsof` i brak pliku bazy potwierdziły brak nasłuchu oraz brak mutacji. Domyślna baza nie powstała podczas żadnej próby.
+- Delivery decision: spełniono cztery warunki kontraktu i obie korekty rewizji 2. Próby wykonano na jednorazowych danych i kopiach buildu. Brak trwałego zestawu testów dla tej próby uruchomieniowej. [Wynik w kontrakcie](../tasks/M-001-local-foundation/M-001-TASK-001-local-start-sqlite-migration.md#verification-result--m-001-task-001--revision-2).
+- Deviations: brak zmian poza uzgodnioną dostawą. Brak oddzielnego raportu Cursor w tym wątku. Porównanie kopii rewizji 1 i 2 wykazało zmianę tylko w migracji, jej przygotowaniu i wywołaniu przed otwarciem bazy.
+- Downstream implications: applied
+- Impact and action: zamknięto zależność z DL-001. Do rejestru przeniesienia przy zamknięciu M-001 wykorzystać Node 26.8.1, npm 11.19.0, `npm run build`, `npm start`, domyślne `127.0.0.1:3100`, `PM_PORT`, absolutne nadpisanie `PM_DB_PATH` oraz domyślne `.local-data/dev/project-manager.sqlite`. Żaden sekret nie jest potrzebny do tego zakresu. Sprawdzenie docelowego Linuxa pozostaje w M-006.
+- Next action: `cc-task-spec` dla `M-001-TASK-002` po zaakceptowanym punkcie kontrolnym na `dev`.
+
+## DL-003 - M-001-TASK-002 / revision 1
+
+- Milestone: M-001
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS z Node `26.8.1` i npm `11.19.0` przeszły `npm ci --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Pierwsza instalacja w trybie offline zatrzymała się na braku Vitest `5.1.2` w cache. Kolejna instalacja użyła rejestru publicznego.
+- Verification evidence: niezależny skrypt Node uruchomił zwykły proces oraz próbę MCP na osobnych portach loopback i odczytał obie bazy przez `better-sqlite3` w trybie tylko do odczytu. Przeszły regresja gotowości i migracji, brak `/mcp` przy zwykłym starcie, odmowa startu próby bez tokenu, odrzucenie obcych `Host` i `Origin` oraz brak wspólnego schematu w bazach. `lsof` pokazał pliki SQLite procesu próby ograniczone do jego prywatnego katalogu.
+- Verification evidence: klient SDK `2.5.0` rozmawiał przez `2025-11-25` i `2026-07-28`. W obu przebiegach klient odkrył jedno narzędzie. Własny formularz klienta kontrolnego potwierdził syntetyczny zapis, a ponowienie zwróciło ten sam czas zapisu i jeden rekord. Odmowa, anulowanie, brak możliwości formularza, podanie niewłaściwego ID w odpowiedzi oraz nadmiarowy argument `approved: true` nie zapisały rekordu. Odpowiedź wysłana po 121 sekundach zwróciła `expired` bez mutacji w obu wersjach transportu. W pierwszej próbie wygaśnięcia limit klienta zakończył wcześniej starszą sesję. Powtórzenie z poprawnie ustawionym limitem 145 sekund sprawdziło wynik serwera.
+- Verification evidence: właściciel w lokalnej aplikacji ChatGPT/Codex `26.1209.22210` (build `38863`) zaakceptował formularz dla `probe-accept1` i odrzucił osobny dla `probe-decline1`. `codex-mcp-client` `0.177.1` zestawił sesję `2025-06-18` i zadeklarował `elicitation.form` oraz `elicitation.url`. Przy pierwszym wywołaniu odczyt SQLite pokazał zero znaczników. Odpowiedź MCP `accept` poprzedziła pojawienie się rekordu. Po drugim wywołaniu dla tego samego ID i po odpowiedzi `decline` baza nadal zawierała wyłącznie `probe-accept1` z tym samym czasem zapisu. Oddzielne okno zgody klienta na wywołanie narzędzia nie stanowiło dowodu zapisu. Lokalny obserwator rejestrował tylko wybrane metadane protokołu, a zapytania do SQLite działały niezależnie.
+- Delivery decision: bezpośrednia próba `createProbeGuard` wykazała, że nagłówek `Origin` z lokalnym adresem i ścieżką lub zapytaniem przechodzi do SDK. Prawidłowe nagłówki HTTP przy porcie `80` są odrzucone. [Wniosek o korektę](../tasks/M-001-local-foundation/M-001-TASK-002-mcp-confirmation-probe.md#verification-result--m-001-task-002--revision-1).
+- Deviations: brak osobnego raportu Cursor w tym wątku. Zakres zmian powiązano z zadaniem na podstawie różnic w `src/mcp-probe/`, manifeście i lockfile.
+- Downstream implications: pending
+- Impact and action: M-001 pozostaje w toku. Właściwe chronione operacje MCP czekają na odbiór próby zgodnie z planem.
+- Next action: właściciel zatwierdza wniosek w DL-003. `cc-task-spec` przygotowuje rewizję 2, po której `cc-task-verify` ponowi odbiór.
+
+## DL-004 - M-001-TASK-002 / revision 2
+
+- Milestone: M-001
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64, Node `26.8.1` i npm `11.19.0` przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Zwykły proces odpowiedział `/healthz` `200`, `POST /mcp` `404`, a SQLite zawierała tabelę z migracji `001`. Próba bez tokenu zakończyła się przed nasłuchem. `lsof` pokazał otwartą osobną bazę próby, a SQLite potwierdziła zachowany schemat bazy kontrolnej wskazanej przez `PM_DB_PATH`.
+- Verification evidence: na wolnym porcie w sesji Streamable HTTP przeszły poprawne `Host` dla `127.0.0.1` i `localhost` z poprawnym `Origin` i bez niego. Obcy host, zły port, obcy schemat, ścieżka, końcowy `/`, zapytanie, fragment, dane logowania, lista originów, `Origin: null` oraz brak lub błędny token dały `403`. Odpowiedź `403` na żądania z niepoprawnym JSON potwierdziła ochronę przed parserem i SDK. Bezpośrednie wywołania `createProbeGuard` dla portu `80` zaliczyły formy bez portu i z `:80` wraz z kontrolą tokenu.
+- Verification evidence: właściciel zaakceptował `probe-r2accept` i odrzucił `probe-r2decline` w aplikacji ChatGPT/Codex `26.1209.22210` (build `38863`). Obserwacja lokalnej sesji odnotowała `codex-mcp-client` `0.177.1`, Streamable HTTP `2025-06-18` oraz `elicitation.form` i `elicitation.url`. Przed pierwszą zgodą SQLite miała zero rekordów. Klient ponowił zaakceptowane wywołanie, po czym przesłał `decline` dla osobnego ID. Końcowe zapytanie SQLite zwróciło jeden rekord z czasem pierwszego zapisu.
+- Verification evidence: klient SDK `2.5.0` w trybach `2025-11-25` i `2026-07-28` odkrył jedno narzędzie, otrzymał zapis po zgodzie oraz potwierdził ten sam czas zapisu po ponowieniu. W obu trybach odmowa, anulowanie, brak możliwości formularza, inne ID w odpowiedzi i nadmiarowy argument zostawiły bazę bez nowego rekordu. Odpowiedź po 121 sekundach dała `expired`. Bazę odczytano niezależnie od odpowiedzi MCP.
+- Delivery decision: spełniono A–D oraz korektę DL-003. [Wynik rewizji 2](../tasks/M-001-local-foundation/M-001-TASK-002-mcp-confirmation-probe.md#verification-result--m-001-task-002--revision-2).
+- Deviations: odbiór oparto na kodzie w katalogu roboczym i niezależnym wykonaniu testów. W wątku dostępne było potwierdzenie zakończenia implementacji przez właściciela.
+- Downstream implications: applied
+- Impact and action: zamknięta korekta DL-003. Zapisano lokalny runtime, ustawienia SQLite i odrębny tryb próby w [rejestrze przeniesienia na Zimę](technical-architecture.md#rejestr-zmian-przy-przeniesieniu-na-zimę). Wynik potwierdza wykonalność dialogu wymaganego przez ADR-003 dla etapu M-004. Odbiór rzeczywistych przepływów, konfiguracji pozostałych klientów i Zimy nastąpi w kolejnych kamieniach.
+- Next action: `cc-task-spec` dla M-002.
+
+## Zakończenie kamienia M-001
+
+- Zaakceptowano M-001-TASK-001 w DL-002 oraz M-001-TASK-002 w DL-004. Nie ma otwartych zależności z tych zadań blokujących specyfikację M-002.
+
+## DL-005 - M-002-TASK-001 / revision 1
+
+- Milestone: M-002
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64, Node `26.8.1` i npm `11.19.0` przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` oraz `npm run build`. Na losowych portach loopback sprawdzono `/healthz`, start i polecenie `npm run owner:init` z syntetycznym hasłem. Bazę starszego wydania przygotowano przez faktyczną migrację `001` i dodano projekt kontrolny. Po migracji `002` ten projekt zachował ID, nazwę i status. Build bez `002` przerwał start przed utworzeniem pliku SQLite.
+- Verification evidence: CLI zachowało spacje i polski znak z wejścia oraz zaliczyło warianty CRLF i EOF. Odczyt SQLite potwierdził parametry scrypt, losową sól, jeden rekord po powtórzeniu i dwóch równoległych wywołaniach oraz brak nadpisania istniejącego właściciela. W jednej próbie równoległej drugi proces dostał `SQLITE_BUSY` przy otwieraniu nowej bazy, a w powtórzeniu odmowę z powodu istniejącego konta. W obu przypadkach powstało jedno konto.
+- Verification evidence: żądania do `POST`, `GET` i `DELETE /api/session` oraz odczyt SQLite w trybie tylko do odczytu potwierdziły atrybuty ciasteczka, przechowywanie skrótu tokenu, dostęp po restarcie, wymianę przedstawionej sesji, zachowanie innej sesji i unieważnienie po wylogowaniu. Sprawdzono odmowę po wygaśnięciu oraz brak mutacji po odrzuceniu niedozwolonych nagłówków. `403`, `401`, zwykłe `400`, `413` i `415` dla `text/plain` były zgodne z kontraktem. Formy portu `80` sprawdzono na funkcjach ochronnych bez uprzywilejowanego nasłuchu.
+- Delivery decision: kryterium C pozostaje niespełnione. Poprawnie zaadresowany `POST /api/session` z `Content-Type: application/json; charset=iso-8859-1` i osobny z nieznanym `Content-Encoding` powinny dać `415`. Żądanie z `Content-Encoding: gzip` i ciałem innym niż poprawny strumień gzip powinno dać `400`. Wszystkie trzy zwróciły `500` i zachowały stan bazy. [Wniosek o korektę](../tasks/M-002-owner-flow/M-002-TASK-001-local-owner-session.md#verification-result--m-002-task-001--revision-1).
+- Deviations: zakres dostawy ustalono z różnic w katalogu roboczym. W wątku nie było oddzielnego raportu Cursor.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. M-002-TASK-002 zależy od zaakceptowanego kontraktu sesji. Korekta zawiera się w bieżącym zadaniu.
+- Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-008 - M-002-TASK-002 / revision 2
+
+- Milestone: M-002
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Zwykły start osiągnął gotowość. Na SQLite zweryfikowano `001`–`003`, aktualizację bazy z projektem o starszym ID i odczyt z zachowaną sesją. Brak `003` przerwał start przed otwarciem nowej bazy. Błąd na końcu `003` wycofał modyfikacje tabel i wpis wersji.
+- Verification evidence: skrypt HTTP na loopback wysłał `\uD800` i `\uDC00` osobno w `name`, `description` i `currentState`. Każde żądanie zwróciło `400 invalid_request` oraz `Cache-Control: no-store`. Niezależny odczyt `projects` i `project_create_command` wykazał brak zmian. Dla każdej próby poprawione żądanie z tym samym kluczem zwróciło `201`, odczyt tę samą treść, a ponowienie ten sam obiekt. Polskie znaki, emoji w limicie, nowe linie i celowo wpisany `U+FFFD` zachowały treść.
+- Verification evidence: lista obejmowała wszystkie statusy i miała deterministyczną kolejność. Pięć równoległych utworzeń dało jedno `201` i cztery `200` z tym samym ID. Konflikt treści zwrócił `409`, a błąd zapisu rekordu polecenia wycofał projekt oraz pozwolił ponowić zapis z tym samym kluczem. Odtworzenie wyniku zadziałało po restarcie i ponownym logowaniu. Potwierdzono odmowy `401`/`403`, `404` dla nieistniejącego ID, walidację, `413` i `415` oraz `500` dla błędu bazy.
+- Delivery decision: spełniono A–C i domknięto DL-007. [Wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-002-protected-project-http.md#verification-result--m-002-task-002--revision-2).
+- Deviations: katalog roboczy zawierał dodatkową obsługę błędu dekodowania adresu w `src/projects/routes.ts`, poza zakresem rewizji 2. Próby powtórzono na wersji zachowującej trasy z rewizji 1 i poprawioną walidację tekstu. Ta wersja stanowi zawartość odbioru. Dodatkowa obsługa adresu pozostała w katalogu roboczym.
+- Downstream implications: applied
+- Impact and action: M-002 pozostaje w toku. Kontrakt projektów jest dostępny dla M-002-TASK-003. Przed specyfikacją powłoki obowiązuje przygotowanie zasobów, środowiska weryfikacji i referencji wizualnej logowania opisane w M-002.
+- Next action: `cc-task-spec` dla M-002-TASK-003 po przygotowaniu wejść opisanych w planie.
+
+## DL-006 - M-002-TASK-001 / revision 2
+
+- Milestone: M-002
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64 przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` i `npm run build`. Na portach loopback sprawdzono `/healthz`, brak `/mcp` w zwykłym procesie, start bez konta, migracje świeżej i istniejącej bazy oraz zachowanie projektu po migracji `002`. Sprawdzono rzeczywiste `npm run owner:init` ze standardowego wejścia, inicjowanie powtórne i równoległe, solony scrypt oraz zatrzymanie buildu bez `002` przed utworzeniem SQLite.
+- Verification evidence: `POST`, `GET` i `DELETE /api/session` z niezależnym odczytem plikowej SQLite potwierdziły wydanie ciasteczka, 12-godzinny termin, przechowywanie skrótu tokenu, zachowanie po restarcie oraz wymianę i wylogowanie jednej sesji bez unieważnienia drugiej. Brak konta i błędne hasło zwracały tę samą odpowiedź, a zły, wygasły i wylogowany token dawały `401`. Brak lub błąd nagłówków ochronnych przy mutacji dawał `403`, a preflight nie otrzymał zgody CORS.
+- Verification evidence: przy ważnej sesji wysłano `application/json; charset=iso-8859-1`, nieznane `Content-Encoding` i wadliwe lub ucięte dane `gzip`. Pierwsze dwa przypadki zwróciły `415 unsupported_media_type`, a gzip `400 invalid_request`. Odpowiedzi zawierały `Cache-Control: no-store`, bez `Set-Cookie`. Porównanie rekordów SQLite przed i po żądaniu wykazało brak zmian. Przeszły też poprawny JSON i gzip, puste lub wadliwe ciało, `text/plain` i limit `413`. Błędne parametry scrypt w odrębnych danych próbnych wywołały bezpieczne `500 internal_error` bez zapisu sesji.
+- Delivery decision: spełniono A–C. Korekta DL-005 jest zamknięta. [Wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-001-local-owner-session.md#verification-result--m-002-task-001--revision-2).
+- Deviations: odbiór oparto na kodzie w katalogu roboczym i niezależnym wykonaniu testów HTTP. Próby wykonano na jednorazowych danych. Odbiór formularza w przeglądarce należy do M-002-TASK-003.
+- Downstream implications: applied
+- Impact and action: M-002 pozostaje w toku. M-002-TASK-002 może użyć wspólnej ochrony właściciela i kontraktu sesji. Polecenie `owner:init` i lokalne ustawienia sesji należy uwzględnić przy uzgodnieniu rejestru przeniesienia na Zimę po zamknięciu M-002.
+- Next action: `cc-task-spec` dla M-002-TASK-002.
+
+## DL-007 - M-002-TASK-002 / revision 1
+
+- Milestone: M-002
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w świeżej kopii na macOS arm64 przeszły `npm ci --offline --no-audit --no-fund`, `npm run typecheck` oraz `npm run build`. Zwykły proces wystartował z `001`–`003`. Baza po `002` zachowała projekt o wcześniejszym, zakodowanym w adresie ID i umożliwiła odczyt z dotychczasową sesją. Build bez `003` nie otworzył nowej bazy. Celowy błąd na końcu migracji `003` wycofał zmiany schematu oraz wpis migracji.
+- Verification evidence: na porcie loopback udane były pusta lista, utworzenie z samą nazwą, wszystkie cztery statusy, opcjonalne pola z nową linią, limity poprawnych znaków spoza BMP, odczyt oraz sortowanie. Potwierdzono ponowienie po restarcie i nowym logowaniu, konflikt treści `409`, pięć równoległych wywołań zakończonych jednym `201` i czterema `200`, oraz użycie wcześniejszego wyniku po zmianie projektu w bazie testowej. Trigger odrzucający zapis polecenia wykazał wycofanie wpisu projektu i możliwość ponowienia z tym samym kluczem.
+- Verification evidence: niezależny odczyt SQLite potwierdził brak zapisu dla odmów `401` i `403` oraz dla zwykłych błędów wejścia `400`, `413` i `415`. Nieznane ID zwróciło `404`, a błąd odczytu SQLite zwrócił `500`.
+- Delivery decision: w trzech osobnych żądaniach z `\uD800` w `name`, `description` i `currentState` odpowiedź utworzenia i ponowienia zawierała niesparowany surogat. Odczyt tego samego pola zwracał `U+FFFD`. Ta rozbieżność narusza zgodność odpowiedzi utworzenia z zapisanym projektem. [Wniosek o korektę](../tasks/M-002-owner-flow/M-002-TASK-002-protected-project-http.md#verification-result--m-002-task-002--revision-1).
+- Deviations: zakres dostawy ustalono z różnic w katalogu roboczym. W wątku nie było oddzielnego raportu Cursor. Próby dotyczyły wewnętrznego HTTP na danych syntetycznych.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. Panel w M-002-TASK-003 czeka na zaakceptowany kontrakt tworzenia i odczytu projektu.
+- Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-009 - M-002-TASK-003 / revision 1
+
+- Milestone: M-002
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w izolowanej kopii `npm ci`, `npm run typecheck` i `npm run build` przeszły. Po starcie z `dist/server.js` Express podaje panel i wewnętrzny JSON na wspólnym originie. Sprawdzono `/healthz`, `/api` z nieznaną trasą, zachowanie `/mcp` i bezpośrednie otwarcie adresu karty. W kopii użyto `src/projects/routes.ts` z `8026881`, zgodnie z kontraktem.
+- Verification evidence: Playwright na Chromium z osobną SQLite zaliczył kolejność klawiatury, puste zgłoszenie, odmowę z fokusem przy haśle, niedostępność, logowanie i wylogowanie. Przeszły też powrót do karty po wygaśnięciu sesji, ładowanie i ponowienie odczytu listy, nieistniejący projekt, kopiowanie ID i zachowanie motywu po odświeżeniu i wylogowaniu. Sprawdzono działanie bez zewnętrznych zasobów oraz brak poziomego przewijania testowanych ekranów przy 390, 767, 768, 1279, 1280 i 1440 px.
+- Verification evidence: próba z samą nazwą zwróciła `400 invalid_request`. Przechwycone żądanie zawierało `description: null` i `currentState: null`, a w SQLite było zero projektów. Bezpośredni zapis API z samą nazwą zwrócił `201`. Dla formularza z opcjonalnymi polami przechwycono `201` po zatwierdzonym zapisie i przerwano dostarczenie odpowiedzi. Powtórzenie użyło tego samego klucza, a SQLite zawierała jeden projekt Planowany. Karta pozostała dostępna po restarcie.
+- Verification evidence: przy 390 i 1440 px zapisano porównania jasne i ciemne z VR-003–VR-009 dla formularza, karty oraz błędu logowania. Obliczone tło głównego przycisku logowania było przezroczyste, a wzorce używają pełnego tła akcentu. Axe `4.14.1` zgłosił `landmark-one-main` na logowaniu, `label-content-name-mismatch` dla przycisku kopiowania ID i `landmark-unique` na karcie desktopowej. Lista i formularz nie zgłosiły naruszeń axe w zbadanych ujęciach.
+- Delivery decision: B i C wymagają korekt formularza, stylów głównych przycisków i semantyki dostępności. [Zakres korekty](../tasks/M-002-owner-flow/M-002-TASK-003-owner-panel.md#verification-result--m-002-task-003--revision-1).
+- Deviations: odbiór oparto na kodzie w katalogu roboczym i niezależnym środowisku testowym. Dodatkowa obsługa parametrów tras projektu pozostaje poza zakresem. Porównanie obejmuje Chromium i syntetyczne dane. Odbiór właściciela pozostaje na etap po korekcie.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. Korekta zawiera się w M-002-TASK-003, bez zmiany zaakceptowanego API.
+- Next action: po akceptacji korekty `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-010 - M-002-TASK-003 / revision 2
+
+- Milestone: M-002
+- Outcome: blocked
+- Date: 2026-12-13
+- Verification evidence: w izolowanej kopii przeszły instalacja, typecheck, build i start Express z gotowym panelem. Chromium z testową SQLite przeszedł logowanie, wylogowanie i powrót do karty po wygaśnięciu sesji. Zapis samej nazwy dał projekt Planowany. Po utracie odpowiedzi ponowienie użyło tego samego klucza, a karta była nadal dostępna po restarcie i odświeżeniu.
+- Verification evidence: axe zwrócił zero naruszeń w 16 kombinacjach widoku, motywu i szerokości. Główne przyciski miały kontrast tekstu co najmniej 5,66:1. Przy 390 i 1440 px w obu motywach przygotowano porównania z makietami i przekazano właścicielowi podglądy do odbioru. [Wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-003-owner-panel.md#verification-result--m-002-task-003--revision-2).
+- Delivery decision: korekty techniczne z DL-009 potwierdzone. Odbiór czeka na decyzję właściciela o zgodności wizualnej.
+- Deviations: poza próbą była lokalna zmiana w `src/projects/routes.ts`. Weryfikacja szerokości mobilnej odbyła się w Chromium, a pełna próba mobilnego Safari lub telefonu pozostaje w M-003.
+- Downstream implications: pending
+- Impact and action: M-002 pozostaje w toku. Właściciel ocenia podglądy logowania, formularza i karty.
+- Next action: po decyzji właściciela wznowić odbiór M-002-TASK-003.
+
+## DL-011 - M-002-TASK-003 / revision 2
+
+- Milestone: M-002
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: [DL-010](#dl-010---m-002-task-003--revision-2) i [wynik rewizji 2](../tasks/M-002-owner-flow/M-002-TASK-003-owner-panel.md#verification-result--m-002-task-003--revision-2) dokumentują sprawdzenie buildu, przebiegu logowania i zapisu na SQLite, ponowienia bez duplikatu oraz dostępności obu motywów.
+- Delivery decision: właściciel zatwierdził wygląd panelu 2026-12-13 po udostępnieniu podglądów logowania, formularza i karty. Kryteria A–C spełniono. Korekty z DL-009 i oczekiwanie na akceptację z DL-010 są zamknięte.
+- Deviations: lokalna zmiana w `src/projects/routes.ts` pozostaje odrębną pracą roboczą. Pełny odbiór mobilnego Safari lub telefonu pozostaje w M-003.
+- Downstream implications: applied
+- Impact and action: w [rejestrze przeniesienia na Zimę](technical-architecture.md#rejestr-zmian-przy-przeniesieniu-na-zimę) zapisano wspólny start panelu i API, migracje `001`–`003` oraz warunki przeniesienia konta i sesji. Zakres M-003 uwzględnia dashboard jako docelowe wejście do panelu i pełną próbę mobilną.
+- Next action: `cc-task-spec` dla M-003.
+
+## Zakończenie kamienia M-002
+
+- Zaakceptowano M-002-TASK-001 w DL-006, M-002-TASK-002 w DL-008 i M-002-TASK-003 w DL-011. Żadna otwarta zależność z tych zadań nie blokuje specyfikacji M-003.
+
+## DL-012 - M-003-TASK-001 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: w odrębnej kopii przeszły `npm ci --offline --no-audit --no-fund`, typecheck i build. Playwright na produkcyjnym serwerze oraz osobnej SQLite potwierdził łączone kryteria, polskie litery, liczniki, kolejność i brak dodatkowych odczytów, otwarcie karty po ID, stany odczytu i utworzenie projektu z samą nazwą.
+- Verification evidence: porównano VR-003/004 w obu motywach przy 390 i 1440 px. Axe zgłosił zero naruszeń w ośmiu wariantach. Pomiar fokusu w ciemnym motywie dał 2,32:1 na zaznaczonej opcji. Przy 390 px po czyszczeniu obu kryteriów opcja „Wszystkie” jest zaznaczona, ale wypada całkowicie poza widoczny fragment grupy.
+- Delivery decision: A i B przeszły. C wymaga poprawy kontrastu fokusu w ciemnym motywie i przywrócenia widoczności zaznaczonego filtra po wyczyszczeniu. [Dowody i zakres korekty](../tasks/M-003-project-workspace/M-003-TASK-001-project-list-search-filters.md#verification-result--m-003-task-001--revision-1).
+- Deviations: sprawdzono kod w katalogu roboczym z trasami backendu z `423f9ac`. Lokalna zmiana w `src/projects/routes.ts` stanowi osobną pracę. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta obejmuje frontend listy i mieści się w M-003-TASK-001.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-013 - M-003-TASK-001 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: w izolowanej kopii przeszły instalacja, typecheck, build i start aplikacji. Playwright zweryfikował filtrowanie, liczniki, stany odczytu, otwarcie karty i zapis projektu. Axe zgłosił zero naruszeń w ośmiu wariantach. Porównano VR-003/004 w obu motywach i rozmiarach.
+- Delivery decision: spełniono A–C i domknięto DL-012. Obrys fokusu osiągnął kontrast 5,43:1 w jasnym i 7,11:1 w ciemnym motywie bez przycięcia. Przy 390 px czyszczenie odsłoniło „Wszystkie” po przełączeniu statusu i po samym przewinięciu paska, z fokusem nadal w wyszukiwarce. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-001-project-list-search-filters.md#verification-result--m-003-task-001--revision-2).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Przy 390 px użyto Chromium. Pełna próba w mobilnym Safari lub na telefonie pozostaje do odbioru M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Wspólne podsumowania kroków i dashboard należą do kolejnych pozycji w rejestrze kamienia.
+- Next action: `cc-task-spec` dla M-003-TASK-002.
+
+## DL-014 - M-003-TASK-002 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-13
+- Verification evidence: instalacja, typecheck, build i 19 testów Vitest przeszły w odrębnej kopii. Chromium i próby HTTP w dwóch sesjach potwierdziły wszystkie edytory, zapis linków, trwałość po restarcie, konflikty i ich rozstrzygnięcia oraz ponowienie bez kolejnej zmiany wersji. Niezależny odczyt SQLite potwierdził jeden wpis polecenia przy ponowieniu.
+- Verification evidence: po akcji „Edytuj na bazie nowszej” fokus trafił na `body`. Axe wykrył `label-content-name-mismatch` wyzwalacza menu statusu w ośmiu sprawdzonych wariantach. [Wynik rewizji 1](../tasks/M-003-project-workspace/M-003-TASK-002-project-card-editing.md#verification-result--m-003-task-002--revision-1).
+- Delivery decision: C wymaga poprawy fokusu i dostępnej nazwy przycisku statusu. Z dostawy należy wycofać zmianę formularza tworzenia poza zamrożonym zakresem.
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Pełny odbiór w mobilnym Safari lub na telefonie pozostaje w M-003.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta dotyczy karty i zakresu dostawy M-003-TASK-002.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-015 - M-003-TASK-002 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-13
+- Verification evidence: instalacja, typecheck, build i 19 testów Vitest przeszły. Produkcyjny start na osobnej SQLite, dwie sesje, niezależny odczyt bazy i Playwright potwierdziły trwałą edycję, wersje pól, konflikty i ponowienie bez duplikatu. Przeszedł również regresyjny przebieg tworzenia projektu z samą nazwą i ponowienie po utracie odpowiedzi.
+- Delivery decision: spełniono A–C i domknięto DL-014. Fokus po konflikcie trafia do edytora opisu lub szczegółów, a szkic pozostaje widoczny. Dostępne nazwy odznak przeszły dla wszystkich statusów, a axe zwrócił zero naruszeń w ośmiu wariantach karty i czterech próbach statusu. Formularz tworzenia jest zgodny z bazą. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-002-project-card-editing.md#verification-result--m-003-task-002--revision-2).
+- Deviations: lokalna zmiana `src/projects/routes.ts` pozostała poza próbą. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Karta i atomowy zapis pól są dostępne jako baza dalszego prowadzenia kroków. Migrację `004` i nowe wymagania przy odtwarzaniu należy uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-003.
+- Next action: `cc-task-spec` dla M-003-TASK-003.
+
+## DL-016 - M-003-TASK-003 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-14
+- Verification evidence: instalacja, typecheck, build i 37 testów Vitest przeszły. Na produkcyjnym starcie osobnej SQLite próby HTTP w dwóch sesjach i Playwright potwierdziły prowadzenie kroków, zgodne podsumowanie, zmianę kolejności klawiaturą i przeciąganiem, konflikty, brak duplikatu i trwałość po restarcie. Axe zgłosił zero naruszeń w sprawdzonych wariantach.
+- Delivery decision: po zmianie kolejności w drugiej sesji i restarcie powtórzenie polecenia dodania zwraca to samo ID, ale kartę z nowszą kolejnością i wersją. Wymagany jest odtwarzalny wynik samego polecenia oraz aktualny stan odczytywany osobno. [Dowody i zakres korekty](../tasks/M-003-project-workspace/M-003-TASK-003-project-steps.md#verification-result--m-003-task-003--revision-1).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Dostawa rozszerzyła także `src/server.ts` o konstrukcję repozytorium kroków przekazywanego do aplikacji. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta dotyczy zapisu wyniku operacji kroków i sposobu jego odtworzenia w HTTP.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-017 - M-003-TASK-003 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-14
+- Verification evidence: przeszły typecheck, build, 42 testy Vitest oraz niezależne próby HTTP i Chromium na osobnej SQLite. Każda z czterech operacji zwróciła po późniejszej zmianie i restarcie utrwalony `effect` oraz oddzielny `currentCard`. Bezpośredni odczyt bazy potwierdził brak zmiany rejestru wskutek ponowień.
+- Delivery decision: spełniono A–C i domknięto DL-016. W przeglądarce ponowienie po utracie odpowiedzi nie zdublowało kroku, a panel pokazał jego nowszą treść. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-003-project-steps.md#verification-result--m-003-task-003--revision-2).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Punkt kontrolny obejmuje podłączenie repozytorium kroków w `src/server.ts`. Pełna próba mobilnego Safari lub telefonu pozostaje w M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Wspólna projekcja kroków jest gotowa dla następnych zadań. Migrację `005` należy uwzględnić przy uzgodnieniu rejestru przeniesienia na Zimę na koniec M-003.
+- Next action: `cc-task-spec` dla M-003-TASK-004.
+
+## DL-018 - M-003-TASK-004 / revision 1
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-14
+- Verification evidence: instalacja, typecheck, build i 66 testów Vitest przeszły. Produkcyjny start na osobnej SQLite, dwie sesje, odczyt bazy i Playwright potwierdziły zachowanie autorstwa, dwie kolejne korekty, wersjonowanie oraz brak duplikatów po utracie odpowiedzi i restarcie. Axe nie zgłosił naruszeń w czterech wariantach historii.
+- Delivery decision: spełniono A–C. Utrwalony efekt zapisu można odtworzyć po późniejszej korekcie, a bieżący odczyt pokazuje aktualną treść. [Wynik rewizji 1](../tasks/M-003-project-workspace/M-003-TASK-004-project-history.md#verification-result--m-003-task-004--revision-1).
+- Deviations: autor agenta pochodził z danych syntetycznych. Zapis MCP pozostaje w M-004. Lokalna zmiana w `src/projects/routes.ts` była poza próbą. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Historia dostarcza autorów, treść, daty i metadane korekt dla M-003-TASK-005. Migrację `006` należy uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-003.
+- Next action: `cc-task-spec` dla M-003-TASK-005.
+
+## DL-019 - M-003-TASK-005 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-15
+- Verification evidence: instalacja, typecheck, build, 78 testów Vitest i niezależne próby HTTP oraz Chromium przebiegły pomyślnie dla głównej projekcji, nawigacji, formularza i ponowienia odczytu. Axe nie zgłosił naruszeń w czterech wariantach dashboardu.
+- Delivery decision: przy identycznym czasie dwóch korekt jednego wpisu dashboard łączy treść drugiej korekty z autorem pierwszej. A wymaga powiązania tekstu i autora z tym samym zdarzeniem. [Dowody i zakres korekty](../tasks/M-003-project-workspace/M-003-TASK-005-owner-dashboard.md#verification-result--m-003-task-005--revision-1).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Mobilne Safari pozostaje do sprawdzenia przed zamknięciem M-003. Start symulatora zatrzymał się na wymaganiu uwierzytelnienia instalacji składników Xcode.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta dotyczy wspólnej projekcji ostatniej zmiany dla dashboardu i listy.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-020 - M-003-TASK-005 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-15
+- Verification evidence: przeszły typecheck, build, 82 testy Vitest oraz niezależne próby HTTP i Chromium na osobnej SQLite. Przy dwóch korektach o tym samym czasie lista i dashboard użyły autora, tekstu i czasu wyższej wersji zgodnie z odczytem karty. Axe zgłosił zero naruszeń w czterech wariantach.
+- Verification evidence: mobilne Safari w symulatorze iPhone’a z iOS 27.1 zaliczyło logowanie, dodanie projektu, kroki, aktualizację i korektę historii, filtrowanie, otwarcie z aktywności i powrót do dashboardu.
+- Delivery decision: spełniono A–C i domknięto DL-019. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-005-owner-dashboard.md#verification-result--m-003-task-005--revision-2).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` pozostała poza próbą. Odbiór mobilny wykonano w Safari na symulatorze i na danych syntetycznych.
+- Downstream implications: applied
+- Impact and action: uzgodniono [rejestr przeniesienia na Zimę](technical-architecture.md#rejestr-zmian-przy-przeniesieniu-na-zimę) dla migracji `004`–`006` i danych odtwarzających aktywność. M-004 otrzymuje działający panel, wersjonowane dane i atomowe rejestry ponowień.
+- Next action: `cc-task-spec` dla M-004.
+
+## Zakończenie kamienia M-003
+
+- Zaakceptowano M-003-TASK-001 w DL-013, M-003-TASK-002 w DL-015, M-003-TASK-003 w DL-017, M-003-TASK-004 w DL-018 i M-003-TASK-005 w DL-020. Żaden otwarty wpływ z tego kamienia nie blokuje specyfikacji M-004.

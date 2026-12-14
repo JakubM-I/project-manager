@@ -1,0 +1,265 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { openDatabase, type SqliteDatabase } from '../db/database.js';
+import { prepareMigrations, runMigrations } from '../db/migrations.js';
+import { fingerprintFieldCommand, readFieldCommand, readStatusCommand } from './field-request.js';
+import { ProjectRepository } from './repository.js';
+
+let directory: string;
+let database: SqliteDatabase;
+let repository: ProjectRepository;
+
+const OWNER = 'owner';
+const NOW = Date.parse('2026-12-13T20:00:00.000Z');
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), 'pm-fields-'));
+  database = openDatabase(join(directory, 'test.sqlite'));
+  runMigrations(database, prepareMigrations(resolve(import.meta.dirname, '..', '..', 'migrations')));
+  repository = new ProjectRepository(database);
+});
+
+afterEach(() => {
+  if (database.open) {
+    database.close();
+  }
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function createProject(): string {
+  const outcome = repository.createProject(
+    OWNER,
+    'create-1',
+    'a'.repeat(64),
+    { name: 'Projekt', status: 'planned', description: null, currentState: null },
+    NOW,
+  );
+  if (outcome.result === 'conflict') {
+    throw new Error('the create command was refused');
+  }
+  return outcome.project.id;
+}
+
+function planCommand(expectedVersion: number) {
+  const command = readFieldCommand('plan', { value: 'Faza 1', expectedVersion });
+  if (command === undefined) {
+    throw new Error('the command was rejected');
+  }
+  return command;
+}
+
+function nameCommand(expectedVersion: number, value: string) {
+  const command = readFieldCommand('name', { value, expectedVersion });
+  if (command === undefined) {
+    throw new Error('the command was rejected');
+  }
+  return command;
+}
+
+describe('field commands', () => {
+  it('starts every field at version 0 with no author or time', () => {
+    const id = createProject();
+    const card = repository.findCard(id);
+    expect(card).toBeDefined();
+    expect(card?.versions.name).toEqual({ version: 0, updatedAt: null, updatedBy: null });
+    expect(card?.versions.plan).toEqual({ version: 0, updatedAt: null, updatedBy: null });
+    expect(card?.details).toEqual({ text: null, links: [] });
+  });
+
+  it('writes one field, keeps the others untouched and records author and time', () => {
+    const id = createProject();
+    const command = planCommand(0);
+    const outcome = repository.applyFieldCommand(
+      OWNER,
+      'plan-1',
+      fingerprintFieldCommand(id, command),
+      id,
+      command,
+      NOW,
+    );
+
+    expect(outcome.result).toBe('applied');
+    if (outcome.result !== 'applied') {
+      return;
+    }
+    expect(outcome.version).toEqual({
+      version: 1,
+      updatedAt: '2026-12-13T20:00:00.000Z',
+      updatedBy: OWNER,
+    });
+
+    const card = repository.findCard(id);
+    expect(card?.plan).toBe('Faza 1');
+    expect(card?.versions.plan.version).toBe(1);
+    expect(card?.versions.name.version).toBe(0);
+    expect(card?.name).toBe('Projekt');
+  });
+
+  it('replays one key without bumping the version again, even after a later edit', () => {
+    const id = createProject();
+    const command = planCommand(0);
+    const fingerprint = fingerprintFieldCommand(id, command);
+    repository.applyFieldCommand(OWNER, 'plan-1', fingerprint, id, command, NOW);
+
+    const later = nameCommand(0, 'Nowa nazwa');
+    repository.applyFieldCommand(OWNER, 'name-1', fingerprintFieldCommand(id, later), id, later, NOW + 1000);
+
+    const replay = repository.applyFieldCommand(OWNER, 'plan-1', fingerprint, id, command, NOW + 2000);
+    expect(replay.result).toBe('replayed');
+    if (replay.result !== 'replayed') {
+      return;
+    }
+    // The replayed answer is the command's own result, not the current row.
+    expect(replay.value).toBe('Faza 1');
+    expect(replay.version.version).toBe(1);
+    expect(replay.card.name).toBe('Nowa nazwa');
+    expect(replay.card.versions.plan.version).toBe(1);
+  });
+
+  it('refuses the same key with a changed command', () => {
+    const id = createProject();
+    const first = planCommand(0);
+    repository.applyFieldCommand(OWNER, 'plan-1', fingerprintFieldCommand(id, first), id, first, NOW);
+
+    const changed = readFieldCommand('plan', { value: 'Inny plan', expectedVersion: 0 });
+    if (changed === undefined) {
+      throw new Error('the command was rejected');
+    }
+    const outcome = repository.applyFieldCommand(
+      OWNER,
+      'plan-1',
+      fingerprintFieldCommand(id, changed),
+      id,
+      changed,
+      NOW + 500,
+    );
+    expect(outcome).toEqual({ result: 'idempotency_conflict' });
+    expect(repository.findCard(id)?.plan).toBe('Faza 1');
+  });
+
+  it('answers a stale version with the newer value and writes nothing', () => {
+    const id = createProject();
+    const first = planCommand(0);
+    repository.applyFieldCommand(OWNER, 'plan-1', fingerprintFieldCommand(id, first), id, first, NOW);
+
+    const stale = readFieldCommand('plan', { value: 'Moja wersja', expectedVersion: 0 });
+    if (stale === undefined) {
+      throw new Error('the command was rejected');
+    }
+    const outcome = repository.applyFieldCommand(
+      OWNER,
+      'plan-2',
+      fingerprintFieldCommand(id, stale),
+      id,
+      stale,
+      NOW + 1000,
+    );
+
+    expect(outcome).toEqual({
+      result: 'version_conflict',
+      field: 'plan',
+      expectedVersion: 0,
+      current: {
+        value: 'Faza 1',
+        version: { version: 1, updatedAt: '2026-12-13T20:00:00.000Z', updatedBy: OWNER },
+      },
+    });
+    expect(repository.findCard(id)?.plan).toBe('Faza 1');
+    // The refused key left no success record behind.
+    const registered = database
+      .prepare('SELECT COUNT(*) AS count FROM project_field_command WHERE idempotency_key = ?')
+      .get('plan-2') as { count: number };
+    expect(registered.count).toBe(0);
+  });
+
+  it('lets two sessions write independent fields without a false conflict', () => {
+    const id = createProject();
+    const plan = planCommand(0);
+    const name = nameCommand(0, 'Zmieniona nazwa');
+
+    const first = repository.applyFieldCommand(OWNER, 'plan-1', fingerprintFieldCommand(id, plan), id, plan, NOW);
+    const second = repository.applyFieldCommand(OWNER, 'name-1', fingerprintFieldCommand(id, name), id, name, NOW);
+
+    expect(first.result).toBe('applied');
+    expect(second.result).toBe('applied');
+    const card = repository.findCard(id);
+    expect(card?.plan).toBe('Faza 1');
+    expect(card?.name).toBe('Zmieniona nazwa');
+  });
+
+  it('writes the details text and links together under one version', () => {
+    const id = createProject();
+    const command = readFieldCommand('details', {
+      value: {
+        text: 'Repozytorium i makiety',
+        links: [
+          { label: 'Repozytorium', url: 'https://github.com/example/project' },
+          { label: 'Makiety', url: 'https://designs.example.com/v/1' },
+        ],
+      },
+      expectedVersion: 0,
+    });
+    if (command === undefined) {
+      throw new Error('the command was rejected');
+    }
+
+    const outcome = repository.applyFieldCommand(OWNER, 'details-1', fingerprintFieldCommand(id, command), id, command, NOW);
+    expect(outcome.result).toBe('applied');
+
+    const card = repository.findCard(id);
+    expect(card?.details.text).toBe('Repozytorium i makiety');
+    expect(card?.details.links).toEqual([
+      { label: 'Repozytorium', url: 'https://github.com/example/project' },
+      { label: 'Makiety', url: 'https://designs.example.com/v/1' },
+    ]);
+    expect(card?.versions.details.version).toBe(1);
+
+    const cleared = readFieldCommand('details', { value: { text: '', links: [] }, expectedVersion: 1 });
+    if (cleared === undefined) {
+      throw new Error('the clear command was rejected');
+    }
+    repository.applyFieldCommand(OWNER, 'details-2', fingerprintFieldCommand(id, cleared), id, cleared, NOW + 1000);
+    expect(repository.findCard(id)?.details).toEqual({ text: null, links: [] });
+  });
+
+  it('changes the status through its own command and version', () => {
+    const id = createProject();
+    const command = readStatusCommand({ value: 'paused', expectedVersion: 0 });
+    if (command === undefined) {
+      throw new Error('the command was rejected');
+    }
+    const outcome = repository.applyFieldCommand(OWNER, 'status-1', fingerprintFieldCommand(id, command), id, command, NOW);
+    expect(outcome.result).toBe('applied');
+
+    const card = repository.findCard(id);
+    expect(card?.status).toBe('paused');
+    expect(card?.versions.status.version).toBe(1);
+    // The list reads the same stored row.
+    expect(repository.listProjects().find((project) => project.id === id)?.status).toBe('paused');
+  });
+
+  it('survives a reopen of the database with the same values and versions', () => {
+    const id = createProject();
+    const command = planCommand(0);
+    repository.applyFieldCommand(OWNER, 'plan-1', fingerprintFieldCommand(id, command), id, command, NOW);
+    database.close();
+
+    database = openDatabase(join(directory, 'test.sqlite'));
+    repository = new ProjectRepository(database);
+    const card = repository.findCard(id);
+    expect(card?.plan).toBe('Faza 1');
+    expect(card?.versions.plan.version).toBe(1);
+
+    const replay = repository.applyFieldCommand(
+      OWNER,
+      'plan-1',
+      fingerprintFieldCommand(id, command),
+      id,
+      command,
+      NOW + 5000,
+    );
+    expect(replay.result).toBe('replayed');
+  });
+});
