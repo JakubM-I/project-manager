@@ -16,6 +16,14 @@ import {
   type ProjectLink,
   type ProjectView,
 } from './project.js';
+import { emptyStepSummary, summarizeSteps, type ProjectStepSummary } from './step.js';
+import {
+  initializeStepOrder,
+  readStepSummaries,
+  readStepSummary,
+  readStepVersion,
+  readSteps,
+} from './step-repository.js';
 
 /**
  * The name recorded for the create operation in the idempotency register.
@@ -206,8 +214,11 @@ function fieldFromStorageName(value: unknown): ProjectField | undefined {
 /**
  * The schema restricts `status` to the four V1 values, so a stored row always
  * carries one of them; the narrow cast keeps the view free of a second default.
+ *
+ * The step summary comes from the same rule the card uses, so a project with no
+ * rows simply answers the empty summary instead of a separate default.
  */
-function toProjectView(row: ProjectRow): ProjectView {
+function toProjectView(row: ProjectRow, steps: ProjectStepSummary): ProjectView {
   return {
     id: row.id,
     name: row.name,
@@ -216,6 +227,7 @@ function toProjectView(row: ProjectRow): ProjectView {
     currentState: row.current_state,
     createdAt: row.created_at,
     createdBy: row.created_by,
+    steps,
   };
 }
 
@@ -249,8 +261,12 @@ function isLink(value: unknown): value is ProjectLink {
  * The snapshot is written by this module only, so a shape that does not match
  * means the register was changed outside this code; that is a failure, not an
  * answer, and it must not be reported as a successful replay.
+ *
+ * The stored answer describes the project as it was created and carries no step
+ * summary: steps belong to their own records, so a replay reads them fresh and
+ * never repeats a step list the create call could not have known.
  */
-function readSnapshot(snapshot: string): ProjectView {
+function readSnapshot(snapshot: string): Omit<ProjectView, 'steps'> {
   const parsed: unknown = JSON.parse(snapshot);
   if (typeof parsed !== 'object' || parsed === null) {
     throw new Error('The stored create result is not an object.');
@@ -381,7 +397,10 @@ export class ProjectRepository {
   /** Every project, in the documented order, with the fields the card exposes. */
   listProjects(): ProjectView[] {
     const rows = this.database.prepare(SELECT_PROJECTS_SQL).all() as ProjectRow[];
-    return rows.map(toProjectView);
+    // One ordered step query serves the whole list, so the row set of a large
+    // registry still costs a single read and no card is fetched per project.
+    const summaries = readStepSummaries(this.database);
+    return rows.map((row) => toProjectView(row, summaries.get(row.id) ?? emptyStepSummary()));
   }
 
   /**
@@ -392,12 +411,13 @@ export class ProjectRepository {
    */
   findProject(id: string): ProjectView | undefined {
     const row = this.database.prepare(SELECT_PROJECT_BY_ID_SQL).get(id) as ProjectRow | undefined;
-    return row === undefined ? undefined : toProjectView(row);
+    return row === undefined ? undefined : toProjectView(row, readStepSummary(this.database, id));
   }
 
   /**
-   * Reads one card: the list fields, the editable context and the version of
-   * every field, so one read opens any editor.
+   * Reads one card: the list fields, the editable context, the version of every
+   * field and the steps in their confirmed order, so one read opens any editor
+   * and lists the steps without a second call.
    *
    * A field a field command never wrote answers version `0` with no author and
    * no time, which is the same initial state the migration stores for projects
@@ -411,12 +431,15 @@ export class ProjectRepository {
 
     const links = this.database.prepare(SELECT_LINKS_SQL).all(id) as LinkRow[];
     const versions = this.readVersions(id);
+    const stepList = readSteps(this.database, id);
 
     return {
-      ...toProjectView(row),
+      ...toProjectView(row, stepList.length === 0 ? emptyStepSummary() : summarizeSteps(stepList)),
       plan: row.plan,
       details: { text: row.details_text, links },
       versions,
+      stepList,
+      stepOrder: readStepVersion(this.database, id),
     };
   }
 
@@ -447,12 +470,16 @@ export class ProjectRepository {
         if (existing.request_fingerprint !== fingerprint) {
           return { result: 'conflict' };
         }
-        return { result: 'replayed', project: readSnapshot(existing.result_snapshot) };
+        const stored = readSnapshot(existing.result_snapshot);
+        return {
+          result: 'replayed',
+          project: { ...stored, steps: readStepSummary(this.database, stored.id) },
+        };
       }
 
       const id = randomUUID();
       const createdAt = new Date(nowMs).toISOString();
-      const project: ProjectView = {
+      const project: Omit<ProjectView, 'steps'> = {
         id,
         name: input.name,
         status: input.status,
@@ -476,6 +503,9 @@ export class ProjectRepository {
           project.createdBy,
         );
       this.insertInitialVersions(id);
+      // A new project has no steps and no order change, which is the same stored
+      // state the migration writes for every project that existed before it.
+      initializeStepOrder(this.database, id);
       this.database
         .prepare(INSERT_CREATE_COMMAND_SQL)
         .run(
@@ -488,7 +518,7 @@ export class ProjectRepository {
           createdAt,
         );
 
-      return { result: 'created', project };
+      return { result: 'created', project: { ...project, steps: emptyStepSummary() } };
     });
 
     return create.immediate();

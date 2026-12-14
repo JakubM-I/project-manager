@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-13
+updated: 2026-12-14
 related:
   - docs/project/implementation-plan.md
 ---
@@ -219,3 +219,27 @@ related:
 - Downstream implications: none
 - Impact and action: M-003 pozostaje w toku. Karta i atomowy zapis pól są dostępne jako baza dalszego prowadzenia kroków. Migrację `004` i nowe wymagania przy odtwarzaniu należy uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-003.
 - Next action: `cc-task-spec` dla M-003-TASK-003.
+
+## DL-016 - M-003-TASK-003 / revision 1
+
+- Milestone: M-003
+- Outcome: changes-required
+- Date: 2026-12-14
+- Verification evidence: instalacja, typecheck, build i 37 testów Vitest przeszły. Na produkcyjnym starcie osobnej SQLite próby HTTP w dwóch sesjach i Playwright potwierdziły prowadzenie kroków, zgodne podsumowanie, zmianę kolejności klawiaturą i przeciąganiem, konflikty, brak duplikatu i trwałość po restarcie. Axe zgłosił zero naruszeń w sprawdzonych wariantach.
+- Delivery decision: po zmianie kolejności w drugiej sesji i restarcie powtórzenie polecenia dodania zwraca to samo ID, ale kartę z nowszą kolejnością i wersją. Wymagany jest odtwarzalny wynik samego polecenia oraz aktualny stan odczytywany osobno. [Dowody i zakres korekty](../tasks/M-003-project-workspace/M-003-TASK-003-project-steps.md#verification-result--m-003-task-003--revision-1).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Dostawa rozszerzyła także `src/server.ts` o konstrukcję repozytorium kroków przekazywanego do aplikacji. Pełna próba mobilnego Safari lub telefonu pozostaje w odbiorze M-003.
+- Downstream implications: pending
+- Impact and action: M-003 pozostaje w toku. Korekta dotyczy zapisu wyniku operacji kroków i sposobu jego odtworzenia w HTTP.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-017 - M-003-TASK-003 / revision 2
+
+- Milestone: M-003
+- Outcome: accepted
+- Date: 2026-12-14
+- Verification evidence: przeszły typecheck, build, 42 testy Vitest oraz niezależne próby HTTP i Chromium na osobnej SQLite. Każda z czterech operacji zwróciła po późniejszej zmianie i restarcie utrwalony `effect` oraz oddzielny `currentCard`. Bezpośredni odczyt bazy potwierdził brak zmiany rejestru wskutek ponowień.
+- Delivery decision: spełniono A–C i domknięto DL-016. W przeglądarce ponowienie po utracie odpowiedzi nie zdublowało kroku, a panel pokazał jego nowszą treść. [Wynik rewizji 2](../tasks/M-003-project-workspace/M-003-TASK-003-project-steps.md#verification-result--m-003-task-003--revision-2).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` była poza próbą. Punkt kontrolny obejmuje podłączenie repozytorium kroków w `src/server.ts`. Pełna próba mobilnego Safari lub telefonu pozostaje w M-003.
+- Downstream implications: none
+- Impact and action: M-003 pozostaje w toku. Wspólna projekcja kroków jest gotowa dla następnych zadań. Migrację `005` należy uwzględnić przy uzgodnieniu rejestru przeniesienia na Zimę na koniec M-003.
+- Next action: `cc-task-spec` dla M-003-TASK-004.

@@ -117,3 +117,99 @@ describe('migration 004', () => {
     ).toThrow();
   });
 });
+
+describe('migration 005', () => {
+  it('keeps projects, field versions and command registers, and adds an empty step order', () => {
+    apply('004');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by, plan, details_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner', 'Plan', 'Szczegóły');
+    database
+      .prepare('INSERT INTO project_field_version (project_id, field, version) VALUES (?, ?, ?)')
+      .run('legacy-1', 'plan', 0);
+    database
+      .prepare(
+        `INSERT INTO project_field_command
+           (owner_id, operation, idempotency_key, project_id, request_fingerprint, result_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('owner', 'set_project_field:plan', 'plan-1', 'legacy-1', 'a'.repeat(64), '{}', '2026-01-02T03:04:05.000Z');
+
+    apply();
+
+    const row = database
+      .prepare('SELECT id, name, status, plan, details_text, created_by FROM projects WHERE id = ?')
+      .get('legacy-1') as Record<string, unknown>;
+    expect(row).toEqual({
+      id: 'legacy-1',
+      name: 'Starszy projekt',
+      status: 'active',
+      plan: 'Plan',
+      details_text: 'Szczegóły',
+      created_by: 'owner',
+    });
+
+    // The register and the field versions survive untouched.
+    const commands = database
+      .prepare('SELECT idempotency_key FROM project_field_command')
+      .all() as { idempotency_key: string }[];
+    expect(commands).toEqual([{ idempotency_key: 'plan-1' }]);
+    const versions = database
+      .prepare('SELECT COUNT(*) AS count FROM project_field_version WHERE project_id = ?')
+      .get('legacy-1') as { count: number };
+    expect(versions.count).toBeGreaterThan(0);
+
+    // Every existing project starts with no steps and an unchanged order.
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_step').get()).toEqual({ count: 0 });
+    expect(
+      database
+        .prepare('SELECT project_id, version, updated_at, updated_by FROM project_step_order')
+        .all(),
+    ).toEqual([{ project_id: 'legacy-1', version: 0, updated_at: null, updated_by: null }]);
+  });
+
+  it('refuses a done step without an author and a duplicate position', () => {
+    apply();
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Projekt', 'planned');
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_step
+             (id, project_id, position, text, state, version, created_at, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run('s1', 'p1', 0, 'Krok', 'done', 0, '2026-01-02T03:04:05.000Z', 'owner'),
+    ).toThrow();
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_step
+             (id, project_id, position, text, state, version, created_at, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run('s1', 'p1', 0, '  ', 'open', 0, '2026-01-02T03:04:05.000Z', 'owner'),
+    ).toThrow();
+
+    database
+      .prepare(
+        `INSERT INTO project_step
+           (id, project_id, position, text, state, version, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('s1', 'p1', 0, 'Krok', 'open', 0, '2026-01-02T03:04:05.000Z', 'owner');
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_step
+             (id, project_id, position, text, state, version, created_at, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run('s2', 'p1', 0, 'Drugi', 'open', 0, '2026-01-02T03:04:05.000Z', 'owner'),
+    ).toThrow();
+  });
+});
