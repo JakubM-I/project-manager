@@ -4,7 +4,7 @@ version: 1
 status: ready-for-implementation-planning
 stage: architecture
 created: 2026-12-12
-updated: 2026-12-13
+updated: 2026-12-15
 sources:
   - docs/project/functional-spec.md
   - docs/project/design-source/
@@ -171,13 +171,15 @@ Uzupełniać w trakcie fazy pierwszej przy każdej zmianie zależnej od środowi
 | --- | --- | --- |
 | Runtime i start | Codex zweryfikował Node `26.8.1` i npm `11.19.0` na macOS arm64. `npm run build` buduje panel przez Vite. Proces Express uruchamiany przez `npm start` podaje statyczny panel i API pod wspólnym adresem. Gotowość na `/healthz`. | W M-006 ustalić OS i architekturę Zimy, przypiąć obraz oraz zweryfikować sterownik SQLite na docelowym Linuxie. Codex sprawdza pakiet panelu w obrazie, gotowość, wspólny adres HTTPS panelu i API oraz restart po uruchomieniu hosta. |
 | Adres, sieć i TLS | Aplikacja domyślnie słucha na `127.0.0.1:3100`. `PM_PORT` zmienia port. | Ustalić adres LAN, proxy i zaufanie certyfikatu. Podmienić adres bazowy, dopuścić wymagane Host i Origin, włączyć ciasteczka Secure i sprawdzić telefon. |
-| Dane, zasoby i backup | Domyślna baza to `.local-data/dev/project-manager.sqlite`. `PM_DB_PATH` przyjmuje ścieżkę bezwzględną. Codex sprawdził migracje `001`–`003` w osobnej bazie, w tym aktualizację istniejących danych. Font, SVG i ikony dostarcza ten sam build. | Ustalić wolumen, uprawnienia, miejsce kopii i harmonogram. Codex sprawdza kolejne migracje na próbnym snapshocie, odtwarza dane i porównuje wpisy, historię, ID i relacje. |
+| Dane, zasoby i backup | Domyślna baza to `.local-data/dev/project-manager.sqlite`. `PM_DB_PATH` przyjmuje ścieżkę bezwzględną. Codex sprawdził migracje `001`–`006` i aktualizację istniejących danych. Migracje `004`–`006` wnoszą wersje pól, kroki i ich kolejność, wpisy, korekty oraz wyniki poleceń. Dashboard wylicza aktywność z danych w SQLite. Font, SVG i ikony dostarcza ten sam build. | Ustalić wolumen, uprawnienia, miejsce kopii i harmonogram. Codex sprawdza migracje i odtworzenie całego snapshotu. Porównuje znane ID, wersje pól, stan i kolejność kroków, oryginały wpisów, korekty, autorów i czas ostatniej aktywności. Wyrywkowo sprawdza odtworzenie zapisanego wyniku ponowienia po restarcie. |
 | Konto i sesja właściciela | `npm run owner:init` jednorazowo zakłada konto na pustej bazie, odczytując hasło ze standardowego wejścia. Sesja jest zapisana w SQLite i działa po restarcie. Lokalne ciasteczko ma `HttpOnly`, `SameSite=Strict` i ważność 12 godzin. | W M-006 Codex sprawdza zachowanie konta w odtworzonej bazie, unieważnienie przeniesionych sesji i ponowne logowanie przez HTTPS. Sprawdza nowe ciasteczko z `Secure`, wylogowanie i otwarcie bezpośredniego adresu karty w przeglądarce za proxy. |
 | Właściciel, klienci i powiązania | Lokalne konfiguracje klientów, poświadczenia i rejestracje używane w próbie | Ustawić adres MCP i zaufanie TLS per klient. Zachować identyfikatory autorów w historii. Wznowić logowanie właściciela, a urządzenia lub tokeny zarejestrować ponownie, jeśli dokumentowana migracja nie zachowuje ich powiązań. Sprawdzić dotychczasowe ID i powiązania z katalogami bez tworzenia nowych kart. |
 | Próba potwierdzenia MCP | `npm run start:mcp-probe` używa `PM_PORT`, jednorazowego `PM_MCP_PROBE_TOKEN` i osobnej tymczasowej SQLite. Codex przygotowuje próbę i usuwa jej dane oraz konfigurację klienta po odbiorze. | Na Zimie użyć docelowego MCP. Codex zweryfikuje usunięcie kodu próby po zastąpieniu go implementacją M-004. |
 | Przełączenie i powrót | Udany odbiór aplikacji i zachowana kopia | Zamrozić zapisy, zachować kopię wycofania, przełączyć klientów i sprawdzić odczyt oraz zapis po restarcie przy wyłączonym Macu. Po rzeczywistych zapisach na Zimie chronić aktualny stan przed cofnięciem. |
 
 Przebieg startu panelu, migracji i sesji na Macu potwierdzono w M-002. [DL-006 i DL-008](delivery-log.md), [odbiór panelu DL-011](delivery-log.md#dl-011---m-002-task-003--revision-2).
+
+Na końcu M-003 potwierdzono działanie dashboardu i projekcji z zapisanych danych po restarcie oraz podstawowy przebieg w mobilnym Safari na symulatorze. [DL-020](delivery-log.md#dl-020---m-003-task-005--revision-2).
 
 ## Developer Tooling And Setup
 

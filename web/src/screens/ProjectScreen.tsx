@@ -12,6 +12,7 @@ import { useCardEditing } from '../components/useCardEditing';
 import { useHistoryEditing } from '../components/useHistoryEditing';
 import { useStepEditing } from '../components/useStepEditing';
 import { formatCardDate, formatUpdatedAt } from '../format';
+import { returnTarget, useCardSource } from '../navigation';
 import { useCurrentPath, useSession } from '../session';
 
 type CardState =
@@ -106,6 +107,8 @@ export function ProjectScreen() {
   const { projectId } = useParams<{ projectId: string }>();
   const session = useSession();
   const returnTo = useCurrentPath();
+  const cardSource = useCardSource();
+  const back = returnTarget(cardSource);
   const [state, setState] = useState<CardState>({ kind: 'loading' });
 
   const load = useCallback((): void => {
@@ -134,9 +137,9 @@ export function ProjectScreen() {
 
   return (
     <>
-      <Link to="/projects" className="pm-back-link pm-focus">
+      <Link to={back.to} className="pm-back-link pm-focus">
         <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
-        Wszystkie projekty
+        {back.label}
       </Link>
 
       {state.kind === 'loading' && (

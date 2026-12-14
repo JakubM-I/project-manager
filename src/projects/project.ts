@@ -1,3 +1,4 @@
+import type { ProjectChange } from './change.js';
 import type { ProjectHistoryEntryView } from './history.js';
 import type { ProjectStepSummary, ProjectStepVersion, ProjectStepView } from './step.js';
 
@@ -125,6 +126,69 @@ export function isProjectStatus(value: unknown): value is ProjectStatus {
 export function isProjectField(value: unknown): value is ProjectField {
   return typeof value === 'string' && (PROJECT_FIELDS as readonly string[]).includes(value);
 }
+
+/**
+ * The register's spelling of each field.
+ *
+ * The version table names every field in the schema's own snake_case style, while
+ * the API keeps the camelCase spelling the panel uses; this table is the only
+ * place the two meet, so the field writes and the change read agree.
+ */
+export const FIELD_STORAGE_NAMES = {
+  name: 'name',
+  description: 'description',
+  currentState: 'current_state',
+  plan: 'plan',
+  details: 'details',
+  status: 'status',
+} as const satisfies Record<ProjectField, string>;
+
+/** The API field a stored register name stands for, or `undefined` when unknown. */
+export function fieldFromStorageName(value: unknown): ProjectField | undefined {
+  for (const field of PROJECT_FIELDS) {
+    if (FIELD_STORAGE_NAMES[field] === value) {
+      return field;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * One row of the list or of the dashboard's "W realizacji" section: the list
+ * fields plus the newest confirmed change of that project.
+ *
+ * It extends {@link ProjectView} instead of changing it, so the create, read and
+ * card contracts keep their exact shape while the panel's summaries carry the
+ * author and the time of the last write.
+ */
+export interface ProjectSummaryView extends ProjectView {
+  readonly lastChange: ProjectChange | null;
+}
+
+/**
+ * One entry of "Ostatnia aktywność": the project as it is now, together with the
+ * stored change that put it there.
+ */
+export interface ProjectActivityItem {
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly projectStatus: ProjectStatus;
+  readonly change: ProjectChange;
+}
+
+/**
+ * The S-001 projection: how many projects the registry holds, the active ones in
+ * registry order and the most recent distinct changes.
+ *
+ * The three parts come from the same read, so the header count, the cards and the
+ * activity always describe one consistent registry.
+ */
+export interface ProjectDashboardView {
+  readonly registryCount: number;
+  readonly active: readonly ProjectSummaryView[];
+  readonly activity: readonly ProjectActivityItem[];
+}
+
 
 /**
  * The versions of a project no field command has written yet.

@@ -3,17 +3,23 @@ import type { SqliteDatabase } from '../db/database.js';
 import type { CreateProjectInput } from './create-request.js';
 import type { ProjectFieldCommand } from './field-request.js';
 import { fieldCommandOperation } from './field-request.js';
+import { compareActivityItems, readProjectChanges } from './change-repository.js';
 import {
+  FIELD_STORAGE_NAMES,
   PROJECT_FIELDS,
+  fieldFromStorageName,
   initialFieldVersions,
   isProjectStatus,
+  type ProjectActivityItem,
   type ProjectCardView,
+  type ProjectDashboardView,
   type ProjectDetails,
   type ProjectField,
   type ProjectFieldValue,
   type ProjectFieldVersion,
   type ProjectFieldVersions,
   type ProjectLink,
+  type ProjectSummaryView,
   type ProjectView,
 } from './project.js';
 import { emptyStepSummary, summarizeSteps, type ProjectStepSummary } from './step.js';
@@ -185,32 +191,6 @@ const TEXT_FIELD_COLUMNS = {
   plan: 'plan',
   details: 'details_text',
 } as const;
-
-/**
- * The register's spelling of each field.
- *
- * The version table names every field in the schema's own snake_case style, while
- * the API keeps the camelCase spelling the panel uses; this table is the only
- * place the two meet.
- */
-const FIELD_STORAGE_NAMES = {
-  name: 'name',
-  description: 'description',
-  currentState: 'current_state',
-  plan: 'plan',
-  details: 'details',
-  status: 'status',
-} as const satisfies Record<ProjectField, string>;
-
-/** The API field a stored register name stands for, or `undefined` when unknown. */
-function fieldFromStorageName(value: unknown): ProjectField | undefined {
-  for (const field of PROJECT_FIELDS) {
-    if (FIELD_STORAGE_NAMES[field] === value) {
-      return field;
-    }
-  }
-  return undefined;
-}
 
 /**
  * The schema restricts `status` to the four V1 values, so a stored row always
@@ -395,13 +375,56 @@ export class ProjectRepository {
     this.database = database;
   }
 
-  /** Every project, in the documented order, with the fields the card exposes. */
-  listProjects(): ProjectView[] {
+  /**
+   * Every project, in the documented order, with the fields the card exposes and
+   * the newest confirmed change of each.
+   *
+   * The previous fields keep their names, order and null rules, so every reader of
+   * the list contract keeps working; the change is read once for the whole
+   * registry rather than once per row, so a large registry still costs a small,
+   * fixed number of reads.
+   */
+  listProjects(): ProjectSummaryView[] {
     const rows = this.database.prepare(SELECT_PROJECTS_SQL).all() as ProjectRow[];
-    // One ordered step query serves the whole list, so the row set of a large
-    // registry still costs a single read and no card is fetched per project.
-    const summaries = readStepSummaries(this.database);
-    return rows.map((row) => toProjectView(row, summaries.get(row.id) ?? emptyStepSummary()));
+    const steps = readStepSummaries(this.database);
+    const changes = readProjectChanges(this.database);
+    return rows.map((row) => ({
+      ...toProjectView(row, steps.get(row.id) ?? emptyStepSummary()),
+      lastChange: changes.get(row.id) ?? null,
+    }));
+  }
+
+  /**
+   * The S-001 projection: the registry size, the active projects and the last five
+   * distinct changes, all from one read of the same data the list and the card use.
+   *
+   * The active section keeps the registry order, so a card sits where the list
+   * would show it. The activity section is ordered by the stored change time, most
+   * recent first, with the documented tie order, and only projects that have a
+   * stored change with a time appear; a project without one stays in the registry
+   * and, when active, in the active section.
+   */
+  readDashboard(activityLimit: number): ProjectDashboardView {
+    const summaries = this.listProjects();
+    const activity: ProjectActivityItem[] = [];
+    for (const project of summaries) {
+      if (project.lastChange === null) {
+        continue;
+      }
+      activity.push({
+        projectId: project.id,
+        projectName: project.name,
+        projectStatus: project.status,
+        change: project.lastChange,
+      });
+    }
+    activity.sort(compareActivityItems);
+
+    return {
+      registryCount: summaries.length,
+      active: summaries.filter((project) => project.status === 'active'),
+      activity: activity.slice(0, Math.max(0, activityLimit)),
+    };
   }
 
   /**

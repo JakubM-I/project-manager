@@ -14,6 +14,26 @@ export const STEP_STATES = ['open', 'done'] as const;
 
 export type StepState = (typeof STEP_STATES)[number];
 
+/**
+ * The operations one confirmed change can describe.
+ *
+ * Each value names exactly the stored record it comes from: the project's
+ * creation, a field or status version, a step append, update or completion, the
+ * step order, a history entry and a history correction.
+ */
+export const PROJECT_CHANGE_KINDS = [
+  'created',
+  'field',
+  'stepAdded',
+  'stepUpdated',
+  'stepDone',
+  'stepOrder',
+  'historyEntry',
+  'historyCorrection',
+] as const;
+
+export type ProjectChangeKind = (typeof PROJECT_CHANGE_KINDS)[number];
+
 /** The next step the card and the list show, or `null` when there is none. */
 export interface ProjectStepReference {
   readonly id: string;
@@ -77,6 +97,54 @@ export interface ProjectView {
   readonly createdAt: string | null;
   readonly createdBy: string | null;
   readonly steps: ProjectStepSummary;
+}
+
+/**
+ * Who wrote a confirmed change, as the record stores it.
+ *
+ * `type` is `null` when the record keeps only the writing principal's id, which is
+ * the case for field versions, steps and the step order; the panel then shows the
+ * stored id without claiming whether it was the owner or an agent.
+ */
+export interface ProjectChangeAuthor {
+  readonly type: HistoryAuthorType | null;
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/** The newest confirmed change of one project, as the server projects it. */
+export interface ProjectChange {
+  readonly at: string;
+  readonly author: ProjectChangeAuthor | null;
+  readonly kind: ProjectChangeKind;
+  /** The field a `field` change wrote; `null` for every other kind. */
+  readonly field: ProjectField | null;
+  /** The value that field write stored when it is plain text; otherwise `null`. */
+  readonly fieldValue: string | null;
+  /** The step's stored text for a step change; `null` for every other kind. */
+  readonly stepText: string | null;
+  /** The stored entry text of a `historyEntry`; `null` for every other kind. */
+  readonly text: string | null;
+}
+
+/** A list row or dashboard card: the project plus its newest confirmed change. */
+export interface ProjectSummaryView extends ProjectView {
+  readonly lastChange: ProjectChange | null;
+}
+
+/** One entry of "Ostatnia aktywność". */
+export interface ProjectActivityItem {
+  readonly projectId: string;
+  readonly projectName: string;
+  readonly projectStatus: ProjectStatus;
+  readonly change: ProjectChange;
+}
+
+/** The S-001 projection. */
+export interface ProjectDashboardView {
+  readonly registryCount: number;
+  readonly active: readonly ProjectSummaryView[];
+  readonly activity: readonly ProjectActivityItem[];
 }
 
 /** One saved link of the "Szczegóły i linki" section, in editor order. */
@@ -572,23 +640,151 @@ function readCard(value: unknown): ProjectCardView | null {
   };
 }
 
-function readProjectList(value: unknown): ProjectView[] | null {
-  if (typeof value !== 'object' || value === null) {
+const CHANGE_KIND_SET: ReadonlySet<string> = new Set(PROJECT_CHANGE_KINDS);
+
+/** Reads the identity a change records, or `null` when the record names none. */
+function readChangeAuthor(value: unknown): ProjectChangeAuthor | null {
+  if (value === null) {
     return null;
   }
-  const { projects } = value as Record<string, unknown>;
-  if (!Array.isArray(projects)) {
+  if (typeof value !== 'object' || Array.isArray(value)) {
     return null;
   }
-  const result: ProjectView[] = [];
-  for (const entry of projects) {
-    const project = readProject(entry);
-    if (project === null) {
+  const candidate = value as Record<string, unknown>;
+  const { type, id, name } = candidate;
+  if (
+    id === undefined ||
+    typeof id !== 'string' ||
+    id.length === 0 ||
+    !isOptionalString(name) ||
+    !(type === null || type === 'owner' || type === 'agent')
+  ) {
+    return null;
+  }
+  // A field-recorded principal keeps an unknown kind, which is why `type` may be
+  // `null`; a client name only ever accompanies an agent identity.
+  if (name !== null && type !== 'agent') {
+    return null;
+  }
+  return { type, id, name };
+}
+
+/** Reads the newest change of one project; `null` means it has none. */
+function readChange(value: unknown): ProjectChange | null {
+  if (value === null) {
+    return null;
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { at, kind, field, fieldValue, stepText, text } = candidate;
+  if (typeof at !== 'string' || at.length === 0) {
+    return null;
+  }
+  if (typeof kind !== 'string' || !CHANGE_KIND_SET.has(kind)) {
+    return null;
+  }
+  if (!isOptionalString(stepText) || !isOptionalString(text) || !isOptionalString(fieldValue)) {
+    return null;
+  }
+  const parsedField =
+    field === null ? null : typeof field === 'string' && FIELD_SET.has(field) ? (field as ProjectField) : undefined;
+  if (parsedField === undefined) {
+    return null;
+  }
+  if ((kind === 'field') !== (parsedField !== null)) {
+    return null;
+  }
+  const rawAuthor = candidate['author'];
+  const author = readChangeAuthor(rawAuthor);
+  if (rawAuthor !== null && author === null) {
+    return null;
+  }
+  return {
+    at,
+    author,
+    kind: kind as ProjectChangeKind,
+    field: parsedField,
+    fieldValue,
+    stepText,
+    text,
+  };
+}
+
+/** Reads one listed project together with the newest change it carries. */
+function readSummary(value: unknown): ProjectSummaryView | null {
+  const project = readProject(value);
+  if (project === null) {
+    return null;
+  }
+  const rawChange = (value as Record<string, unknown>)['lastChange'];
+  const change = readChange(rawChange === undefined ? null : rawChange);
+  if (rawChange !== null && rawChange !== undefined && change === null) {
+    return null;
+  }
+  return { ...project, lastChange: change };
+}
+
+function readActivityItem(value: unknown): ProjectActivityItem | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { projectId, projectName, projectStatus } = candidate;
+  if (
+    typeof projectId !== 'string' ||
+    projectId.length === 0 ||
+    typeof projectName !== 'string' ||
+    typeof projectStatus !== 'string' ||
+    !STATUS_SET.has(projectStatus)
+  ) {
+    return null;
+  }
+  const change = readChange(candidate['change']);
+  if (change === null) {
+    return null;
+  }
+  return {
+    projectId,
+    projectName,
+    projectStatus: projectStatus as ProjectStatus,
+    change,
+  };
+}
+
+function readDashboard(value: unknown): ProjectDashboardView | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { registryCount, active, activity } = candidate;
+  if (
+    typeof registryCount !== 'number' ||
+    !Number.isSafeInteger(registryCount) ||
+    registryCount < 0 ||
+    !Array.isArray(active) ||
+    !Array.isArray(activity)
+  ) {
+    return null;
+  }
+  const parsedActive: ProjectSummaryView[] = [];
+  for (const entry of active) {
+    const summary = readSummary(entry);
+    if (summary === null) {
       return null;
     }
-    result.push(project);
+    parsedActive.push(summary);
   }
-  return result;
+  const parsedActivity: ProjectActivityItem[] = [];
+  for (const entry of activity) {
+    const item = readActivityItem(entry);
+    if (item === null) {
+      return null;
+    }
+    parsedActivity.push(item);
+  }
+  return { registryCount, active: parsedActive, activity: parsedActivity };
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -670,14 +866,48 @@ export async function signOut(): Promise<void> {
   throw httpFailure(response.status);
 }
 
-export async function listProjects(): Promise<ProjectView[]> {
+/**
+ * The S-002 list: every project in registry order with the newest confirmed change
+ * of each.
+ *
+ * The earlier fields keep their names, order and null rules, so the list keeps its
+ * search, its filter and its row order; the change is added beside them, and a
+ * project with no stored change answers `lastChange: null` instead of an invented
+ * time.
+ */
+export async function listProjects(): Promise<ProjectSummaryView[]> {
   const response = await request('/api/projects');
   if (response.status === 200) {
-    const projects = readProjectList(await readJson(response));
-    if (projects === null) {
+    const answer = await readJson(response);
+    const projects =
+      typeof answer === 'object' && answer !== null
+        ? (answer as Record<string, unknown>)['projects']
+        : undefined;
+    if (!Array.isArray(projects)) {
       throw invalidResponse();
     }
-    return projects;
+    const result: ProjectSummaryView[] = [];
+    for (const entry of projects) {
+      const summary = readSummary(entry);
+      if (summary === null) {
+        throw invalidResponse();
+      }
+      result.push(summary);
+    }
+    return result;
+  }
+  throw httpFailure(response.status);
+}
+
+/** The S-001 projection: registry size, active projects and the last changes. */
+export async function getDashboard(): Promise<ProjectDashboardView> {
+  const response = await request('/api/dashboard');
+  if (response.status === 200) {
+    const dashboard = readDashboard(await readJson(response));
+    if (dashboard === null) {
+      throw invalidResponse();
+    }
+    return dashboard;
   }
   throw httpFailure(response.status);
 }

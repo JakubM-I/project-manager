@@ -1,7 +1,8 @@
-import { List, LogOut, Moon, Sun } from 'lucide-react';
+import { House, List, LogOut, Moon, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { AppMark } from './AppMark';
+import { useCardSource } from '../navigation';
 import { toggleTheme, useTheme } from '../theme';
 
 interface ShellProps {
@@ -58,21 +59,58 @@ function SignOutButton({ onSignOut, signingOut }: { onSignOut: () => void; signi
   );
 }
 
-const navItemClass = ({ isActive }: { isActive: boolean }): string =>
-  `pm-nav__item pm-focus${isActive ? ' pm-nav__item--current' : ''}`;
+/** One destination of the main navigation: an address, a label and its icon. */
+interface NavItem {
+  readonly id: 'dashboard' | 'list';
+  readonly to: string;
+  readonly label: string;
+  /** The phone tab, which keeps the short form of the same label. */
+  readonly tabLabel: string;
+  readonly icon: typeof House;
+}
 
-const tabClass = ({ isActive }: { isActive: boolean }): string =>
-  `pm-bottom-nav__item pm-focus${isActive ? ' pm-bottom-nav__item--current' : ''}`;
+const NAV_ITEMS: readonly NavItem[] = [
+  { id: 'dashboard', to: '/', label: 'Dashboard', tabLabel: 'Dashboard', icon: House },
+  { id: 'list', to: '/projects', label: 'Wszystkie projekty', tabLabel: 'Projekty', icon: List },
+];
 
 /**
- * The panel frame: a sidebar with the mark, the available list entry, the theme
- * switch and logout on desktop; a top bar and one bottom tab on the phone.
+ * Which destination the current address belongs to.
  *
- * Dashboard joins the navigation in M-003; until then the list is the only
- * destination. The router marks it as the current page, and a card opened from
- * the list keeps that entry marked.
+ * A card belongs to the view it was opened from and marks that entry, which is the
+ * same source its return link names; a card opened directly, with no recorded
+ * source, marks the list, exactly as its return link leads there.
+ */
+function useCurrentDestination(): NavItem['id'] {
+  const location = useLocation();
+  const cardSource = useCardSource();
+  if (location.pathname === '/') {
+    return 'dashboard';
+  }
+  if (location.pathname === '/projects') {
+    return 'list';
+  }
+  return cardSource === 'dashboard' ? 'dashboard' : 'list';
+}
+
+const navItemClass = (current: boolean): string =>
+  `pm-nav__item pm-focus${current ? ' pm-nav__item--current' : ''}`;
+
+const tabClass = (current: boolean): string =>
+  `pm-bottom-nav__item pm-focus${current ? ' pm-bottom-nav__item--current' : ''}`;
+
+/**
+ * The panel frame: a sidebar with the mark, the two destinations, the theme switch
+ * and logout on desktop; a top bar and the two bottom tabs on the phone.
+ *
+ * The two destinations are the ones S-001–S-003 describe. The router does not mark
+ * them by itself, because a card's own address matches neither: the destination is
+ * derived from the card's recorded source instead, so the entry that stays marked
+ * is the one the card was opened from.
  */
 export function Shell({ children, onSignOut, signingOut, signOutFailed }: ShellProps) {
+  const current = useCurrentDestination();
+
   return (
     <div className="pm-root pm-shell">
       <aside className="pm-sidebar" aria-label="Nawigacja i konto">
@@ -81,10 +119,21 @@ export function Shell({ children, onSignOut, signingOut, signOutFailed }: ShellP
           <span>Project Manager</span>
         </div>
         <nav className="pm-nav" aria-label="Nawigacja panelu">
-          <NavLink to="/projects" className={navItemClass}>
-            <List size={18} strokeWidth={1.5} aria-hidden="true" />
-            Wszystkie projekty
-          </NavLink>
+          {NAV_ITEMS.map((item) => {
+            const active = item.id === current;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.id}
+                to={item.to}
+                className={navItemClass(active)}
+                aria-current={active ? 'page' : undefined}
+              >
+                <Icon size={18} strokeWidth={active ? 2 : 1.5} aria-hidden="true" />
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
         <div className="pm-sidebar__footer">
           <ThemeButton />
@@ -124,10 +173,21 @@ export function Shell({ children, onSignOut, signingOut, signOutFailed }: ShellP
         </main>
 
         <nav className="pm-bottom-nav" aria-label="Nawigacja panelu (telefon)">
-          <NavLink to="/projects" className={tabClass}>
-            <List size={20} strokeWidth={1.5} aria-hidden="true" />
-            Projekty
-          </NavLink>
+          {NAV_ITEMS.map((item) => {
+            const active = item.id === current;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.id}
+                to={item.to}
+                className={tabClass(active)}
+                aria-current={active ? 'page' : undefined}
+              >
+                <Icon size={20} strokeWidth={active ? 2 : 1.5} aria-hidden="true" />
+                {item.tabLabel}
+              </Link>
+            );
+          })}
         </nav>
       </div>
     </div>
