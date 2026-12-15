@@ -18,6 +18,7 @@ related:
   - docs/project/technical-architecture.md
   - docs/project/implementation-plan.md
   - docs/project/delivery-log.md
+  - docs/project/project-verification-report.md
 ---
 
 # Project Status
@@ -25,8 +26,8 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Use `cc-task-spec` for M-004-TASK-002.
-- Blockers: None for the next task specification.
+- Next action: Prepare the first M-006 task for Zima setup and restore rehearsal. The [standalone Mac verification](project-verification-report.md) is accepted.
+- Blockers: Verified directory context remains blocked in the tested Codex client. Resume M-004-TASK-002 during MCP integration after the standalone application is deployed on Zima.
 
 ## Stage Register
 
@@ -38,8 +39,8 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-004-TASK-001](../tasks/M-004-codex-mcp/M-004-TASK-001-authenticated-mcp-reads.md) | 2026-12-15 | Revision 2 accepted. M-004-TASK-002 is next. See [DL-022](delivery-log.md#dl-022---m-004-task-001--revision-2). |
-| Project Verification / Remediation | not-started | - | - | - |
+| Task Specification / Delivery | in-progress | M-004-TASK-002 | 2026-12-15 | MCP verification is deferred until after the Zima application deployment. |
+| Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel. M-006 is next. |
 
 ## Reviewer Runtime
 
@@ -51,13 +52,13 @@ related:
 
 ## Recent Updates
 
+- 2026-12-15 - Owner accepted the standalone Mac production build, restart, and SQLite restore. M-006 is next.
+- 2026-12-15 - Verified M-004-TASK-002 revision 2 and recorded the Codex host context blocker.
+- 2026-12-15 - Prepared owner-approved M-004-TASK-002 revision 2 for Cursor.
+- 2026-12-15 - Verified M-004-TASK-002 revision 1 and recorded corrections in DL-023.
+- 2026-12-15 - Prepared M-004-TASK-002 for Cursor.
 - 2026-12-15 - Accepted M-004-TASK-001 revision 2. M-004-TASK-002 is next.
 - 2026-12-15 - Prepared owner-approved M-004-TASK-001 revision 2 for Cursor.
 - 2026-12-15 - Verified M-004-TASK-001 revision 1 and recorded MCP read corrections in DL-021.
 - 2026-12-15 - Opened the M-004 task register and prepared the authenticated MCP read task for Cursor.
 - 2026-12-15 - Accepted M-003-TASK-005 revision 2 and completed M-003.
-- 2026-12-15 - Prepared owner-approved M-003-TASK-005 revision 2 for Cursor.
-- 2026-12-15 - Verified M-003-TASK-005 revision 1 and recorded an activity attribution correction in DL-019.
-- 2026-12-14 - Prepared M-003-TASK-005 for Cursor.
-- 2026-12-14 - Accepted M-003-TASK-004 revision 1. M-003-TASK-005 is next.
-- 2026-12-14 - Prepared M-003-TASK-004 for Cursor.
