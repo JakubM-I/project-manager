@@ -284,3 +284,27 @@ related:
 ## Zakończenie kamienia M-003
 
 - Zaakceptowano M-003-TASK-001 w DL-013, M-003-TASK-002 w DL-015, M-003-TASK-003 w DL-017, M-003-TASK-004 w DL-018 i M-003-TASK-005 w DL-020. Żaden otwarty wpływ z tego kamienia nie blokuje specyfikacji M-004.
+
+## DL-021 - M-004-TASK-001 / revision 1
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-15
+- Verification evidence: typecheck, build i 121 testów Vitest przeszły. Na produkcyjnym starcie i osobnej SQLite potwierdzono wybór obu narzędzi odczytu, zgodność typowej karty z panelem, ochronę dostępu i odwołanie tokenów. Lokalny Codex CLI `0.177.4` ukończył wyszukiwanie i odczyt karty z zapisanym krokiem oraz aktualizacją.
+- Delivery decision: MCP wyszukuje starsze ID o długości 218 znaków, ale odrzuca jego odczyt, mimo że panel zwraca właściwą kartę. Opis wyszukiwania obiecuje pomijanie polskich znaków, choć bieżące wyszukiwanie je rozróżnia. [Wynik rewizji 1 i zakres korekty](../tasks/M-004-codex-mcp/M-004-TASK-001-authenticated-mcp-reads.md#verification-result--m-004-task-001--revision-1).
+- Deviations: użyto danych syntetycznych i jednorazowej konfiguracji w Codex CLI. Tokeny odwołano. Zmiana w `src/projects/routes.ts` pozostaje odrębna.
+- Downstream implications: pending
+- Impact and action: M-004 pozostaje w toku. Korekta dotyczy zgodności odczytu MCP i opisu narzędzia.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+## DL-022 - M-004-TASK-001 / revision 2
+
+- Milestone: M-004
+- Outcome: accepted
+- Date: 2026-12-15
+- Verification evidence: typecheck, build i 123 testy Vitest przeszły. Produkcyjny start na osobnej SQLite i Codex CLI `0.177.4` potwierdziły wyszukanie i odczyt starszego ID, zgodność z panelem, właściwy opis wyszukiwania oraz odmowę dostępu po odwołaniu testowych tokenów.
+- Delivery decision: spełniono A–C i domknięto DL-021. [Wynik rewizji 2](../tasks/M-004-codex-mcp/M-004-TASK-001-authenticated-mcp-reads.md#verification-result--m-004-task-001--revision-2).
+- Deviations: odbiór korzystał z syntetycznych danych i jednorazowej konfiguracji Codex CLI. Lokalna zmiana w `src/projects/routes.ts` była poza próbą.
+- Downstream implications: none
+- Impact and action: M-004 pozostaje w toku. Odczyt i cykl życia tokenów są bazą rejestracji urządzeń. Migrację `007` i lokalną administrację tokenami uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-004.
+- Next action: `cc-task-spec` dla M-004-TASK-002.

@@ -23,6 +23,7 @@ import {
   type ProjectView,
 } from './project.js';
 import { emptyStepSummary, summarizeSteps, type ProjectStepSummary } from './step.js';
+import { matchProjects, type ProjectSearchResult, type SearchableProject } from './search.js';
 import { readHistory } from './history-repository.js';
 import {
   initializeStepOrder,
@@ -122,6 +123,15 @@ const SELECT_PROJECT_BY_ID_SQL = `
   SELECT${PROJECT_COLUMNS}
   FROM projects
   WHERE id = ?
+`;
+
+// The name search reads only the three fields a match carries, in the same
+// registry order the list and the card use, so a match sits where the panel
+// would show it.
+const SELECT_SEARCHABLE_PROJECTS_SQL = `
+  SELECT id, name, status
+  FROM projects
+  ORDER BY created_at DESC NULLS LAST, id ASC
 `;
 
 const INSERT_PROJECT_SQL = `
@@ -436,6 +446,21 @@ export class ProjectRepository {
   findProject(id: string): ProjectView | undefined {
     const row = this.database.prepare(SELECT_PROJECT_BY_ID_SQL).get(id) as ProjectRow | undefined;
     return row === undefined ? undefined : toProjectView(row, readStepSummary(this.database, id));
+  }
+
+  /**
+   * Finds projects whose name contains the given fragment, across every status.
+   *
+   * The read selects only the three fields a match carries, so a search over a
+   * large registry never loads a card per candidate, and the rows keep the
+   * registry order the list and the card use. The matching rule itself — case
+   * folding with Polish letters, the bound and the limit — lives in
+   * {@link matchProjects}; the panel's list folds the same way over the names it
+   * already holds, so both channels find a project by the same fragment.
+   */
+  searchProjects(fragment: string, limit?: number): ProjectSearchResult {
+    const rows = this.database.prepare(SELECT_SEARCHABLE_PROJECTS_SQL).all() as SearchableProject[];
+    return matchProjects(rows, fragment, limit);
   }
 
   /**

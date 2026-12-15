@@ -11,10 +11,13 @@ import {
 import { ProjectRepository } from './projects/repository.js';
 import { ProjectHistoryRepository } from './projects/history-repository.js';
 import { ProjectStepRepository } from './projects/step-repository.js';
+import { createMcpApp, type McpApp } from './mcp/app.js';
+import { McpClientTokenRepository } from './mcp/tokens.js';
 
 interface RunningServer {
   readonly server: Server;
   readonly database: SqliteDatabase;
+  readonly mcp: McpApp;
 }
 
 /**
@@ -43,7 +46,9 @@ function startServer(): RunningServer {
   const projects = new ProjectRepository(database);
   const steps = new ProjectStepRepository(database);
   const history = new ProjectHistoryRepository(database);
-  const server = createApp({ owners, projects, steps, history, port: config.port }).listen(
+  const tokens = new McpClientTokenRepository(database);
+  const mcp = createMcpApp({ projects, tokens, port: config.port });
+  const server = createApp({ owners, projects, steps, history, mcp, port: config.port }).listen(
     config.port,
     config.host,
   );
@@ -59,22 +64,35 @@ function startServer(): RunningServer {
     );
   });
 
-  return { server, database };
+  return { server, database, mcp };
 }
 
 let shuttingDown = false;
 
 /**
- * Releases the port and the SQLite connection. A second signal is ignored so an
- * interrupted shutdown cannot leave the process half-closed.
+ * Releases MCP sessions, the port and the SQLite connection. A second signal is
+ * ignored so an interrupted shutdown cannot leave the process half-closed.
+ *
+ * MCP sessions close first: an open SSE exchange would otherwise keep the HTTP
+ * server from finishing its close.
  */
-function shutdown(signal: NodeJS.Signals, server: Server, database: SqliteDatabase): void {
+function shutdown(
+  signal: NodeJS.Signals,
+  server: Server,
+  database: SqliteDatabase,
+  mcp: McpApp,
+): void {
   if (shuttingDown) {
     return;
   }
   shuttingDown = true;
 
   console.info(`[project-manager] received ${signal}, shutting down.`);
+
+  void mcp.close().catch((error: unknown) => {
+    console.error('[project-manager] failed to close MCP sessions cleanly.', error);
+    process.exitCode = 1;
+  });
 
   server.close((closeError) => {
     try {
@@ -100,11 +118,11 @@ function fail(error: unknown): never {
 }
 
 try {
-  const { server, database } = startServer();
+  const { server, database, mcp } = startServer();
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
-      shutdown(signal, server, database);
+      shutdown(signal, server, database, mcp);
     });
   }
 } catch (error) {

@@ -17,6 +17,7 @@
     "start": "node dist/server.js",
     "start:mcp-probe": "node dist/mcp-probe/main.js",
     "owner:init": "node dist/owner-init.js",
+    "mcp:token": "node dist/mcp-token.js",
     "test": "vitest run"
   },
   "dependencies": {
