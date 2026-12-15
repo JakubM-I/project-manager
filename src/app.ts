@@ -12,6 +12,7 @@ import type { ProjectRepository } from './projects/repository.js';
 import { createProjectStepRouter } from './projects/step-routes.js';
 import type { ProjectStepRepository } from './projects/step-repository.js';
 import { createProjectDashboardRouter } from './projects/dashboard-routes.js';
+import { MCP_ENDPOINT_PATH, type McpApp } from './mcp/app.js';
 
 /** Readiness payload: a fixed status, no database path or project data. */
 export const READINESS_PAYLOAD = { status: 'ok' } as const;
@@ -34,6 +35,13 @@ export interface CreateAppOptions {
   readonly steps: ProjectStepRepository;
   /** The project history, mounted under `/api/projects/:projectId/history`. */
   readonly history: ProjectHistoryRepository;
+  /**
+   * The read-only MCP endpoint, mounted at `/mcp`.
+   *
+   * Absent in a composition that serves only the panel, which is what keeps the
+   * MCP transport out of a build or a check that does not need it.
+   */
+  readonly mcp?: McpApp;
   /** The port the process actually listens on, used by the Host and Origin rules. */
   readonly port: number;
   /** Clock override for deterministic checks. */
@@ -176,6 +184,14 @@ export function createApp(options: CreateAppOptions): express.Express {
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: 'not_found' });
   });
+
+  // The MCP endpoint shares the process, the database and the loopback address
+  // with the panel, and owns its own Host, Origin and Bearer rules. It is
+  // mounted after the JSON API so no `/api` address changes meaning, and before
+  // the panel so a panel address can never answer it.
+  if (options.mcp !== undefined) {
+    app.use(MCP_ENDPOINT_PATH, options.mcp.router);
+  }
 
   mountPanel(app, options.panelDirectory ?? DEFAULT_PANEL_DIRECTORY);
 

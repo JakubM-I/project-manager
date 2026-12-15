@@ -198,6 +198,72 @@ describe('migration 006', () => {
   });
 });
 
+describe('migration 007', () => {
+  it('keeps projects, steps, history and registers, and starts with no tokens', () => {
+    apply('006');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by, plan, details_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner', 'Plan', 'Szczegóły');
+    database
+      .prepare(
+        `INSERT INTO project_history_entry
+           (id, project_id, original_text, text, version, author_type, author_id, author_name, source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('e1', 'legacy-1', 'Wpis', 'Wpis', 1, 'owner', 'owner', null, 'panel', '2026-01-02T03:04:05.000Z', null);
+    database
+      .prepare(
+        `INSERT INTO owner_account
+           (id, password_algorithm, scrypt_n, scrypt_r, scrypt_p, key_length, salt, password_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('owner', 'scrypt', 16384, 8, 1, 32, Buffer.alloc(16, 1), Buffer.alloc(32, 2));
+
+    apply();
+
+    const row = database
+      .prepare('SELECT id, name, status, plan, details_text FROM projects WHERE id = ?')
+      .get('legacy-1') as Record<string, unknown>;
+    expect(row).toEqual({
+      id: 'legacy-1',
+      name: 'Starszy projekt',
+      status: 'active',
+      plan: 'Plan',
+      details_text: 'Szczegóły',
+    });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_history_entry').get()).toEqual({
+      count: 1,
+    });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM owner_account').get()).toEqual({ count: 1 });
+
+    // The new table starts empty: migration 007 issues no credential of its own.
+    expect(database.prepare('SELECT COUNT(*) AS count FROM mcp_client_token').get()).toEqual({
+      count: 0,
+    });
+  });
+
+  it('refuses a token without a client name, with a short verifier and a duplicate verifier', () => {
+    apply();
+
+    const insert = (id: string, clientName: string, tokenHash: string): void => {
+      database
+        .prepare(
+          'INSERT INTO mcp_client_token (id, client_name, token_hash, issued_at) VALUES (?, ?, ?, ?)',
+        )
+        .run(id, clientName, tokenHash, '2026-12-15T18:00:00.000Z');
+    };
+
+    expect(() => insert('t1', '   ', 'a'.repeat(64))).toThrow();
+    expect(() => insert('t1', 'Codex', 'a'.repeat(63))).toThrow();
+    insert('t1', 'Codex', 'a'.repeat(64));
+    // One credential can never be stored twice, so it can never name two clients.
+    expect(() => insert('t2', 'Cursor', 'a'.repeat(64))).toThrow();
+    insert('t2', 'Cursor', 'b'.repeat(64));
+  });
+});
+
 describe('migration 005', () => {
   it('keeps projects, field versions and command registers, and adds an empty step order', () => {
     apply('004');

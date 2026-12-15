@@ -1,0 +1,160 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createServer, type Server } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createApp, type CreateAppOptions } from './app.js';
+import { OwnerRepository } from './auth/sessions.js';
+import { openDatabase, type SqliteDatabase } from './db/database.js';
+import { prepareMigrations, runMigrations } from './db/migrations.js';
+import { createMcpApp, type McpApp } from './mcp/app.js';
+import { McpClientTokenRepository } from './mcp/tokens.js';
+import { ProjectHistoryRepository } from './projects/history-repository.js';
+import { ProjectRepository } from './projects/repository.js';
+import { ProjectStepRepository } from './projects/step-repository.js';
+
+let directory: string;
+let database: SqliteDatabase;
+let server: Server;
+let mcp: McpApp | undefined;
+let port: number;
+let base: string;
+let tokens: McpClientTokenRepository;
+
+const NOW = Date.parse('2026-12-15T18:00:00.000Z');
+
+/** Composes one application over the same database, listening on the given port. */
+async function listen(withMcp: boolean, portToUse: number): Promise<void> {
+  const projects = new ProjectRepository(database);
+  const created = withMcp ? createMcpApp({ projects, tokens, port: portToUse }) : undefined;
+  mcp = created;
+
+  const options: CreateAppOptions = {
+    owners: new OwnerRepository(database),
+    projects,
+    steps: new ProjectStepRepository(database),
+    history: new ProjectHistoryRepository(database),
+    port: portToUse,
+    now: () => NOW,
+    panelDirectory: join(directory, 'no-panel'),
+    ...(created !== undefined && { mcp: created }),
+  };
+
+  server = createApp(options).listen(portToUse, '127.0.0.1');
+  await new Promise<void>((resolveListening) => {
+    server.once('listening', () => {
+      resolveListening();
+    });
+  });
+}
+
+/**
+ * Reserves a free loopback port.
+ *
+ * The Host and Origin rules compare against the port the process is configured
+ * with, so the application cannot listen on port `0` and learn its port
+ * afterwards. A short-lived probe server supplies a free port; the application
+ * then binds it.
+ */
+async function reservePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolveListening) => {
+    probe.listen(0, '127.0.0.1', () => {
+      resolveListening();
+    });
+  });
+  const address = probe.address();
+  const reserved = typeof address === 'object' && address !== null ? address.port : 0;
+  await new Promise<void>((resolveClose) => {
+    probe.close(() => {
+      resolveClose();
+    });
+  });
+  return reserved;
+}
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), 'pm-mcp-app-'));
+  database = openDatabase(join(directory, 'test.sqlite'));
+  runMigrations(database, prepareMigrations(resolve(import.meta.dirname, '..', 'migrations')));
+  tokens = new McpClientTokenRepository(database);
+
+  port = await reservePort();
+  base = `http://127.0.0.1:${port}`;
+  await listen(false, port);
+});
+
+afterEach(async () => {
+  await mcp?.close();
+  mcp = undefined;
+  await new Promise<void>((resolveClose) => {
+    server.close(() => {
+      resolveClose();
+    });
+  });
+  if (database.open) {
+    database.close();
+  }
+  rmSync(directory, { recursive: true, force: true });
+});
+
+/** Replaces the running application with one that mounts the MCP endpoint. */
+async function remountWithMcp(): Promise<void> {
+  await new Promise<void>((resolveClose) => {
+    server.close(() => {
+      resolveClose();
+    });
+  });
+  await listen(true, port);
+}
+
+describe('application wiring', () => {
+  it('answers the panel API as before when no MCP endpoint is composed', async () => {
+    expect((await fetch(`${base}/healthz`)).status).toBe(200);
+    // The panel's own guard still answers first, so nothing about the shared
+    // database or its addresses changes when MCP is absent.
+    expect((await fetch(`${base}/api/projects`)).status).toBe(401);
+    // A plain process without the endpoint serves no `/mcp` at all.
+    expect((await fetch(`${base}/mcp`, { method: 'POST' })).status).toBe(404);
+  });
+
+  it('mounts `/mcp` with its own guard and leaves the panel API untouched', async () => {
+    await remountWithMcp();
+    const issued = tokens.issue('Codex', NOW);
+
+    // The endpoint exists and refuses a call without its credential.
+    const refused = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: 'forbidden', reason: 'authorization' });
+
+    // A valid credential reaches the SDK and negotiates the 2025-era transport.
+    const accepted = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${issued.token}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'wiring-check', version: '0.0.0' },
+        },
+      }),
+    });
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get('mcp-session-id')).toBeTruthy();
+
+    // The panel API keeps its own guard next to the endpoint.
+    expect((await fetch(`${base}/api/projects`)).status).toBe(401);
+    expect((await fetch(`${base}/api/unknown`)).status).toBe(404);
+  });
+});
