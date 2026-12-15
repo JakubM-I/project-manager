@@ -28,7 +28,13 @@ tags: [mac, mcp, zima]
 
 ## Plan Summary
 
-Faza 1 odbywa się w całości na Macu. Zaczyna się od krótkiego sprawdzenia runtime, SQLite i interaktywnego potwierdzenia MCP w Codexie. Pierwszą użyteczną funkcją jest założenie projektu przez właściciela, zapisanie go i ponowne otwarcie w panelu. Kolejne kamienie obejmują prowadzenie projektów, wspólny zapis panelu i Codexa oraz osobne próby Claude Code i Cursor. Faza 2 obejmuje przygotowanie Zimy, próbne odtworzenie i dopiero potem przeniesienie rejestru używanego na Macu.
+### Obowiązująca kolejność prac od 2026-12-15
+
+1. **Mac.** Dokończyć samodzielną aplikację i odebrać produkcyjny build panelu z logowaniem, obsługą projektów, trwałą SQLite i sprawdzonym odtworzeniem danych. Można wcześniej przygotować elementy integracji MCP.
+2. **Zima.** Wdrożyć i odebrać działającą aplikację, łącznie z dostępem w LAN, trwałością danych po restarcie i kopiami zapasowymi.
+3. **MCP na docelowej instancji.** Wrócić do M-004-TASK-002 i pozostałych prac MCP, skonfigurować klientów i odebrać integracje w kolejności Codex, Claude Code i Cursor.
+
+Ta decyzja zastępuje wcześniejszą kolejność i bramki MCP w opisach M-004–M-007, diagramie zależności i tabeli odbiorów poniżej. M-006 może się rozpocząć po lokalnym odbiorze samodzielnej aplikacji. Kryteria dotyczące połączeń, powiązań i zapisów agentów obowiązują przy późniejszym odbiorze MCP.
 
 Złożoność planowania jest standardowa. Kilka widoków i klientów pracuje na tej samej bazie, a próby zapisu, potwierdzeń oraz odtworzenia danych mają osobne warunki zaliczenia.
 
@@ -140,7 +146,7 @@ Task Delivery Register:
 
 - Delivery status: in-progress
 - [M-004-TASK-001](../tasks/M-004-codex-mcp/M-004-TASK-001-authenticated-mcp-reads.md) — chroniony odczyt MCP i cykl życia tokenów; depends on: M-003-TASK-005; status: accepted
-- M-004-TASK-002 — rejestracja urządzeń, lokalne poświadczenie katalogu i odczyt kontekstu powiązania; depends on: M-004-TASK-001; status: planned
+- M-004-TASK-002 — rejestracja urządzeń, lokalne poświadczenie katalogu i odczyt kontekstu powiązania; depends on: M-004-TASK-001; status: blocked
 - M-004-TASK-003 — wiarygodne potwierdzenia właściciela i kontrolowane zapisy postępu; depends on: M-004-TASK-002; status: planned
 - M-004-TASK-004 — utworzenie i powiązanie projektu na polecenie, projekt pochodny oraz odbiór przebiegu Codexa; depends on: M-004-TASK-003; status: planned
 - Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
