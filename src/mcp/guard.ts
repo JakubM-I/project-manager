@@ -113,10 +113,15 @@ function reject(request: Request, response: Response, reason: 'host' | 'origin' 
  */
 export function createMcpGuard(options: {
   readonly port: number;
+  readonly publicOrigin?: string;
   readonly tokens: McpClientTokenRepository;
 }): RequestHandler {
-  const hosts = acceptedHosts(options.port);
-  const origins = acceptedOrigins(options.port);
+  const hosts = options.publicOrigin === undefined
+    ? acceptedHosts(options.port)
+    : new Set([new URL(options.publicOrigin).host.toLowerCase()]);
+  const origins = options.publicOrigin === undefined
+    ? acceptedOrigins(options.port)
+    : new Set([options.publicOrigin.toLowerCase()]);
 
   return (request: Request, response: Response, next: NextFunction): void => {
     const origin = request.get('origin');

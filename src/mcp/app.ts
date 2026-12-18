@@ -85,6 +85,7 @@ export interface McpAppOptions {
   readonly projects: ProjectRepository;
   readonly tokens: McpClientTokenRepository;
   readonly port: number;
+  readonly publicOrigin?: string;
 }
 
 export interface McpApp {
@@ -159,7 +160,7 @@ export function createMcpApp(options: McpAppOptions): McpApp {
 
   router.all(
     '/',
-    createMcpGuard({ port: options.port, tokens: options.tokens }),
+    createMcpGuard(options),
     express.json({ limit: MCP_BODY_LIMIT, type: ['application/json'] }),
     (request, response) => {
       // A disconnect cancels the in-flight exchange so an abandoned call does
@@ -238,7 +239,7 @@ export function createMcpApp(options: McpAppOptions): McpApp {
   // so an unauthenticated caller learns nothing from a path and a client never
   // receives an HTML error page from the MCP address.
   router.use(
-    createMcpGuard({ port: options.port, tokens: options.tokens }),
+    createMcpGuard(options),
     (_request, response) => {
       response.status(404).json(jsonRpcError('Not Found: the MCP endpoint answers /mcp.'));
     },
