@@ -111,6 +111,7 @@ const BODY_FAILURE_RESPONSES = {
 export interface SessionRoutesOptions {
   readonly repository: OwnerRepository;
   readonly port: number;
+  readonly publicOrigin?: string;
   readonly now?: () => number;
 }
 
@@ -130,11 +131,11 @@ export function createSessionRouter(options: SessionRoutesOptions): express.Rout
     next();
   });
 
-  router.use(guardHost({ port: options.port }));
+  router.use(guardHost(options));
 
   router.post(
     '/',
-    guardMutation({ port: options.port }),
+    guardMutation(options),
     (request, response, next) => {
       // A missing body is malformed input; a body of another media type is an
       // unsupported format. Both are refused before parsing, so a form post or a
@@ -187,7 +188,7 @@ export function createSessionRouter(options: SessionRoutesOptions): express.Rout
         response.cookie(
           SESSION_COOKIE_NAME,
           issued.token,
-          sessionCookieOptions(issued.session.expiresAtMs, nowMs),
+          sessionCookieOptions(issued.session.expiresAtMs, nowMs, options.publicOrigin !== undefined),
         );
         response.status(200).json({ authenticated: true });
       })().catch(next);
@@ -204,14 +205,14 @@ export function createSessionRouter(options: SessionRoutesOptions): express.Rout
 
   router.delete(
     '/',
-    guardMutation({ port: options.port }),
+    guardMutation(options),
     requireOwnerSession({ repository: options.repository, now }),
     (_request, response) => {
       const owner = readOwner(response);
       if (owner !== undefined) {
         options.repository.revokeSession(owner.token);
       }
-      response.clearCookie(SESSION_COOKIE_NAME, clearedSessionCookieOptions());
+      response.clearCookie(SESSION_COOKIE_NAME, clearedSessionCookieOptions(options.publicOrigin !== undefined));
       response.status(204).end();
     },
   );

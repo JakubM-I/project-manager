@@ -106,13 +106,14 @@ export interface ProjectHistoryRoutesOptions {
   readonly history: ProjectHistoryRepository;
   readonly owners: OwnerRepository;
   readonly port: number;
+  readonly publicOrigin?: string;
   readonly now?: () => number;
 }
 
 export function createProjectHistoryRouter(options: ProjectHistoryRoutesOptions): express.Router {
   const now = options.now ?? Date.now;
   const session = requireOwnerSession({ repository: options.owners, now });
-  const mutation = guardMutation({ port: options.port });
+  const mutation = guardMutation(options);
   const router = express.Router();
 
   router.use((_request, response, next) => {
@@ -120,7 +121,7 @@ export function createProjectHistoryRouter(options: ProjectHistoryRoutesOptions)
     next();
   });
 
-  router.use(guardHost({ port: options.port }));
+  router.use(guardHost(options));
 
   /**
    * The author one panel command is recorded with.

@@ -107,13 +107,14 @@ export interface ProjectStepRoutesOptions {
   readonly steps: ProjectStepRepository;
   readonly owners: OwnerRepository;
   readonly port: number;
+  readonly publicOrigin?: string;
   readonly now?: () => number;
 }
 
 export function createProjectStepRouter(options: ProjectStepRoutesOptions): express.Router {
   const now = options.now ?? Date.now;
   const session = requireOwnerSession({ repository: options.owners, now });
-  const mutation = guardMutation({ port: options.port });
+  const mutation = guardMutation(options);
   const router = express.Router();
 
   router.use((_request, response, next) => {
@@ -121,7 +122,7 @@ export function createProjectStepRouter(options: ProjectStepRoutesOptions): expr
     next();
   });
 
-  router.use(guardHost({ port: options.port }));
+  router.use(guardHost(options));
 
   /**
    * Answers one step command with the recorded effect and the current card.

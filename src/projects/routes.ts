@@ -93,13 +93,14 @@ export interface ProjectRoutesOptions {
   readonly projects: ProjectRepository;
   readonly owners: OwnerRepository;
   readonly port: number;
+  readonly publicOrigin?: string;
   readonly now?: () => number;
 }
 
 export function createProjectRouter(options: ProjectRoutesOptions): express.Router {
   const now = options.now ?? Date.now;
   const session = requireOwnerSession({ repository: options.owners, now });
-  const mutation = guardMutation({ port: options.port });
+  const mutation = guardMutation(options);
   const router = express.Router();
 
   router.use((_request, response, next) => {
@@ -107,7 +108,7 @@ export function createProjectRouter(options: ProjectRoutesOptions): express.Rout
     next();
   });
 
-  router.use(guardHost({ port: options.port }));
+  router.use(guardHost(options));
 
   router.get('/', session, (_request, response) => {
     response.status(200).json({ projects: options.projects.listProjects() });
