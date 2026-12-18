@@ -1,8 +1,8 @@
 [Unit]
 Description=Project Manager SQLite backup
 After=docker.service
-RequiresMountsFor=/DATA/DockerProjects/project-manager/backups
+RequiresMountsFor=/DATA/DockerProjects/project-manager/backups/production
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh /DATA/DockerProjects/project-manager/backup.sh
+ExecStart=/bin/sh /DATA/DockerProjects/project-manager/backup.sh project-manager /DATA/DockerProjects/project-manager/backups/production

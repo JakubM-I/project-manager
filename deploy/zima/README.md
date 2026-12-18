@@ -27,7 +27,11 @@ sudo docker exec -it project-manager-test node dist/owner-init.js
 
 Proces inicjalizacji jednorazowo tworzy konto. Próbę odtworzenia bazy przeprowadzimy na osobnym katalogu zgodnie z M-006. Żaden kontener ani dane dotychczasowych aplikacji nie są modyfikowane przez skrypt.
 
-## Harmonogram kopii
+## Produkcja M-007
+
+Docelowa instancja działa z nową bazą w `/DATA/AppData/project-manager/db`, kontenerem `project-manager`, prywatną siecią Docker `project-manager` i kontenerem `project-manager-proxy`. Przebieg przełączenia i dowody są w [raporcie M-007](../../docs/project/zima-production.md).
+
+## Harmonogram kopii produkcyjnych
 
 Na Zimie skopiuj plik `deploy/zima/backup.sh` do katalogu wdrożenia jako `backup.sh`. W systemd zainstaluj jednostki z `deploy/zima/`:
 
@@ -40,4 +44,4 @@ sudo systemctl enable --now project-manager-backup.timer
 sudo systemctl start project-manager-backup.service
 ```
 
-Skrypt domyślnie kopiuje próbny kontener `project-manager-test`. Zmiana nazwy kontenera przy M-007 wymaga aktualizacji argumentu jednostki. Kopie mają retencję 14 dni, wynik w `backups/last-success`, błąd w `backups/last-failure`, historię w `backup.log` i komunikat systemowy przez logger. Kopie automatyczne znajdują się na tym samym fizycznym NVMe co baza. Właściciel odłożył kopię na drugi nośnik do momentu instalacji dysku zewnętrznego na Zimie.
+Jednostka produkcyjna kopiuje kontener `project-manager` i zapisuje kopie do `backups/production` poza katalogiem aktywnej bazy. Kopie mają retencję 14 dni, wynik w `backups/production/last-success`, błąd w `backups/production/last-failure`, historię w `backups/production/backup.log` i komunikat systemowy przez logger. Kopie automatyczne znajdują się na tym samym fizycznym NVMe co baza. Właściciel odłożył kopię na drugi nośnik do momentu instalacji dysku zewnętrznego na Zimie.

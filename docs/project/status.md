@@ -20,6 +20,7 @@ related:
   - docs/project/delivery-log.md
   - docs/project/project-verification-report.md
   - docs/project/zima-rehearsal.md
+  - docs/project/zima-production.md
 ---
 
 # Project Status
@@ -27,7 +28,7 @@ related:
 ## Current State
 
 - Current stage: Implementation
-- Next action: M-006 rehearsal passed. Prepare M-007 after the owner chooses the production database. See [Zima rehearsal](zima-rehearsal.md).
+- Next action: M-007 standalone production deployment accepted. Resume M-004-TASK-002 and plan MCP integration against the deployed instance. See [Zima production](zima-production.md).
 - Blockers: Verified directory context remains blocked in the tested Codex client. Resume M-004-TASK-002 during MCP integration after the standalone application is deployed on Zima. Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
@@ -41,7 +42,7 @@ related:
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
 | Task Specification / Delivery | in-progress | M-004-TASK-002 | 2026-12-15 | MCP verification is deferred until after the Zima application deployment. |
-| Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel. M-006 rehearsal passed on Zima. |
+| Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
 
@@ -53,6 +54,7 @@ related:
 
 ## Recent Updates
 
+- 2026-12-18 - M-007 standalone production deployment accepted with an empty database, HTTPS, and verified backup timer.
 - 2026-12-18 - M-006 rehearsal passed, including HTTPS, restart, backup and restoration of newer data. Owner deferred off-device backup.
 - 2026-12-15 - Owner accepted the standalone Mac production build, restart, and SQLite restore. M-006 is next.
 - 2026-12-15 - Verified M-004-TASK-002 revision 2 and recorded the Codex host context blocker.
@@ -62,4 +64,3 @@ related:
 - 2026-12-15 - Accepted M-004-TASK-001 revision 2. M-004-TASK-002 is next.
 - 2026-12-15 - Prepared owner-approved M-004-TASK-001 revision 2 for Cursor.
 - 2026-12-15 - Verified M-004-TASK-001 revision 1 and recorded MCP read corrections in DL-021.
-- 2026-12-15 - Opened the M-004 task register and prepared the authenticated MCP read task for Cursor.
