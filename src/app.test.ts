@@ -28,7 +28,7 @@ const NOW = Date.parse('2026-12-15T18:00:00.000Z');
 /** Composes one application over the same database, listening on the given port. */
 async function listen(withMcp: boolean, portToUse: number, publicOrigin?: string): Promise<void> {
   const projects = new ProjectRepository(database);
-  const created = withMcp ? createMcpApp({ projects, tokens, port: portToUse }) : undefined;
+  const created = withMcp ? createMcpApp({ projects, tokens, port: portToUse, publicOrigin }) : undefined;
   mcp = created;
 
   const options: CreateAppOptions = {
@@ -158,6 +158,65 @@ describe('application wiring', () => {
     expect(authenticated.cookie).toContain('HttpOnly');
     expect(authenticated.cookie).toContain('SameSite=Strict');
     expect((await fetch(base + '/mcp', { method: 'POST' })).status).toBe(404);
+  });
+
+
+  it('can enable authenticated read-only MCP for the exact HTTPS origin', async () => {
+    const publicOrigin = 'https://192.168.0.5:3100';
+    expect(loadConfig({ PM_PUBLIC_ORIGIN: publicOrigin }).mcpEnabled).toBe(false);
+    expect(loadConfig({ PM_PUBLIC_ORIGIN: publicOrigin, PM_MCP_ENABLED: 'true' }).mcpEnabled).toBe(true);
+    expect(loadConfig({}).mcpEnabled).toBe(true);
+    expect(() => loadConfig({ PM_MCP_ENABLED: 'maybe' })).toThrow();
+
+    await new Promise<void>((done) => server.close(() => done()));
+    await listen(true, port, publicOrigin);
+    const issued = tokens.issue('Codex', NOW);
+    const initialize = (host: string, origin?: string, token?: string) => new Promise<{
+      status: number | undefined;
+      text: string;
+      session?: string;
+    }>((done, reject) => {
+      const body = JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'zima-test', version: '1' },
+        },
+      });
+      const call = request(base + '/mcp', {
+        method: 'POST',
+        headers: {
+          host,
+          ...(origin !== undefined && { origin }),
+          ...(token !== undefined && { authorization: `Bearer ${token}` }),
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+          accept: 'application/json, text/event-stream',
+        },
+      }, (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', chunk => text += chunk);
+        response.on('end', () => done({
+          status: response.statusCode,
+          text,
+          session: response.headers['mcp-session-id'] as string | undefined,
+        }));
+      });
+      call.on('error', reject);
+      call.end(body);
+    });
+    const host = new URL(publicOrigin).host;
+    expect((await initialize(host)).status).toBe(403);
+    expect((await initialize('other.invalid', publicOrigin, issued.token)).status).toBe(403);
+    expect((await initialize(host, 'http://' + host, issued.token)).status).toBe(403);
+    const accepted = await initialize(host, undefined, issued.token);
+    expect(accepted.status).toBe(200);
+    expect(accepted.session).toBeTruthy();
+    expect(accepted.text).toContain('2025-06-18');
   });
 
   it('answers the panel API as before when no MCP endpoint is composed', async () => {

@@ -19,6 +19,7 @@ export const DEFAULT_DATABASE_RELATIVE_PATH = '.local-data/dev/project-manager.s
 export interface AppConfig {
   readonly host: typeof LOCAL_HOST | '0.0.0.0';
   readonly publicOrigin?: string;
+  readonly mcpEnabled: boolean;
   readonly port: number;
   readonly databasePath: string;
 }
@@ -81,7 +82,12 @@ export function parsePublicOrigin(value: string | undefined): string | undefined
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, root: string = projectRoot): AppConfig {
   const publicOrigin = parsePublicOrigin(env.PM_PUBLIC_ORIGIN);
+  const mcpFlag = env.PM_MCP_ENABLED;
+  if (mcpFlag !== undefined && mcpFlag !== 'true' && mcpFlag !== 'false') {
+    throw new Error('PM_MCP_ENABLED must be true or false.');
+  }
   return {
+    mcpEnabled: mcpFlag === undefined ? publicOrigin === undefined : mcpFlag === 'true',
     host: publicOrigin === undefined ? LOCAL_HOST : '0.0.0.0',
     ...(publicOrigin !== undefined && { publicOrigin }),
     port: parsePort(env.PM_PORT),

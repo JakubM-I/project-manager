@@ -46,8 +46,8 @@ function startServer(): RunningServer {
   const projects = new ProjectRepository(database);
   const steps = new ProjectStepRepository(database);
   const history = new ProjectHistoryRepository(database);
-  const mcp = config.publicOrigin === undefined
-    ? createMcpApp({ projects, tokens: new McpClientTokenRepository(database), port: config.port })
+  const mcp = config.mcpEnabled
+    ? createMcpApp({ projects, tokens: new McpClientTokenRepository(database), port: config.port, publicOrigin: config.publicOrigin })
     : undefined;
   const server = createApp({ owners, projects, steps, history, mcp, port: config.port, publicOrigin: config.publicOrigin }).listen(
     config.port,

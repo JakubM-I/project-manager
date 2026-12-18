@@ -29,3 +29,10 @@ Klucz lokalnego CA pozostał na Zimie. Produkcyjny proxy używa kopii CA z prób
 ## Odbiór i dalsze kroki
 
 M-007 zakończony pomyślnie w zakresie samodzielnego panelu. MCP (M-004-TASK-002, pozostałe M-004 i M-005) oraz próby z klientami pozostają otwarte. Kopia na drugi fizyczny nośnik jest odłożona do instalacji dysku zewnętrznego. Dostęp zewnętrzny pozostaje odłożony zgodnie z decyzją właściciela.
+
+## Odbiór odczytowego MCP po wdrożeniu
+
+- Wersja `project-manager:mcp-read1` na tym samym wolumenie, z jawnym `PM_MCP_ENABLED=true`. Przed zmianą wykonano kopię produkcji i zachowano poprzedni kontener. Lokalnie przeszło 125 testów, typecheck oraz build.
+- Produkcyjne HTTPS i panel działały po przełączeniu. MCP bez tokenu odpowiedziało HTTP 403. Właściciel wydał token klienta Codex i skonfigurował natywny serwer w aplikacji Codex.
+- Po ponownym uruchomieniu Codexa narzędzia `search_projects` i `read_project_card` zadziałały na Zimie. Odczyt nieznanego ID zwrócił `not_found`. Po ręcznym utworzeniu pierwszej karty przez właściciela wyszukiwanie i odczyt po dokładnym ID zwróciły zgodną kartę, stan, kroki i historię. Dane rzeczywiste i poświadczenia pozostają poza dokumentacją.
+- Kolejny zakres to wiarygodne rozpoznanie powiązania katalogu oraz zapisy w M-004-TASK-002–004.
