@@ -1,0 +1,10 @@
+{
+    auto_https disable_redirects
+    admin off
+    default_sni 192.168.0.5
+}
+
+https://192.168.0.5:3100 {
+    tls internal
+    reverse_proxy project-manager:3100
+}

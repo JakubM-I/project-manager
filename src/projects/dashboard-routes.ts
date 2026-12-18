@@ -23,13 +23,14 @@ export interface ProjectDashboardRoutesOptions {
   readonly projects: ProjectRepository;
   readonly owners: OwnerRepository;
   readonly port: number;
+  readonly publicOrigin?: string;
   readonly now?: () => number;
 }
 
 export function createProjectDashboardRouter(options: ProjectDashboardRoutesOptions): express.Router {
   const now = options.now ?? Date.now;
   const session = requireOwnerSession({ repository: options.owners, now });
-  const host = guardHost({ port: options.port });
+  const host = guardHost(options);
   const router = express.Router();
 
   /**

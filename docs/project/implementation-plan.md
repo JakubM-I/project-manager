@@ -183,7 +183,7 @@ Task Delivery Register:
 
 **Wskazówka do specyfikacji zadań.** Oddzielić przygotowanie obrazu i środowiska od próby odtworzenia. Przygotować instrukcję faktycznego przełączenia dopiero po wyniku próby.
 
-**Rejestr zadań.** Not started.
+**Wynik M-006 (2026-12-18).** Pozytywny odbiór próby na Zimie, bez przekazywania zadań Cursorowi. [Raport prób i kopii](zima-rehearsal.md). Zamiast Compose wykorzystano osobne kontenery i skrypt Docker CLI. Zamiast cron działa timer systemd. Właściciel odłożył drugą kopię poza fizycznym nośnikiem do instalacji dysku zewnętrznego. Zachowano pozostałe kryteria odbioru panelu i odtworzenia.
 
 ### M-007 - Przełączenie rejestru i odbiór na Zimie
 

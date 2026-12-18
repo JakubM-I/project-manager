@@ -1,10 +1,12 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { createServer, type Server } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type CreateAppOptions } from './app.js';
 import { OwnerRepository } from './auth/sessions.js';
+import { hashPassword } from './auth/password.js';
+import { loadConfig } from './config.js';
 import { openDatabase, type SqliteDatabase } from './db/database.js';
 import { prepareMigrations, runMigrations } from './db/migrations.js';
 import { createMcpApp, type McpApp } from './mcp/app.js';
@@ -24,7 +26,7 @@ let tokens: McpClientTokenRepository;
 const NOW = Date.parse('2026-12-15T18:00:00.000Z');
 
 /** Composes one application over the same database, listening on the given port. */
-async function listen(withMcp: boolean, portToUse: number): Promise<void> {
+async function listen(withMcp: boolean, portToUse: number, publicOrigin?: string): Promise<void> {
   const projects = new ProjectRepository(database);
   const created = withMcp ? createMcpApp({ projects, tokens, port: portToUse }) : undefined;
   mcp = created;
@@ -35,6 +37,7 @@ async function listen(withMcp: boolean, portToUse: number): Promise<void> {
     steps: new ProjectStepRepository(database),
     history: new ProjectHistoryRepository(database),
     port: portToUse,
+    publicOrigin,
     now: () => NOW,
     panelDirectory: join(directory, 'no-panel'),
     ...(created !== undefined && { mcp: created }),
@@ -109,6 +112,54 @@ async function remountWithMcp(): Promise<void> {
 }
 
 describe('application wiring', () => {
+  it('accepts only the configured HTTPS host and origin and issues a Secure cookie', async () => {
+    const publicOrigin = 'https://192.168.0.5:3100';
+    expect(loadConfig({ PM_PUBLIC_ORIGIN: publicOrigin }).host).toBe('0.0.0.0');
+    expect(loadConfig({}).host).toBe('127.0.0.1');
+    expect(() => loadConfig({ PM_PUBLIC_ORIGIN: 'http://192.168.0.5:3100' })).toThrow();
+
+    const password = 'Synthetic owner password for HTTPS';
+    const owners = new OwnerRepository(database);
+    owners.createAccount(await hashPassword(password));
+    await new Promise<void>((done) => server.close(() => done()));
+    await listen(false, port, publicOrigin);
+
+    // Reproduce the headers received from the HTTPS reverse proxy. The
+    // connection itself stays private and uses HTTP between the containers.
+    const login = (host: string, origin: string) => new Promise<{
+      status: number | undefined;
+      cookie: string | undefined;
+    }>((done, reject) => {
+      const body = JSON.stringify({ password });
+      const call = request(base + '/api/session', {
+        method: 'POST',
+        headers: {
+          host,
+          origin,
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(body),
+          'x-project-manager-request': '1',
+        },
+      }, (response) => {
+        response.resume();
+        response.on('end', () => done({
+          status: response.statusCode,
+          cookie: response.headers['set-cookie']?.[0],
+        }));
+      });
+      call.on('error', reject);
+      call.end(body);
+    });
+    expect((await login('192.168.0.5:3100', 'http://192.168.0.5:3100')).status).toBe(403);
+    expect((await login('foreign.invalid', publicOrigin)).status).toBe(403);
+    const authenticated = await login('192.168.0.5:3100', publicOrigin);
+    expect(authenticated.status).toBe(200);
+    expect(authenticated.cookie).toContain('Secure');
+    expect(authenticated.cookie).toContain('HttpOnly');
+    expect(authenticated.cookie).toContain('SameSite=Strict');
+    expect((await fetch(base + '/mcp', { method: 'POST' })).status).toBe(404);
+  });
+
   it('answers the panel API as before when no MCP endpoint is composed', async () => {
     expect((await fetch(`${base}/healthz`)).status).toBe(200);
     // The panel's own guard still answers first, so nothing about the shared

@@ -44,6 +44,7 @@ export interface CreateAppOptions {
   readonly mcp?: McpApp;
   /** The port the process actually listens on, used by the Host and Origin rules. */
   readonly port: number;
+  readonly publicOrigin?: string;
   /** Clock override for deterministic checks. */
   readonly now?: () => number;
   /** Directory holding the built panel; absent means the panel was not built. */
@@ -114,6 +115,7 @@ export function createApp(options: CreateAppOptions): express.Express {
     createSessionRouter({
       repository: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -124,6 +126,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       projects: options.projects,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -138,6 +141,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       steps: options.steps,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -152,6 +156,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       history: options.history,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -165,6 +170,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       projects: options.projects,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -175,6 +181,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       projects: options.projects,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );

@@ -17,7 +17,7 @@ import { McpClientTokenRepository } from './mcp/tokens.js';
 interface RunningServer {
   readonly server: Server;
   readonly database: SqliteDatabase;
-  readonly mcp: McpApp;
+  readonly mcp: McpApp | undefined;
 }
 
 /**
@@ -46,9 +46,10 @@ function startServer(): RunningServer {
   const projects = new ProjectRepository(database);
   const steps = new ProjectStepRepository(database);
   const history = new ProjectHistoryRepository(database);
-  const tokens = new McpClientTokenRepository(database);
-  const mcp = createMcpApp({ projects, tokens, port: config.port });
-  const server = createApp({ owners, projects, steps, history, mcp, port: config.port }).listen(
+  const mcp = config.publicOrigin === undefined
+    ? createMcpApp({ projects, tokens: new McpClientTokenRepository(database), port: config.port })
+    : undefined;
+  const server = createApp({ owners, projects, steps, history, mcp, port: config.port, publicOrigin: config.publicOrigin }).listen(
     config.port,
     config.host,
   );
@@ -80,7 +81,7 @@ function shutdown(
   signal: NodeJS.Signals,
   server: Server,
   database: SqliteDatabase,
-  mcp: McpApp,
+  mcp: McpApp | undefined,
 ): void {
   if (shuttingDown) {
     return;
@@ -89,7 +90,7 @@ function shutdown(
 
   console.info(`[project-manager] received ${signal}, shutting down.`);
 
-  void mcp.close().catch((error: unknown) => {
+  void mcp?.close().catch((error: unknown) => {
     console.error('[project-manager] failed to close MCP sessions cleanly.', error);
     process.exitCode = 1;
   });

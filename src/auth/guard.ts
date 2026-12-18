@@ -28,18 +28,25 @@ export function acceptedOrigins(port: number): ReadonlySet<string> {
   return new Set([...acceptedHosts(port)].map((host) => `http://${host}`));
 }
 
-function hostAllowed(port: number, header: string | undefined): boolean {
+function hostAllowed(options: RequestGuardOptions, header: string | undefined): boolean {
   // A host name is case-insensitive, so the comparison folds case while the
   // accepted set itself stays finite.
-  return acceptedHosts(port).has((header ?? '').trim().toLowerCase());
+  const host = (header ?? '').trim().toLowerCase();
+  return options.publicOrigin === undefined
+    ? acceptedHosts(options.port).has(host)
+    : new URL(options.publicOrigin).host.toLowerCase() === host;
 }
 
-function originAllowed(port: number, header: string): boolean {
-  return acceptedOrigins(port).has(header.trim().toLowerCase());
+function originAllowed(options: RequestGuardOptions, header: string): boolean {
+  const origin = header.trim().toLowerCase();
+  return options.publicOrigin === undefined
+    ? acceptedOrigins(options.port).has(origin)
+    : options.publicOrigin.toLowerCase() === origin;
 }
 
 export interface RequestGuardOptions {
   readonly port: number;
+  readonly publicOrigin?: string;
 }
 
 /**
@@ -50,7 +57,7 @@ export interface RequestGuardOptions {
  */
 export function guardHost(options: RequestGuardOptions): RequestHandler {
   return (request: Request, response: Response, next: NextFunction): void => {
-    if (!hostAllowed(options.port, request.get('host'))) {
+    if (!hostAllowed(options, request.get('host'))) {
       response.status(403).json({ error: 'forbidden', reason: 'host' });
       request.resume();
       return;
@@ -71,7 +78,7 @@ export function guardHost(options: RequestGuardOptions): RequestHandler {
 export function guardMutation(options: RequestGuardOptions): RequestHandler {
   return (request: Request, response: Response, next: NextFunction): void => {
     const origin = request.get('origin');
-    if (origin === undefined || !originAllowed(options.port, origin)) {
+    if (origin === undefined || !originAllowed(options, origin)) {
       response.status(403).json({ error: 'forbidden', reason: 'origin' });
       request.resume();
       return;
