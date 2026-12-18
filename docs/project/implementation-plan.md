@@ -199,7 +199,7 @@ Task Delivery Register:
 
 **Wskazówka do specyfikacji zadań.** Przełączenie oddzielić od wcześniejszej próby. Wejście w rzeczywiste dane wymaga ustalonej kopii, dowodu odtworzenia i zgody właściciela na wykonanie migracji.
 
-**Rejestr zadań.** Not started.
+**Wynik M-007 (2026-12-18).** Pozytywny odbiór samodzielnej instancji produkcyjnej. Właściciel wybrał pustą bazę, potwierdził logowanie i działanie po restarcie. [Raport produkcyjny](zima-production.md). Integracje MCP i kopia na drugi fizyczny nośnik pozostają odłożone zgodnie z decyzjami właściciela.
 
 ## Dependency Map
 
