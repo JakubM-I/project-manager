@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-15
+updated: 2026-12-19
 related:
   - docs/project/implementation-plan.md
 ---
@@ -308,3 +308,79 @@ related:
 - Downstream implications: none
 - Impact and action: M-004 pozostaje w toku. Odczyt i cykl życia tokenów są bazą rejestracji urządzeń. Migrację `007` i lokalną administrację tokenami uwzględnić przy uzgodnieniu rejestru Zimy na koniec M-004.
 - Next action: `cc-task-spec` dla M-004-TASK-002.
+
+## DL-023 - M-004-TASK-002 / revision 1
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-15
+- Verification evidence: typecheck, build i 176 testów Vitest przeszły. Na produkcyjnym starcie i osobnej SQLite przeszły zwykłe powiązania, odmowa dla kopii, worktree i przeniesionego katalogu, odczyt źródła, przepięcie oraz lokalna odmowa po odwołaniu urządzenia.
+- Delivery decision: poświadczenie przyjmuje kontekst z danych wywołującego, a lokalna rejestracja i zmiana powiązań nie wymagają oddzielnej zaufanej akcji właściciela. Kryterium C pozostaje niespełnione. [Wynik rewizji 1 i zakres korekty](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md#verification-result--m-004-task-002--revision-1).
+- Deviations: poza próbą była lokalna zmiana w `src/projects/routes.ts`. Pozytywna próba transportowa użyła danych syntetycznych. Odbiór świeżej sesji Codexa pozostaje do wykonania na poprawionej wersji.
+- Downstream implications: pending
+- Impact and action: powiązanie nie stanowi jeszcze podstawy do kontrolowanego zapisu w M-004-TASK-003.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2 albo kieruje nierozstrzygniętą granicę zaufania do ADR-004.
+
+## DL-024 - M-004-TASK-002 / revision 2
+
+- Milestone: M-004
+- Outcome: blocked
+- Date: 2026-12-15
+- Verification evidence: typecheck, build i 200 testów Vitest przeszły. Kontrolowany host potwierdził zgodny kontekst i odmowy. W próbie produkcyjnej przeszły wiarygodna lokalna decyzja, powiązania, przepięcie, przypadki kopii i worktree oraz odwołanie urządzenia.
+- Delivery decision: Codex CLI `0.177.4` wywołał odczyt karty, ale nie deklarował `roots` używanego przez rewizję 2 do weryfikacji kontekstu. Brak deklaracji powoduje bezpieczną odmowę w kontrolowanej sesji. Akceptacja czeka na pozytywny odczyt zweryfikowanego kontekstu w kliencie Codex. [Wynik rewizji 2](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md#verification-result--m-004-task-002--revision-2).
+- Deviations: próba klienta dotyczyła CLI na danych syntetycznych. Lokalna zmiana w `src/projects/routes.ts` była poza próbą.
+- Downstream implications: pending
+- Impact and action: M-004 pozostaje w toku. Właściciel architektury potwierdza zaufany kanał kontekstu w obsługiwanym hoście Codex albo rozstrzyga ADR-004 przed samodzielnym zapisem.
+- Next action: wrócić do ADR-004 w sprawie granicy dostarczania kontekstu sesji i wznowić odbiór po uzgodnieniu oraz weryfikacji rozwiązania.
+
+
+## DL-025 - M-004-TASK-002 / revision 2 — decyzja po wdrożeniu
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-19
+- Verification evidence: dodatkowa próba natywnego Codex Desktop w powiązanym katalogu testowym zwróciła `verified: false`, `session_context_missing`, a log inicjalizacji potwierdził brak deklaracji roots. Po M-007 uruchomiono istniejący MCP przez HTTPS na Zimie; właściciel potwierdził odczyt rzeczywistej karty za pośrednictwem Codexa. Kod wdrożeniowy odczytu jest w `531e585`.
+- Delivery decision: właściciel 2026-12-19 zaakceptował zaufane lokalne narzędzie pod warunkiem wcześniej zatwierdzonego, konkretnego powiązania katalogu z kartą. Uzgodniono zmianę ADR-004, w tym rozdzielenie danych Maca i Zimy. Poświadczenie odnosi się do lokalnego powiązania, a nie niezależnej tożsamości rozmowy. M-004-TASK-002 nadal wymaga odbioru.
+- Deviations: `dev` zsynchronizowano fast-forward z zatwierdzoną gałęzią wdrożeniową, zachowując rewizję 2 w katalogu roboczym i kopii stash. Zgodność konfiguracji publicOrigin i PM_MCP_ENABLED zachowana.
+- Downstream implications: applied
+- Impact and action: [ADR-004](technical-architecture.md#adr-004--korekta-granicy-zaufania-po-odbiorze-zimy-2026-12-19) oraz [rewizja 3](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md#revision-3-correction--obowiązujący-kontrakt). Aktualizacje zwykłego postępu do M-004-TASK-003 dopiero po przyjęciu powiązania; reguły statusu bez zmian.
+- Next action: Cursor implementuje rewizję 3; Codex niezależnie weryfikuje powiązanie w rzeczywistym Codex Desktop z odrębnym serwerem.
+
+
+## DL-026 - M-004-TASK-002 / revision 3
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-19
+- Verification evidence: typecheck, produkcyjny build i 188 testów w 21 plikach przeszły. Niezależny test rzeczywistego pomocnika i administracji na osobnych danych klienta i serwera przez HTTPS potwierdził podpisany odczyt bez roots, dwa powiązania, odmowę kopii, przepięcie, odczyt źródła, odmowę ponowienia wyzwania i odwołanego poświadczenia. Po odwołaniu urządzenia przed akceptacją oczekującego wniosku nadal powstało powiązanie/marker. Przeniesienie katalogu przed lokalnym zakończeniem blokuje kolejne wnioski; odwołane urządzenie nie ma ścieżki ponownej rejestracji. Przycięcie starszego ID wybrało inną kartę. Domyślne Node nie ufa CA Zimy, `--use-system-ca` zwraca HTTP 200.
+- Delivery decision: korekta w ramach zaakceptowanej rewizji 3. [Dokładny zakres](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md#verification-result--m-004-task-002--revision-3).
+- Deviations: izolowana próba lokalnego HTTPS z testowym CA i syntetycznymi projektami; brak odbioru Codex Desktop na oddzielnej instancji Zimy do czasu poprawki. Produkcji i rzeczywistych danych nie zmieniano. `src/projects/routes.ts` poza zakresem.
+- Downstream implications: pending
+- Impact and action: M-004-TASK-003 czeka na przyjęte powiązanie. Właściciel zatwierdza zakres korekty przed następną rewizją.
+- Next action: po zatwierdzeniu `cc-task-spec` przygotowuje rewizję 4.
+
+
+## DL-027 - M-004-TASK-002 / revision 4
+
+- Milestone: M-004
+- Outcome: blocked
+- Date: 2026-12-19
+- Verification evidence: typecheck, build i 205 testów w 21 plikach przeszły. Niezależna próba przez HTTPS potwierdziła R4-A–D w zakresie odwołań, odzyskania, dokładnych ID i zaufania TLS, dwa powiązania, odmowę dla kopii/worktree i odczyt źródła. Nie stwierdzono ponownie usterek DL-026.
+- Delivery decision: lokalne poprawki przeszły. Akceptacja czeka na rzeczywistą próbę odrębnej instancji Zimy i dwóch świeżych rozmów Codex Desktop. [Dowody rewizji 4](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md#verification-result--m-004-task-002--revision-4).
+- Deviations: lokalna zmiana w `src/projects/routes.ts` poza zakresem; paczka testowa bazuje na HEAD tego pliku. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: właściciel uruchamia przygotowaną izolowaną instancję testową na porcie 3102; Codex kończy weryfikację aktualnej rewizji bez dodatkowego zadania dla Cursor.
+- Next action: po uruchomieniu instancji testowej i zgodzie na nowe rozmowy wznowić cc-task-verify dla rewizji 4.
+
+
+## DL-028 - M-004-TASK-002 / revision 4
+
+- Milestone: M-004
+- Outcome: accepted
+- Date: 2026-12-19
+- Verification evidence: 205 testów, typecheck i build oraz izolowana próba HTTPS R4-A–D z DL-027 przeszły. Na odrębnej instancji testowej Zimy (3102) dwie świeże rozmowy Codex Desktop w jawnie powiązanych katalogach zwróciły `verified: true/local_directory` i odpowiednie syntetyczne karty; skopiowany marker nie dał podpisu, `verified: false/no_credential`, odczyt źródła zadziałał. Testowy token i urządzenie odwołane, kontenery zatrzymane, usunięto lokalne konfiguracje testowe. Produkcja działa.
+- Delivery decision: spełniono A–D oraz R4-A–D. Domknięto DL-026 i DL-027. [Wynik końcowy](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md#verification-result--m-004-task-002--revision-4--odbiór-końcowy).
+- Deviations: wdrożenie R4 testowe, z odrębnymi danymi i portem; produkcyjny odczyt bez zmian. Lokalna zmiana w `src/projects/routes.ts` poza zadaniem i poza paczką testową.
+- Downstream implications: applied
+- Impact and action: M-004-TASK-003 może korzystać ze zweryfikowanego powiązania lokalnego jako podstawy zwykłych zapisów, nadal z kontrolą statusu i świeżą operacyjną autoryzacją. Integracja produkcyjna następnych narzędzi wymaga osobnego wdrożenia po odbiorze.
+- Next action: `cc-task-spec` dla M-004-TASK-003.

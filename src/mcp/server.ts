@@ -1,11 +1,27 @@
-import { fromJsonSchema, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { fromJsonSchema, McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
 import type { ProjectRepository } from '../projects/repository.js';
 import { PROJECT_SEARCH_LIMIT, readSearchFragment } from '../projects/search.js';
+import type { DirectoryBindingRepository } from './bindings.js';
+import type { BindingChallengeRepository } from './challenges.js';
+import { LOCAL_DIRECTORY_VERIFICATION, readVerifiedContext, type ContextFailure, type ContextReadAnswer } from './context.js';
+import type { McpDeviceRepository } from './devices.js';
 import { projectCardAnswer, readProjectId } from './read.js';
+import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
 
 /** Names of the two read tools this endpoint publishes. */
 export const SEARCH_PROJECTS_TOOL_NAME = 'search_projects';
 export const READ_PROJECT_CARD_TOOL_NAME = 'read_project_card';
+
+/**
+ * Names of the two context tools.
+ *
+ * They are separate on purpose: one asks the server which project to bind a
+ * directory to and receives a challenge, the other presents a credential the
+ * owner's machine signed for that challenge. Asking never proves anything, and a
+ * credential is only ever checked by the second.
+ */
+export const GET_CONTEXT_CHALLENGE_TOOL_NAME = 'get_context_challenge';
+export const READ_PROJECT_CONTEXT_TOOL_NAME = 'read_project_context';
 
 /**
  * Every outcome a read tool can answer with.
@@ -170,24 +186,242 @@ function readProjectCard(projects: ProjectRepository, rawArguments: unknown): Ca
 }
 
 /**
- * Builds one MCP server instance with exactly the two read tools.
+ * Challenge input schema: the project the session wants to prove it may bind.
+ *
+ * The id is the one the owner established the binding for. The challenge is
+ * bound to this authenticated client, so a value handed to another client cannot
+ * be used by it.
+ */
+export const CHALLENGE_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    projectId: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'Dokładne ID projektu, którego dotyczy powiązanie katalogu — to samo, które właściciel podał przy wiązaniu katalogu.',
+    },
+  },
+  required: ['projectId'],
+  additionalProperties: false,
+} as const;
+
+/**
+ * Context input schema: the project plus the credential the local tool signed.
+ *
+ * The attestation is optional so that a session with no verified binding can
+ * still ask the tool and receive a distinguishable unverified answer, with the
+ * next step to take. A value that is not a string is refused by the schema
+ * instead, because it could not even be read as a credential.
+ *
+ * The description says what the value is and where it comes from, because a value
+ * the model invents, or a path or id the model supplies on its own, is not
+ * evidence of anything.
+ */
+export const CONTEXT_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    projectId: {
+      type: 'string',
+      minLength: 1,
+      description: 'Dokładne ID projektu, dla którego wydano wyzwanie.',
+    },
+    attestation: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'Poświadczenie wydane przez lokalny pomocnik uruchomiony w katalogu rozmowy (`node dist/mcp-device.js attest --challenge <challenge>`). Przekaż je bez zmian. Samo ID, ścieżka ani treść podana przez model nie są poświadczeniem. Bez tego argumentu odpowiedź jest jednoznacznie niezweryfikowana.',
+    },
+  },
+  required: ['projectId'],
+  additionalProperties: false,
+} as const;
+
+/**
+ * The identity of the authenticated client behind one tool call.
+ *
+ * `authInfo` is what the HTTP guard resolved for this request, so the value is
+ * the stored token row and not a value the caller supplied in its arguments. A
+ * call that reaches a handler without it — a transport that carries no
+ * authentication — yields `undefined` and cannot confirm a binding.
+ */
+function clientFromContext(
+  context: ServerContext,
+  tokens: McpClientTokenRepository,
+): AuthenticatedMcpClient | undefined {
+  const tokenId = context.http?.authInfo?.clientId ?? context.http?.authInfo?.token;
+  if (typeof tokenId !== 'string' || tokenId.length === 0) {
+    return undefined;
+  }
+  return tokens.find(tokenId);
+}
+
+/** One challenge, or a distinguishable refusal that changed nothing. */
+function issueChallenge(
+  options: {
+    readonly tokens: McpClientTokenRepository;
+    readonly challenges: BindingChallengeRepository;
+    readonly now: () => number;
+  },
+  rawArguments: unknown,
+  context: ServerContext,
+): CallToolResult {
+  const projectId = readProjectId(readStringArgument(rawArguments, 'projectId'));
+  if (projectId === undefined) {
+    return failure('invalid_input', 'projectId must be the exact stored id as a non-blank string');
+  }
+
+  const client = clientFromContext(context, options.tokens);
+  if (client === undefined) {
+    return failure('unavailable', 'this request carries no authenticated client, so no challenge can be issued to it');
+  }
+
+  const challenge = options.challenges.issue({
+    tokenId: client.tokenId,
+    projectId,
+    purpose: 'read_context',
+    nowMs: options.now(),
+  });
+  if (challenge === undefined) {
+    return failure('not_found', `no project has the id "${projectId}"`);
+  }
+
+  return success({
+    challenge: challenge.challenge,
+    projectId: challenge.projectId,
+    purpose: challenge.purpose,
+    issuedAt: challenge.issuedAt,
+    expiresAt: challenge.expiresAt,
+    next:
+      'From the conversation directory, run the local helper so its working directory is that directory: node <project-manager>/dist/mcp-device.js attest --challenge <challenge>. Do not pass a directory. Then pass the attestation it prints to read_project_context with the same projectId.',
+  });
+}
+
+/**
+ * The context read: a verified binding, or a distinguishable unverified answer.
+ *
+ * An unverified answer is a normal result rather than a tool failure: a missing
+ * credential, a copy and a revoked device are all states the agent has to explain
+ * to the owner, and each one names a different next step. A malformed argument is
+ * still an error, because it is a request the tool cannot even attempt.
+ *
+ * The credential is checked against the registry. The server does not ask the
+ * client for its workspace roots and does not return a local path.
+ */
+async function readContext(
+  options: {
+    readonly projects: ProjectRepository;
+    readonly tokens: McpClientTokenRepository;
+    readonly devices: McpDeviceRepository;
+    readonly bindings: DirectoryBindingRepository;
+    readonly challenges: BindingChallengeRepository;
+    readonly now: () => number;
+  },
+  rawArguments: unknown,
+  context: ServerContext,
+): Promise<CallToolResult> {
+  const projectId = readProjectId(readStringArgument(rawArguments, 'projectId'));
+  if (projectId === undefined) {
+    return failure('invalid_input', 'projectId must be the exact stored id as a non-blank string');
+  }
+  const rawAttestation = readStringArgument(rawArguments, 'attestation');
+  if (rawAttestation !== undefined && typeof rawAttestation !== 'string') {
+    return failure('invalid_input', 'attestation must be the value the local tool printed, as a string');
+  }
+
+  const client = clientFromContext(context, options.tokens);
+  if (client === undefined) {
+    // Without an authenticated client there is nothing a credential could be
+    // bound to, so the answer is the same as presenting no credential at all.
+    return unverifiedAnswer('no_credential');
+  }
+
+  return runContextRead(() =>
+    readVerifiedContext({
+      projects: options.projects,
+      devices: options.devices,
+      bindings: options.bindings,
+      challenges: options.challenges,
+      client,
+      projectId,
+      rawAttestation,
+      nowMs: options.now(),
+    }),
+  );
+}
+
+/** One context answer, with the store's own failure kept out of the reply. */
+async function runContextRead(read: () => Promise<ContextReadAnswer>): Promise<CallToolResult> {
+  let answer: ContextReadAnswer;
+  try {
+    answer = await read();
+  } catch (error) {
+    console.error(`[mcp] context read failed: ${(error as Error).message}`);
+    return failure('unavailable', UNAVAILABLE_DETAIL);
+  }
+
+  return answer.result === 'verified' ? verifiedAnswer(answer) : unverifiedAnswer(answer.reason, answer.detail);
+}
+
+/** A verified context, as the outcome the agent acts on. */
+function verifiedAnswer(answer: Extract<ContextReadAnswer, { result: 'verified' }>): CallToolResult {
+  return success({
+    verified: true,
+    verificationMethod: LOCAL_DIRECTORY_VERIFICATION,
+    context: answer.context,
+  });
+}
+
+/**
+ * A context that could not be verified.
+ *
+ * The answer carries the reason and the next step but no project data, so a
+ * caller that could not prove its binding learns nothing about the registry.
+ */
+function unverifiedAnswer(reason: ContextFailure, detail?: string): CallToolResult {
+  const payload = {
+    outcome: 'unverified',
+    verified: false,
+    reason,
+    ...(detail !== undefined && { detail }),
+  };
+  return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
+}
+
+/**
+ * Builds one MCP server instance with the two card reads and, when the binding
+ * registries are composed, the two context tools.
  *
  * Discovery lists these and nothing else: no write, confirmation, device or
  * derived-project tool is registered while the endpoint is read-only, so a
  * client cannot invoke an operation this task does not deliver.
+ *
+ * The two context tools exist only when the registry side of bindings is
+ * composed. A server built without it publishes the two card tools alone, which
+ * is what keeps a panel-only build from advertising an operation it cannot
+ * answer.
  */
 export function createProjectManagerMcpServer(options: {
   readonly projects: ProjectRepository;
+  readonly tokens?: McpClientTokenRepository;
+  readonly devices?: McpDeviceRepository;
+  readonly bindings?: DirectoryBindingRepository;
+  readonly challenges?: BindingChallengeRepository;
+  readonly now?: () => number;
 }): McpServer {
   const server = new McpServer(
     { name: 'project-manager', version: '0.1.0' },
     {
       instructions: [
-        'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów.',
+        'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
         'Użyj search_projects, żeby odnaleźć projekt po fragmencie nazwy (wielkość liter nie ma znaczenia, a znaki diakrytyczne muszą się zgadzać),',
         'a potem read_project_card z dokładnym ID — także długim i bez zmian — żeby odczytać jego status, bieżący stan, opis, plan,',
         'szczegóły i linki, kroki, następny krok i historię.',
         'Wynik wyszukiwania z wieloma dopasowaniami nie wskazuje projektu samodzielnie.',
+        'Gdy katalog roboczy ma powiązanie zatwierdzone przez właściciela, get_context_challenge wskazuje wyzwanie dla projektu,',
+        'a read_project_context przyjmuje poświadczenie podpisane lokalnie przez urządzenie właściciela dla tego wyzwania.',
+        'Zweryfikowany wynik oznacza powiązanie katalogu (verificationMethod local_directory), nie tożsamość rozmowy.',
+        'Bez takiego poświadczenia projekt nadal da się odczytać po ID przez read_project_card, ale nie jest to zweryfikowane powiązanie.',
       ].join(' '),
     },
   );
@@ -215,6 +449,37 @@ export function createProjectManagerMcpServer(options: {
     },
     async (rawArguments) => readProjectCard(options.projects, rawArguments),
   );
+
+  const { tokens, devices, bindings, challenges } = options;
+  if (tokens !== undefined && devices !== undefined && bindings !== undefined && challenges !== undefined) {
+    const now = options.now ?? Date.now;
+    const context = { tokens, devices, bindings, challenges, now };
+
+    server.registerTool(
+      GET_CONTEXT_CHALLENGE_TOOL_NAME,
+      {
+        title: 'Poproś o wyzwanie dla powiązanego katalogu',
+        description:
+          'Wydaje krótkotrwałe wyzwanie dla projektu, związane z tym uwierzytelnionym klientem. Wyzwanie samo niczego nie potwierdza: służy do podpisania poświadczenia przez lokalne narzędzie właściciela w powiązanym katalogu. Nieznane ID jest osobnym wynikiem, a pytanie nie zmienia rejestru.',
+        inputSchema: fromJsonSchema(CHALLENGE_INPUT_SCHEMA),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (rawArguments, serverContext) => issueChallenge(context, rawArguments, serverContext),
+    );
+
+    server.registerTool(
+      READ_PROJECT_CONTEXT_TOOL_NAME,
+      {
+        title: 'Odczytaj kontekst zweryfikowanego powiązania',
+        description:
+          'Sprawdza poświadczenie podpisane przez zarejestrowane urządzenie właściciela dla wyzwania, projektu i zatwierdzonej tożsamości katalogu, a następnie zwraca potwierdzony kontekst powiązania: pełną kartę projektu taką jak w panelu oraz identyfikator powiązania. Wynik verified oznacza verificationMethod local_directory. Rozróżnia brak poświadczenia, użyte lub wygasłe wyzwanie, odwołane urządzenie i niezgodny rejestr. Nie pyta klienta o katalogi i nie zmienia karty ani powiązań.',
+        inputSchema: fromJsonSchema(CONTEXT_INPUT_SCHEMA),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (rawArguments, serverContext) =>
+        readContext({ ...context, projects: options.projects }, rawArguments, serverContext),
+    );
+  }
 
   return server;
 }

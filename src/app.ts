@@ -13,6 +13,7 @@ import { createProjectStepRouter } from './projects/step-routes.js';
 import type { ProjectStepRepository } from './projects/step-repository.js';
 import { createProjectDashboardRouter } from './projects/dashboard-routes.js';
 import { MCP_ENDPOINT_PATH, type McpApp } from './mcp/app.js';
+import { HELPER_MOUNT_PATH } from './mcp/helper-api.js';
 
 /** Readiness payload: a fixed status, no database path or project data. */
 export const READINESS_PAYLOAD = { status: 'ok' } as const;
@@ -42,6 +43,13 @@ export interface CreateAppOptions {
    * MCP transport out of a build or a check that does not need it.
    */
   readonly mcp?: McpApp;
+  /**
+   * The helper's narrow HTTPS entry, mounted at `/mcp/helper`.
+   *
+   * It uses the same Host, Origin and Bearer rules as MCP. It is mounted before
+   * `/mcp` so those paths are not swallowed by the MCP router's own fallback.
+   */
+  readonly helper?: express.Router;
   /** The port the process actually listens on, used by the Host and Origin rules. */
   readonly port: number;
   readonly publicOrigin?: string;
@@ -196,6 +204,10 @@ export function createApp(options: CreateAppOptions): express.Express {
   // with the panel, and owns its own Host, Origin and Bearer rules. It is
   // mounted after the JSON API so no `/api` address changes meaning, and before
   // the panel so a panel address can never answer it.
+  if (options.helper !== undefined) {
+    app.use(HELPER_MOUNT_PATH, options.helper);
+  }
+
   if (options.mcp !== undefined) {
     app.use(MCP_ENDPOINT_PATH, options.mcp.router);
   }

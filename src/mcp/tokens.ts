@@ -204,4 +204,20 @@ export class McpClientTokenRepository {
     }
     return { tokenId: row.id, clientName: row.client_name };
   }
+
+  /**
+   * Resolves one stored token row to its client, without a credential.
+   *
+   * A tool call arrives with the row the HTTP guard authenticated, so a handler
+   * reads the client from the row it already proved instead of re-reading the
+   * credential. A revoked row answers `undefined` on every call, which is what
+   * makes a revoke effective in a session that is already open.
+   */
+  find(tokenId: string): AuthenticatedMcpClient | undefined {
+    const row = this.database.prepare(SELECT_TOKEN_BY_ID_SQL).get(tokenId) as TokenRow | undefined;
+    if (row === undefined || row.revoked_at !== null) {
+      return undefined;
+    }
+    return { tokenId: row.id, clientName: row.client_name };
+  }
 }
