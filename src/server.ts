@@ -12,6 +12,11 @@ import { ProjectRepository } from './projects/repository.js';
 import { ProjectHistoryRepository } from './projects/history-repository.js';
 import { ProjectStepRepository } from './projects/step-repository.js';
 import { createMcpApp, type McpApp } from './mcp/app.js';
+import { createHelperRouter } from './mcp/helper-routes.js';
+import { OwnerApprovalRepository } from './mcp/approvals.js';
+import { DirectoryBindingRepository } from './mcp/bindings.js';
+import { BindingChallengeRepository } from './mcp/challenges.js';
+import { McpDeviceRepository } from './mcp/devices.js';
 import { McpClientTokenRepository } from './mcp/tokens.js';
 
 interface RunningServer {
@@ -46,10 +51,45 @@ function startServer(): RunningServer {
   const projects = new ProjectRepository(database);
   const steps = new ProjectStepRepository(database);
   const history = new ProjectHistoryRepository(database);
-  const mcp = config.mcpEnabled
-    ? createMcpApp({ projects, tokens: new McpClientTokenRepository(database), port: config.port, publicOrigin: config.publicOrigin })
+  const tokens = new McpClientTokenRepository(database);
+  // Every device and binding is the application of an owner approval.
+  const approvals = new OwnerApprovalRepository(database);
+  const devices = new McpDeviceRepository(database, approvals);
+  const bindings = new DirectoryBindingRepository(database, approvals);
+  const challenges = new BindingChallengeRepository(database);
+  const helper = config.mcpEnabled
+    ? createHelperRouter({
+        projects,
+        tokens,
+        approvals,
+        devices,
+        bindings,
+        challenges,
+        port: config.port,
+        publicOrigin: config.publicOrigin,
+      })
     : undefined;
-  const server = createApp({ owners, projects, steps, history, mcp, port: config.port, publicOrigin: config.publicOrigin }).listen(
+  const mcp = config.mcpEnabled
+    ? createMcpApp({
+        projects,
+        tokens,
+        devices,
+        bindings,
+        challenges,
+        port: config.port,
+        publicOrigin: config.publicOrigin,
+      })
+    : undefined;
+  const server = createApp({
+    owners,
+    projects,
+    steps,
+    history,
+    mcp,
+    ...(helper !== undefined && { helper }),
+    port: config.port,
+    publicOrigin: config.publicOrigin,
+  }).listen(
     config.port,
     config.host,
   );

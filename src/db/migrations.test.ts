@@ -264,6 +264,241 @@ describe('migration 007', () => {
   });
 });
 
+describe('migration 008', () => {
+  /** One client the approval rows can name. The request key is unique per approval. */
+  function ensureApprovalClient(): void {
+    const existing = database.prepare('SELECT id FROM mcp_client_token WHERE id = ?').get('t-fixture');
+    if (existing !== undefined) {
+      return;
+    }
+    database
+      .prepare('INSERT INTO mcp_client_token (id, client_name, token_hash, issued_at) VALUES (?, ?, ?, ?)')
+      .run('t-fixture', 'Codex', 'c'.repeat(64), '2026-01-02T03:04:05.000Z');
+  }
+
+  /** One approval row, as the owner's decision would leave it. */
+  function insertApproval(id: string, operation: string, decision: string | null): void {
+    ensureApprovalClient();
+    database
+      .prepare(
+        `INSERT INTO mcp_owner_approval
+           (id, operation, payload, fingerprint, summary, created_at, expires_at, decided_at, decision,
+            token_id, request_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        operation,
+        JSON.stringify({ step: id }),
+        'f'.repeat(64),
+        `Zatwierdzenie ${id}`,
+        '2026-01-02T03:04:05.000Z',
+        '2026-01-02T03:34:05.000Z',
+        decision === null ? null : '2026-01-02T03:10:05.000Z',
+        decision,
+        't-fixture',
+        `request-${id}`,
+      );
+  }
+
+  function insertDevice(id: string, approvalId: string, label = 'Mac'): void {
+    database
+      .prepare(
+        `INSERT INTO mcp_device
+           (id, label, key_algorithm, public_key, registered_at, approval_id)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, label, 'ed25519', 'k'.repeat(44), '2026-01-02T03:04:05.000Z', approvalId);
+  }
+
+  it('keeps projects, tokens and history, and starts with no devices or bindings', () => {
+    apply('007');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by, plan, details_text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner', 'Plan', 'Szczegóły');
+    database
+      .prepare('INSERT INTO mcp_client_token (id, client_name, token_hash, issued_at) VALUES (?, ?, ?, ?)')
+      .run('t1', 'Codex', 'a'.repeat(64), '2026-01-02T03:04:05.000Z');
+    database
+      .prepare(
+        `INSERT INTO project_history_entry
+           (id, project_id, original_text, text, version, author_type, author_id, author_name, source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('e1', 'legacy-1', 'Wpis', 'Wpis', 1, 'owner', 'owner', null, 'panel', '2026-01-02T03:04:05.000Z', null);
+
+    apply();
+
+    const row = database
+      .prepare('SELECT id, name, status, plan, details_text FROM projects WHERE id = ?')
+      .get('legacy-1') as Record<string, unknown>;
+    expect(row).toEqual({
+      id: 'legacy-1',
+      name: 'Starszy projekt',
+      status: 'active',
+      plan: 'Plan',
+      details_text: 'Szczegóły',
+    });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM mcp_client_token').get()).toEqual({ count: 1 });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_history_entry').get()).toEqual({ count: 1 });
+
+    // The new tables start empty: migration 008 registers no device of its own.
+    for (const table of [
+      'mcp_owner_approval',
+      'mcp_device',
+      'project_directory_binding',
+      'mcp_binding_challenge',
+    ]) {
+      expect(database.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()).toEqual({ count: 0 });
+    }
+  });
+
+  it('refuses a second active binding for one directory and keeps the superseded row', () => {
+    apply();
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Projekt', 'planned');
+    insertApproval('a1', 'register_device', 'approved');
+    insertDevice('d1', 'a1');
+    insertApproval('a2', 'bind_directory', 'approved');
+    insertApproval('a3', 'bind_directory', 'approved');
+
+    const insert = (id: string, approvalId: string, supersededAt: string | null): void => {
+      database
+        .prepare(
+          `INSERT INTO project_directory_binding
+             (id, project_id, device_id, directory_id, established_at, approval_id, superseded_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, 'p1', 'd1', 'a'.repeat(64), '2026-01-02T03:04:05.000Z', approvalId, supersededAt);
+    };
+
+    insert('b1', 'a2', null);
+    // One active binding per directory: a second active row cannot exist.
+    expect(() => insert('b2', 'a3', null)).toThrow();
+    insert('b2', 'a3', '2026-01-02T04:04:05.000Z');
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_directory_binding').get()).toEqual({
+      count: 2,
+    });
+  });
+
+  it('refuses a device label without text and a directory identity of the wrong length', () => {
+    apply();
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Projekt', 'planned');
+    insertApproval('a1', 'register_device', 'approved');
+    insertApproval('a2', 'bind_directory', 'approved');
+
+    expect(() => insertDevice('d1', 'a1', '   ')).toThrow();
+
+    insertDevice('d1', 'a1');
+
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_directory_binding
+             (id, project_id, device_id, directory_id, established_at, approval_id)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run('b1', 'p1', 'd1', 'short', '2026-01-02T03:04:05.000Z', 'a2'),
+    ).toThrow();
+  });
+
+  it('refuses a device or a binding that names no approval, and one approval used twice', () => {
+    apply();
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Projekt', 'planned');
+    insertApproval('a1', 'register_device', 'approved');
+    insertApproval('a2', 'bind_directory', 'approved');
+
+    // Every device and every binding is one approved decision: an effect without
+    // an approval cannot be stored at all.
+    expect(() => insertDevice('d1', 'no-such-approval')).toThrow();
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO project_directory_binding
+             (id, project_id, device_id, directory_id, established_at, approval_id)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run('b1', 'p1', 'd1', 'a'.repeat(64), '2026-01-02T03:04:05.000Z', 'no-such-approval'),
+    ).toThrow();
+
+    insertDevice('d1', 'a1');
+    // One approval can never authorise two devices.
+    expect(() => insertDevice('d2', 'a1')).toThrow();
+
+    const insertBinding = (id: string, approvalId: string): void => {
+      database
+        .prepare(
+          `INSERT INTO project_directory_binding
+             (id, project_id, device_id, directory_id, established_at, approval_id)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, 'p1', 'd1', 'a'.repeat(64), '2026-01-02T03:04:05.000Z', approvalId);
+    };
+    insertBinding('b1', 'a2');
+    // Nor two bindings.
+    expect(() => insertBinding('b2', 'a2')).toThrow();
+  });
+
+  it('refuses an approval that claims a decision without its time, and an unknown operation', () => {
+    apply();
+
+    ensureApprovalClient();
+    const insert = (id: string, operation: string, decidedAt: string | null, decision: string | null): void => {
+      database
+        .prepare(
+          `INSERT INTO mcp_owner_approval
+             (id, operation, payload, fingerprint, summary, created_at, expires_at, decided_at, decision,
+              token_id, request_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          operation,
+          '{}',
+          'f'.repeat(64),
+          'Zatwierdzenie',
+          '2026-01-02T03:04:05.000Z',
+          '2026-01-02T03:34:05.000Z',
+          decidedAt,
+          decision,
+          't-fixture',
+          `request-${id}`,
+        );
+    };
+
+    // A decision always names when it was made; an undecided row never claims one.
+    expect(() => insert('a1', 'register_device', null, 'approved')).toThrow();
+    expect(() => insert('a2', 'register_device', '2026-01-02T03:10:05.000Z', null)).toThrow();
+    expect(() => insert('a3', 'rotate_token', null, null)).toThrow();
+    expect(() => insert('a4', 'register_device', null, 'maybe')).toThrow();
+
+    insert('a5', 'register_device', null, null);
+    insert('a6', 'bind_directory', '2026-01-02T03:10:05.000Z', 'declined');
+    // One client cannot submit two different requests under the same key.
+    expect(() => insert('a7', 'register_device', null, null)).not.toThrow();
+    expect(() =>
+      database
+        .prepare(
+          `INSERT INTO mcp_owner_approval
+             (id, operation, payload, fingerprint, summary, created_at, expires_at, token_id, request_key)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          'a8',
+          'register_device',
+          '{}',
+          'f'.repeat(64),
+          'Zatwierdzenie',
+          '2026-01-02T03:04:05.000Z',
+          '2026-01-02T03:34:05.000Z',
+          't-fixture',
+          'request-a7',
+        ),
+    ).toThrow();
+  });
+});
+
 describe('migration 005', () => {
   it('keeps projects, field versions and command registers, and adds an empty step order', () => {
     apply('004');

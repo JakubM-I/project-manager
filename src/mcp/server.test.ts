@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -14,19 +14,35 @@ import { prepareMigrations, runMigrations } from '../db/migrations.js';
 import { fingerprintAddStep, readAddStepCommand } from '../projects/step-request.js';
 import { ProjectRepository } from '../projects/repository.js';
 import { ProjectStepRepository } from '../projects/step-repository.js';
+import { ATTESTATION_TTL_MS, encodeAttestation } from './attestation.js';
+import { OwnerApprovalRepository } from './approvals.js';
+import { DirectoryBindingRepository } from './bindings.js';
+import { BindingChallengeRepository } from './challenges.js';
+import { McpDeviceRepository } from './devices.js';
+import { directoryIdentity, generateDeviceKeyPair } from './local-state.js';
 import {
+  GET_CONTEXT_CHALLENGE_TOOL_NAME,
   READ_PROJECT_CARD_TOOL_NAME,
+  READ_PROJECT_CONTEXT_TOOL_NAME,
   SEARCH_PROJECTS_TOOL_NAME,
   createProjectManagerMcpServer,
 } from './server.js';
+import { McpClientTokenRepository } from './tokens.js';
 
 let directory: string;
 let database: SqliteDatabase;
 let projects: ProjectRepository;
 let steps: ProjectStepRepository;
+let tokens: McpClientTokenRepository;
+let approvals: OwnerApprovalRepository;
+let devices: McpDeviceRepository;
+let bindings: DirectoryBindingRepository;
+let challenges: BindingChallengeRepository;
 
 const OWNER = 'owner';
 const NOW = Date.parse('2026-12-15T18:00:00.000Z');
+let approvalTokenId = '';
+let approvalSeq = 0;
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'pm-mcp-server-'));
@@ -34,6 +50,13 @@ beforeEach(() => {
   runMigrations(database, prepareMigrations(resolve(import.meta.dirname, '..', '..', 'migrations')));
   projects = new ProjectRepository(database);
   steps = new ProjectStepRepository(database);
+  tokens = new McpClientTokenRepository(database);
+  approvals = new OwnerApprovalRepository(database);
+  devices = new McpDeviceRepository(database, approvals);
+  bindings = new DirectoryBindingRepository(database, approvals);
+  challenges = new BindingChallengeRepository(database);
+  approvalTokenId = tokens.issue('Owner', NOW).record.id;
+  approvalSeq = 0;
 });
 
 afterEach(() => {
@@ -42,6 +65,31 @@ afterEach(() => {
   }
   rmSync(directory, { recursive: true, force: true });
 });
+
+/**
+ * One request the owner already approved, as the local command would leave it.
+ *
+ * The repositories only apply an approved request, so every fixture has to create
+ * the decision the owner would have made in the trusted interaction.
+ */
+function approve(operation: 'register_device' | 'bind_directory', payload: Record<string, unknown>): string {
+  approvalSeq += 1;
+  const approval = approvals.create({
+    operation,
+    payload,
+    summary: 'Zatwierdzona zmiana w próbie.',
+    nowMs: NOW,
+    tokenId: approvalTokenId,
+    requestKey: `request-${String(approvalSeq).padStart(4, '0')}`,
+  });
+  approvals.decide({
+    approvalId: approval.id,
+    decision: 'approved',
+    expectedFingerprint: approval.fingerprint,
+    nowMs: NOW,
+  });
+  return approval.id;
+}
 
 function createProject(name: string, status: 'planned' | 'active' | 'paused' | 'done', nowMs = NOW): string {
   const outcome = projects.createProject(
@@ -62,20 +110,60 @@ function createProject(name: string, status: 'planned' | 'active' | 'paused' | '
  *
  * It sends the handshake the protocol needs and then one request at a time, so a
  * test reads exactly the wire answer a real client would.
+ *
+ * It also acts as a host: when the server asks this session which directories it
+ * is working in, the client answers with the roots it was opened with. That is
+ * how a real client supplies the trusted directory context, and it is the only
+ * way a test can produce one.
  */
 interface TestClient {
-  request(method: string, params?: Record<string, unknown>): Promise<JSONRPCResponse>;
+  request(
+    method: string,
+    params?: Record<string, unknown>,
+    authInfo?: { tokenId: string },
+  ): Promise<JSONRPCResponse>;
   close(): Promise<void>;
+  /** How many directory-list requests the server sent this session. */
+  rootRequests(): number;
 }
 
+/** The roots this fake host declares: one `file:` URI per directory. */
+function rootUris(directories: readonly string[]): { uri: string; name: string }[] {
+  return directories.map((directory, index) => ({
+    uri: `file://${directory}`,
+    name: `workspace-${index}`,
+  }));
+}
 
-async function connect(): Promise<TestClient> {
-  const server = createProjectManagerMcpServer({ projects });
+async function connect(options: {
+  readonly tokens?: McpClientTokenRepository;
+  readonly devices?: McpDeviceRepository;
+  readonly bindings?: DirectoryBindingRepository;
+  readonly challenges?: BindingChallengeRepository;
+  readonly now?: () => number;
+  /**
+   * The directories this session's host declares.
+   *
+   * Absent means the host declares no roots at all, which is what a client
+   * without workspace configuration does.
+   */
+  readonly roots?: readonly string[];
+} = {}): Promise<TestClient> {
+  const server = createProjectManagerMcpServer({
+    projects,
+    ...(options.tokens !== undefined && { tokens: options.tokens }),
+    ...(options.devices !== undefined && { devices: options.devices }),
+    ...(options.bindings !== undefined && { bindings: options.bindings }),
+    ...(options.challenges !== undefined && { challenges: options.challenges }),
+    ...(options.now !== undefined && { now: options.now }),
+  });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   await clientSide.start();
 
   let nextId = 1;
+  let rootRequestCount = 0;
+  const declaredRoots = rootUris(options.roots ?? []);
   const pending = new Map<number | string, (message: JSONRPCResponse) => void>();
   clientSide.onmessage = (message: JSONRPCMessage) => {
     // A response carries an id and no method; a notification carries a method.
@@ -85,13 +173,42 @@ async function connect(): Promise<TestClient> {
         pending.delete(message.id);
         settle(message as JSONRPCResponse);
       }
+      return;
+    }
+
+    // A request from the server names a method and carries an id. The host answers
+    // the directory listing with what it was opened with, and refuses anything
+    // else it does not implement.
+    if ('method' in message && 'id' in message && message.id !== null && message.id !== undefined) {
+      const requestId = message.id;
+      if (message.method === 'roots/list') {
+        rootRequestCount += 1;
+        void clientSide.send({
+          jsonrpc: '2.0',
+          id: requestId,
+          result: { roots: declaredRoots },
+        });
+        return;
+      }
+      void clientSide.send({
+        jsonrpc: '2.0',
+        id: requestId,
+        error: { code: -32601, message: 'Method not found' },
+      });
     }
   };
 
-  const send = (message: JSONRPCRequest): Promise<JSONRPCResponse> =>
+  const send = (message: JSONRPCRequest, authInfo?: { tokenId: string }): Promise<JSONRPCResponse> =>
     new Promise<JSONRPCResponse>((settle, reject) => {
       pending.set(message.id, settle);
-      void clientSide.send(message).catch(reject);
+      void clientSide
+        .send(
+          message,
+          authInfo === undefined
+            ? undefined
+            : { authInfo: { token: authInfo.tokenId, clientId: authInfo.tokenId, scopes: [] } },
+        )
+        .catch(reject);
     });
 
   await send({
@@ -100,20 +217,26 @@ async function connect(): Promise<TestClient> {
     method: 'initialize',
     params: {
       protocolVersion: LATEST_PROTOCOL_VERSION,
-      capabilities: {},
+      // A host that declares roots is one the server may ask which directories
+      // this session is working in; a host that declares none is asked nothing.
+      capabilities: options.roots === undefined ? {} : { roots: { listChanged: false } },
       clientInfo: { name: 'mcp-read-test', version: '0.0.0' },
     },
   });
   await clientSide.send({ jsonrpc: '2.0', method: 'notifications/initialized' });
 
   return {
-    request: (method, params) =>
-      send({
-        jsonrpc: '2.0',
-        id: nextId++,
-        method,
-        ...(params !== undefined && { params }),
-      }),
+    request: (method, params, authInfo) =>
+      send(
+        {
+          jsonrpc: '2.0',
+          id: nextId++,
+          method,
+          ...(params !== undefined && { params }),
+        },
+        authInfo,
+      ),
+    rootRequests: () => rootRequestCount,
     close: async () => {
       await clientSide.close();
       await server.close();
@@ -143,7 +266,7 @@ function resultOf(response: JSONRPCResponse): Record<string, unknown> {
 }
 
 describe('MCP read server', () => {
-  it('publishes exactly the two read tools, both marked read-only', async () => {
+  it('publishes exactly the two read tools when no binding registry is composed', async () => {
     const client = await connect();
     try {
       const listed = await client.request('tools/list');
@@ -378,6 +501,362 @@ describe('MCP read server', () => {
         }),
       );
       expect(unknown['outcome']).toBe('not_found');
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe('MCP binding context tools', () => {
+  /**
+   * One bound directory, one registered device and one authenticated client.
+   *
+   * The directory identity is an opaque hash. The server stores it and does not
+   * recompute it from a path the client declares.
+   */
+  function prepareBinding(projectName = 'Projekt Łąka'): {
+    projectId: string;
+    tokenId: string;
+    privateKey: string;
+    deviceId: string;
+    bindingId: string;
+    directory: string;
+    directoryId: string;
+  } {
+    const projectId = createProject(projectName, 'active');
+    const keys = generateDeviceKeyPair();
+    const registered = devices.register({
+      label: 'Mac',
+      publicKey: keys.publicKey,
+      approvalId: approve('register_device', { label: 'Mac', publicKey: keys.publicKey }),
+      nowMs: NOW,
+    });
+    if (registered.result !== 'registered') {
+      throw new Error('the device was not registered');
+    }
+
+    // A directory of its own per binding, so two fixtures cannot share an identity.
+    const workspace = join(directory, `workspace-${registered.device.id}`);
+    mkdirSync(workspace, { recursive: true });
+    const directoryId = directoryIdentity(workspace, registered.device.id);
+
+    const established = bindings.establish({
+      projectId,
+      deviceId: registered.device.id,
+      directoryId,
+      approvalId: approve('bind_directory', {
+        projectId,
+        deviceId: registered.device.id,
+        directoryId,
+      }),
+      nowMs: NOW,
+    });
+    if (established.result !== 'established') {
+      throw new Error('the binding was not established');
+    }
+    const issued = tokens.issue('Codex', NOW);
+
+    return {
+      projectId,
+      tokenId: issued.record.id,
+      privateKey: keys.privateKey,
+      deviceId: registered.device.id,
+      bindingId: established.binding.id,
+      directory: workspace,
+      directoryId,
+    };
+  }
+
+  /** A client whose host declares the given directories for the session. */
+  function boundClient(roots?: readonly string[]): Promise<TestClient> {
+    return connect({
+      tokens,
+      devices,
+      bindings,
+      challenges,
+      now: () => NOW,
+      ...(roots !== undefined && { roots }),
+    });
+  }
+
+  function attestFor(
+    binding: {
+      projectId: string;
+      tokenId: string;
+      privateKey: string;
+      deviceId: string;
+      bindingId: string;
+      directoryId: string;
+    },
+    challenge: string,
+  ): string {
+    return encodeAttestation(
+      {
+        version: 1,
+        purpose: 'read_context',
+        clientTokenId: binding.tokenId,
+        deviceId: binding.deviceId,
+        projectId: binding.projectId,
+        bindingId: binding.bindingId,
+        directoryId: binding.directoryId,
+        challenge,
+        issuedAt: new Date(NOW).toISOString(),
+        expiresAt: new Date(NOW + ATTESTATION_TTL_MS).toISOString(),
+      },
+      Buffer.from(binding.privateKey, 'base64url'),
+    );
+  }
+
+  /** Runs one challenge-and-attestation round and returns the context answer. */
+  async function verifyFor(
+    client: TestClient,
+    binding: { projectId: string; tokenId: string },
+    attestation: string,
+  ): Promise<Record<string, unknown> & { outcome: string }> {
+    return payloadOf(
+      await client.request(
+        'tools/call',
+        { name: READ_PROJECT_CONTEXT_TOOL_NAME, arguments: { projectId: binding.projectId, attestation } },
+        { tokenId: binding.tokenId },
+      ),
+    );
+  }
+
+  async function challengeFor(
+    client: TestClient,
+    binding: { projectId: string; tokenId: string },
+  ): Promise<string> {
+    const answer = payloadOf(
+      await client.request(
+        'tools/call',
+        { name: GET_CONTEXT_CHALLENGE_TOOL_NAME, arguments: { projectId: binding.projectId } },
+        { tokenId: binding.tokenId },
+      ),
+    );
+    return answer['challenge'] as string;
+  }
+
+  it('publishes the challenge and context tools with the binding registries composed', async () => {
+    const client = await boundClient();
+    try {
+      const tools = (resultOf(await client.request('tools/list')) as unknown as {
+        tools: {
+          name: string;
+          annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+        }[];
+      }).tools;
+
+      expect(tools.map((tool) => tool.name).sort()).toEqual([
+        GET_CONTEXT_CHALLENGE_TOOL_NAME,
+        READ_PROJECT_CARD_TOOL_NAME,
+        READ_PROJECT_CONTEXT_TOOL_NAME,
+        SEARCH_PROJECTS_TOOL_NAME,
+      ]);
+      for (const tool of tools) {
+        expect(tool.annotations?.destructiveHint).toBe(false);
+      }
+      // Only the two card reads claim to change nothing at all.
+      const readOnly = tools
+        .filter((tool) => tool.annotations?.readOnlyHint === true)
+        .map((tool) => tool.name)
+        .sort();
+      expect(readOnly).toEqual([READ_PROJECT_CARD_TOOL_NAME, SEARCH_PROJECTS_TOOL_NAME]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('issues a challenge to the authenticated client and confirms a bound directory once', async () => {
+    const binding = prepareBinding();
+    const client = await boundClient([binding.directory]);
+    try {
+      const challengeAnswer = payloadOf(
+        await client.request(
+          'tools/call',
+          { name: GET_CONTEXT_CHALLENGE_TOOL_NAME, arguments: { projectId: binding.projectId } },
+          { tokenId: binding.tokenId },
+        ),
+      );
+      expect(challengeAnswer['outcome']).toBe('ok');
+      const challenge = challengeAnswer['challenge'] as string;
+      expect(challengeAnswer['projectId']).toBe(binding.projectId);
+      expect(challengeAnswer['purpose']).toBe('read_context');
+      // Asking proves nothing on its own: the challenge is not a credential and
+      // no project data travels with it.
+      expect(challengeAnswer['project']).toBeUndefined();
+
+      const attestation = attestFor(binding, challenge);
+      const verified = await verifyFor(client, binding, attestation);
+      expect(verified['outcome']).toBe('ok');
+      expect(verified['verified']).toBe(true);
+      expect(verified['verificationMethod']).toBe('local_directory');
+      expect(verified['context']).toMatchObject({
+        card: { id: binding.projectId, name: 'Projekt Łąka', status: 'active' },
+        binding: { bindingId: binding.bindingId, directoryId: binding.directoryId },
+        device: { label: 'Mac' },
+      });
+      expect(verified['context']).not.toHaveProperty('sessionRoot');
+      expect(JSON.stringify(verified)).not.toContain(binding.directory);
+      // The server does not ask the client which directories the session has open.
+      expect(client.rootRequests()).toBe(0);
+
+      // The same credential cannot confirm a second read.
+      const replay = await verifyFor(client, binding, attestation);
+      expect(replay).toMatchObject({ outcome: 'unverified', verified: false, reason: 'challenge_used' });
+      // No project data travels with an unverified answer.
+      expect(replay['context']).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('verifies a signed binding even when the client declares no roots or a different directory', async () => {
+    const binding = prepareBinding();
+    const elsewhere = join(directory, 'somewhere-else');
+    mkdirSync(elsewhere, { recursive: true });
+
+    for (const roots of [[], [elsewhere], undefined] as const) {
+      const client = roots === undefined
+        ? await connect({ tokens, devices, bindings, challenges, now: () => NOW })
+        : await boundClient(roots);
+      try {
+        const challenge = await challengeFor(client, binding);
+        const answer = await verifyFor(client, binding, attestFor(binding, challenge));
+        expect(answer['verified']).toBe(true);
+        expect(answer['verificationMethod']).toBe('local_directory');
+        expect(answer['context']).not.toHaveProperty('sessionRoot');
+        expect(client.rootRequests()).toBe(0);
+      } finally {
+        await client.close();
+      }
+    }
+  });
+
+  it('answers a read without a credential as unverified while the card read still works', async () => {
+    const binding = prepareBinding();
+    const client = await boundClient([binding.directory]);
+    try {
+      const unverified = payloadOf(
+        await client.request(
+          'tools/call',
+          { name: READ_PROJECT_CONTEXT_TOOL_NAME, arguments: { projectId: binding.projectId } },
+          { tokenId: binding.tokenId },
+        ),
+      );
+      expect(unverified).toMatchObject({ outcome: 'unverified', verified: false, reason: 'no_credential' });
+
+      // The documented read of the source card by id stays available.
+      const card = payloadOf(
+        await client.request(
+          'tools/call',
+          { name: READ_PROJECT_CARD_TOOL_NAME, arguments: { projectId: binding.projectId } },
+          { tokenId: binding.tokenId },
+        ),
+      );
+      expect(card['outcome']).toBe('ok');
+      expect((card['project'] as Record<string, unknown>)['id']).toBe(binding.projectId);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('refuses a challenge and a context read from a client the value was not issued to', async () => {
+    const binding = prepareBinding();
+    const other = tokens.issue('Cursor', NOW);
+    const client = await boundClient([binding.directory]);
+    try {
+      const challengeAnswer = payloadOf(
+        await client.request(
+          'tools/call',
+          { name: GET_CONTEXT_CHALLENGE_TOOL_NAME, arguments: { projectId: binding.projectId } },
+          { tokenId: binding.tokenId },
+        ),
+      );
+      const attestation = attestFor(binding, challengeAnswer['challenge'] as string);
+
+      // The credential names the first client's token, so the second client's
+      // session cannot use it.
+      const refused = payloadOf(
+        await client.request(
+          'tools/call',
+          {
+            name: READ_PROJECT_CONTEXT_TOOL_NAME,
+            arguments: { projectId: binding.projectId, attestation },
+          },
+          { tokenId: other.record.id },
+        ),
+      );
+      // The challenge is bound to the client that asked for it, so the second
+      // client's session cannot even resolve it: it answers exactly as a value
+      // that was never issued.
+      expect(refused).toMatchObject({ outcome: 'unverified', reason: 'challenge_unknown' });
+      expect(refused['context']).toBeUndefined();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('refuses a challenge for an unknown project without creating a binding', async () => {
+    const client = await boundClient();
+    const issued = tokens.issue('Codex', NOW);
+    try {
+      const missing = payloadOf(
+        await client.request(
+          'tools/call',
+          { name: GET_CONTEXT_CHALLENGE_TOOL_NAME, arguments: { projectId: 'no-such-project' } },
+          { tokenId: issued.record.id },
+        ),
+      );
+      expect(missing).toMatchObject({ outcome: 'not_found' });
+      expect(missing['challenge']).toBeUndefined();
+      expect(bindings.list()).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('refuses a context read with no authenticated client at all', async () => {
+    const binding = prepareBinding();
+    const client = await boundClient([binding.directory]);
+    try {
+      // A transport that carries no authentication cannot confirm a binding,
+      // because no client is named by the challenge it would answer.
+      const answer = payloadOf(
+        await client.request('tools/call', {
+          name: READ_PROJECT_CONTEXT_TOOL_NAME,
+          arguments: { projectId: binding.projectId, attestation: 'pmb1.anything.anything' },
+        }),
+      );
+      expect(answer).toMatchObject({ outcome: 'unverified', reason: 'no_credential' });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('refuses a malformed argument before it attempts a verification', async () => {
+    const binding = prepareBinding();
+    const client = await boundClient([binding.directory]);
+    try {
+      const blank = payloadOf(
+        await client.request(
+          'tools/call',
+          { name: READ_PROJECT_CONTEXT_TOOL_NAME, arguments: { projectId: '  ', attestation: 'x' } },
+          { tokenId: binding.tokenId },
+        ),
+      );
+      expect(blank['outcome']).toBe('invalid_input');
+
+      // A value that is not a string cannot be read as a credential at all, so
+      // the declared schema refuses it instead of the handler attempting one.
+      const wrongType = await client.request(
+        'tools/call',
+        { name: READ_PROJECT_CONTEXT_TOOL_NAME, arguments: { projectId: binding.projectId, attestation: 42 } },
+        { tokenId: binding.tokenId },
+      );
+      const refused =
+        ('error' in wrongType && wrongType.error !== undefined) ||
+        ('result' in wrongType && (wrongType.result as { isError?: boolean }).isError === true);
+      expect(refused).toBe(true);
     } finally {
       await client.close();
     }

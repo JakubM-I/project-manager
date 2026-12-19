@@ -14,6 +14,9 @@ import { toWebRequest } from '@modelcontextprotocol/node';
 import type { ProjectRepository } from '../projects/repository.js';
 import { createMcpGuard, readAuthenticatedClient } from './guard.js';
 import { createProjectManagerMcpServer } from './server.js';
+import type { DirectoryBindingRepository } from './bindings.js';
+import type { BindingChallengeRepository } from './challenges.js';
+import type { McpDeviceRepository } from './devices.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
 
 /** Path this endpoint answers on, inside the ordinary application process. */
@@ -84,8 +87,19 @@ function authInfoOf(client: AuthenticatedMcpClient): AuthInfo {
 export interface McpAppOptions {
   readonly projects: ProjectRepository;
   readonly tokens: McpClientTokenRepository;
+  /**
+   * Device, binding and challenge registries.
+   *
+   * Absent in a composition that serves only the card reads, which keeps the
+   * MCP transport out of a build or a check that does not need bindings.
+   */
+  readonly devices?: McpDeviceRepository;
+  readonly bindings?: DirectoryBindingRepository;
+  readonly challenges?: BindingChallengeRepository;
   readonly port: number;
   readonly publicOrigin?: string;
+  /** Clock override for deterministic checks. */
+  readonly now?: () => number;
 }
 
 export interface McpApp {
@@ -99,15 +113,24 @@ export interface McpApp {
  *
  * The 2026-07-28 leg is the SDK entry with its per-request envelope. The 2025 leg
  * is a sessionful transport held here, because a 2025 client expects a session id
- * across the calls of one conversation. Both legs serve the same two read tools
- * from the same factory, so the two eras cannot describe a project differently.
+ * across the calls of one conversation. Both legs serve the same read tools (the
+ * two card reads, and the challenge and context pair whenever the binding
+ * registries are composed) from the same factory, so the two eras cannot describe
+ * a project or a binding differently.
  *
  * Every `/mcp` request passes the Host, Origin and Bearer guard before its body is
  * parsed and before the SDK sees it, and the legacy leg repeats the client check
  * against the session's owner.
  */
 export function createMcpApp(options: McpAppOptions): McpApp {
-  const dependencies = { projects: options.projects };
+  const dependencies: Parameters<typeof createProjectManagerMcpServer>[0] = {
+    projects: options.projects,
+    tokens: options.tokens,
+    ...(options.devices !== undefined && { devices: options.devices }),
+    ...(options.bindings !== undefined && { bindings: options.bindings }),
+    ...(options.challenges !== undefined && { challenges: options.challenges }),
+    ...(options.now !== undefined && { now: options.now }),
+  };
   const sessions = new Map<string, LegacySession>();
 
   const modernHandler = createMcpHandler(() => createProjectManagerMcpServer(dependencies), {
