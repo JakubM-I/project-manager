@@ -1,12 +1,34 @@
-import { fromJsonSchema, McpServer, type CallToolResult, type ServerContext } from '@modelcontextprotocol/server';
+import { randomBytes } from 'node:crypto';
+import {
+  createRequestStateCodec,
+  fromJsonSchema,
+  McpServer,
+  type CallToolResult,
+  type RequestStateCodec,
+  type ServerContext,
+} from '@modelcontextprotocol/server';
+import type { SqliteDatabase } from '../db/database.js';
+import type { ProjectHistoryRepository } from '../projects/history-repository.js';
 import type { ProjectRepository } from '../projects/repository.js';
 import { PROJECT_SEARCH_LIMIT, readSearchFragment } from '../projects/search.js';
+import type { ProjectStepRepository } from '../projects/step-repository.js';
 import type { DirectoryBindingRepository } from './bindings.js';
 import type { BindingChallengeRepository } from './challenges.js';
 import { LOCAL_DIRECTORY_VERIFICATION, readVerifiedContext, type ContextFailure, type ContextReadAnswer } from './context.js';
 import type { McpDeviceRepository } from './devices.js';
 import { projectCardAnswer, readProjectId } from './read.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
+import { writeChallengePurpose, type WriteDependencies } from './write.js';
+import { WriteConfirmationRepository, WRITE_CONFIRMATION_TTL_MS } from './write-confirmations.js';
+import {
+  APPEND_HISTORY_TOOL_NAME,
+  COMPLETE_STEP_TOOL_NAME,
+  GET_WRITE_CHALLENGE_TOOL_NAME,
+  SET_PROJECT_STATUS_TOOL_NAME,
+  UPDATE_CURRENT_STATE_TOOL_NAME,
+  handleWriteTool,
+  type PendingWriteState,
+} from './write-tools.js';
 
 /** Names of the two read tools this endpoint publishes. */
 export const SEARCH_PROJECTS_TOOL_NAME = 'search_projects';
@@ -407,22 +429,56 @@ export function createProjectManagerMcpServer(options: {
   readonly devices?: McpDeviceRepository;
   readonly bindings?: DirectoryBindingRepository;
   readonly challenges?: BindingChallengeRepository;
+  readonly history?: ProjectHistoryRepository;
+  readonly steps?: ProjectStepRepository;
+  readonly database?: SqliteDatabase;
+  readonly confirmations?: WriteConfirmationRepository;
+  readonly requestStateCodec?: RequestStateCodec<PendingWriteState>;
   readonly now?: () => number;
 }): McpServer {
+  const writesEnabled =
+    options.tokens !== undefined &&
+    options.devices !== undefined &&
+    options.bindings !== undefined &&
+    options.challenges !== undefined &&
+    options.history !== undefined &&
+    options.steps !== undefined &&
+    options.database !== undefined;
+  const requestStateCodec =
+    options.requestStateCodec ??
+    (writesEnabled
+      ? createRequestStateCodec<PendingWriteState>({
+          key: randomBytes(32),
+          ttlSeconds: Math.ceil(WRITE_CONFIRMATION_TTL_MS / 1000) + 300,
+          bind: (ctx) => ctx.http?.authInfo?.clientId ?? '',
+        })
+      : undefined);
+
   const server = new McpServer(
     { name: 'project-manager', version: '0.1.0' },
     {
       instructions: [
-        'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
+        writesEnabled
+          ? 'Project Manager udostępnia odczyt rejestru oraz kontrolowane zapisy postępu.'
+          : 'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
         'Użyj search_projects, żeby odnaleźć projekt po fragmencie nazwy (wielkość liter nie ma znaczenia, a znaki diakrytyczne muszą się zgadzać),',
         'a potem read_project_card z dokładnym ID — także długim i bez zmian — żeby odczytać jego status, bieżący stan, opis, plan,',
-        'szczegóły i linki, kroki, następny krok i historię.',
+        'szczegóły i linki, kroki z wersjami, następny krok, historię oraz wersje bieżącego stanu i statusu.',
         'Wynik wyszukiwania z wieloma dopasowaniami nie wskazuje projektu samodzielnie.',
         'Gdy katalog roboczy ma powiązanie zatwierdzone przez właściciela, get_context_challenge wskazuje wyzwanie dla projektu,',
         'a read_project_context przyjmuje poświadczenie podpisane lokalnie przez urządzenie właściciela dla tego wyzwania.',
         'Zweryfikowany wynik oznacza powiązanie katalogu (verificationMethod local_directory), nie tożsamość rozmowy.',
         'Bez takiego poświadczenia projekt nadal da się odczytać po ID przez read_project_card, ale nie jest to zweryfikowane powiązanie.',
-      ].join(' '),
+        writesEnabled
+          ? 'Zapis w powiązanym katalogu: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state albo complete_project_step. Zmiana statusu i każdy zapis w projekcie wstrzymanym lub zakończonym wymagają formularza MCP. Tryb propose prosi właściciela o wskazanie karty i konkretnej zmiany bez tworzenia powiązania.'
+          : '',
+      ]
+        .filter((part) => part.length > 0)
+        .join(' '),
+      ...(requestStateCodec !== undefined && {
+        requestState: { verify: requestStateCodec.verify },
+        inputRequired: { roundTimeoutMs: WRITE_CONFIRMATION_TTL_MS + 300_000 },
+      }),
     },
   );
 
@@ -479,6 +535,199 @@ export function createProjectManagerMcpServer(options: {
       async (rawArguments, serverContext) =>
         readContext({ ...context, projects: options.projects }, rawArguments, serverContext),
     );
+  }
+
+  if (
+    writesEnabled &&
+    options.tokens !== undefined &&
+    options.devices !== undefined &&
+    options.bindings !== undefined &&
+    options.challenges !== undefined &&
+    options.history !== undefined &&
+    options.steps !== undefined &&
+    options.database !== undefined &&
+    requestStateCodec !== undefined
+  ) {
+    const now = options.now ?? Date.now;
+    const confirmations = options.confirmations ?? new WriteConfirmationRepository(options.database);
+    const writeDeps: WriteDependencies = {
+      database: options.database,
+      projects: options.projects,
+      history: options.history,
+      steps: options.steps,
+      tokens: options.tokens,
+      devices: options.devices,
+      bindings: options.bindings,
+      challenges: options.challenges,
+      confirmations,
+      now,
+    };
+
+    server.registerTool(
+      GET_WRITE_CHALLENGE_TOOL_NAME,
+      {
+        title: 'Poproś o wyzwanie zapisu',
+        description:
+          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, update_current_state, complete_step, set_project_status. Wyzwanie odczytu nie autoryzuje zapisu.',
+        inputSchema: fromJsonSchema({
+          type: 'object',
+          properties: {
+            projectId: {
+              type: 'string',
+              minLength: 1,
+              description: 'Dokładne ID projektu, bez przycinania.',
+            },
+            purpose: {
+              type: 'string',
+              enum: ['append_history', 'update_current_state', 'complete_step', 'set_project_status'],
+              description: 'Cel zapisu, który lokalny pomocnik podpisze.',
+            },
+          },
+          required: ['projectId', 'purpose'],
+          additionalProperties: false,
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (rawArguments, serverContext) => {
+        const projectId = readProjectId(readStringArgument(rawArguments, 'projectId'));
+        const purpose = writeChallengePurpose(readStringArgument(rawArguments, 'purpose'));
+        if (projectId === undefined || purpose === undefined) {
+          return failure('invalid_input', 'projectId and a write purpose are required');
+        }
+        const client = clientFromContext(serverContext, options.tokens as McpClientTokenRepository);
+        if (client === undefined) {
+          return failure('unavailable', 'this request carries no authenticated client, so no challenge can be issued to it');
+        }
+        const challenge = options.challenges?.issue({
+          tokenId: client.tokenId,
+          projectId,
+          purpose,
+          nowMs: now(),
+        });
+        if (challenge === undefined) {
+          return failure('not_found', `no project has the id "${projectId}"`);
+        }
+        return success({
+          challenge: challenge.challenge,
+          projectId: challenge.projectId,
+          purpose: challenge.purpose,
+          issuedAt: challenge.issuedAt,
+          expiresAt: challenge.expiresAt,
+          next:
+            'From the conversation directory, run: node <project-manager>/dist/mcp-device.js attest --challenge <challenge>. Then pass the attestation to the matching write tool.',
+        });
+      },
+    );
+
+    const writeTools: {
+      readonly name: string;
+      readonly operation: 'append_history' | 'update_current_state' | 'complete_step' | 'set_project_status';
+      readonly title: string;
+      readonly description: string;
+      readonly schema: Record<string, unknown>;
+    }[] = [
+      {
+        name: APPEND_HISTORY_TOOL_NAME,
+        operation: 'append_history',
+        title: 'Dopisz wpis historii',
+        description:
+          'Dopisuje wpis historii do dokładnego ID projektu. W projekcie planowanym lub aktywnym z ważnym poświadczeniem zapis jest samodzielny. Wymaga klucza ponowienia. Tryb propose prosi właściciela o formularz i nie tworzy powiązania.',
+        schema: {
+          type: 'object',
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 1 },
+            text: { type: 'string', minLength: 1 },
+            attestation: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['bound', 'propose'] },
+          },
+          required: ['projectId', 'idempotencyKey', 'text'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: UPDATE_CURRENT_STATE_TOOL_NAME,
+        operation: 'update_current_state',
+        title: 'Zaktualizuj bieżący stan',
+        description:
+          'Zapisuje bieżący stan na podstawie oczekiwanej wersji pola. Konflikt zwraca aktualną wartość i wersję. Samodzielny zapis wymaga powiązania i statusu planowany lub w realizacji.',
+        schema: {
+          type: 'object',
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 1 },
+            value: { type: ['string', 'null'] },
+            expectedVersion: { type: 'integer', minimum: 0 },
+            attestation: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['bound', 'propose'] },
+          },
+          required: ['projectId', 'idempotencyKey', 'value', 'expectedVersion'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: COMPLETE_STEP_TOOL_NAME,
+        operation: 'complete_step',
+        title: 'Oznacz krok jako wykonany',
+        description:
+          'Oznacza istniejący krok jako wykonany po jego stałym ID i wersji, niezależnie od kolejności. Ponowne otwarcie albo stara wersja daje konflikt.',
+        schema: {
+          type: 'object',
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 1 },
+            stepId: { type: 'string', minLength: 1 },
+            expectedVersion: { type: 'integer', minimum: 0 },
+            attestation: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['bound', 'propose'] },
+          },
+          required: ['projectId', 'idempotencyKey', 'stepId', 'expectedVersion'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: SET_PROJECT_STATUS_TOOL_NAME,
+        operation: 'set_project_status',
+        title: 'Zmień status projektu',
+        description:
+          'Proponuje zmianę statusu. Każda zmiana statusu wymaga formularza MCP, także wznowienie. Bez zaakceptowanej decyzji nic nie jest zapisywane.',
+        schema: {
+          type: 'object',
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 1 },
+            status: { type: 'string', enum: ['planned', 'active', 'paused', 'done'] },
+            expectedVersion: { type: 'integer', minimum: 0 },
+            attestation: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['bound', 'propose'] },
+          },
+          required: ['projectId', 'idempotencyKey', 'status', 'expectedVersion'],
+          additionalProperties: false,
+        },
+      },
+    ];
+
+    for (const tool of writeTools) {
+      server.registerTool(
+        tool.name,
+        {
+          title: tool.title,
+          description: tool.description,
+          inputSchema: fromJsonSchema(tool.schema),
+          annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+        },
+        async (rawArguments, serverContext) =>
+          handleWriteTool({
+            deps: writeDeps,
+            client: clientFromContext(serverContext, options.tokens as McpClientTokenRepository),
+            operation: tool.operation,
+            rawArguments,
+            ctx: serverContext,
+            capabilities: server.server.getClientCapabilities(),
+            requestStateCodec,
+          }),
+      );
+    }
   }
 
   return server;

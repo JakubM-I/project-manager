@@ -594,3 +594,53 @@ describe('migration 005', () => {
     ).toThrow();
   });
 });
+
+describe('migration 009', () => {
+  it('keeps earlier writes, authors, commands and active bindings', () => {
+    apply('008');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner');
+    database
+      .prepare(
+        `INSERT INTO project_field_version (project_id, field, version, updated_at, updated_by)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run('legacy-1', 'current_state', 1, '2026-01-02T03:05:00.000Z', 'owner');
+    database
+      .prepare(
+        `INSERT INTO project_history_entry
+           (id, project_id, original_text, text, version, author_type, author_id, author_name, source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('e1', 'legacy-1', 'Wpis', 'Wpis', 1, 'agent', 'token-1', 'Codex', 'mcp', '2026-01-02T03:06:00.000Z', null);
+    database
+      .prepare('INSERT INTO mcp_client_token (id, client_name, token_hash, issued_at) VALUES (?, ?, ?, ?)')
+      .run('t1', 'Codex', 'a'.repeat(64), '2026-01-02T03:04:05.000Z');
+
+    apply();
+
+    expect(
+      database.prepare('SELECT current_state FROM projects WHERE id = ?').get('legacy-1'),
+    ).toEqual({ current_state: 'Stan' });
+    expect(
+      database
+        .prepare(
+          'SELECT version, updated_by, updated_by_type, updated_by_name FROM project_field_version WHERE project_id = ? AND field = ?',
+        )
+        .get('legacy-1', 'current_state'),
+    ).toEqual({
+      version: 1,
+      updated_by: 'owner',
+      updated_by_type: 'owner',
+      updated_by_name: null,
+    });
+    expect(
+      database.prepare('SELECT author_type, author_name FROM project_history_entry WHERE id = ?').get('e1'),
+    ).toEqual({ author_type: 'agent', author_name: 'Codex' });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM mcp_client_token').get()).toEqual({ count: 1 });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM mcp_write_confirmation').get()).toEqual({ count: 0 });
+  });
+});

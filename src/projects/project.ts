@@ -63,6 +63,10 @@ export interface ProjectFieldVersion {
   readonly version: number;
   readonly updatedAt: string | null;
   readonly updatedBy: string | null;
+  /** Stored author type of the last write, or `null` when the record names none. */
+  readonly updatedByType: 'owner' | 'agent' | null;
+  /** Agent client name of the last write, or `null` for the owner and older rows. */
+  readonly updatedByName: string | null;
 }
 
 export type ProjectFieldVersions = Record<ProjectField, ProjectFieldVersion>;
@@ -198,11 +202,11 @@ export interface ProjectDashboardView {
  */
 export function initialFieldVersions(): ProjectFieldVersions {
   return {
-    name: { version: 0, updatedAt: null, updatedBy: null },
-    description: { version: 0, updatedAt: null, updatedBy: null },
-    currentState: { version: 0, updatedAt: null, updatedBy: null },
-    plan: { version: 0, updatedAt: null, updatedBy: null },
-    details: { version: 0, updatedAt: null, updatedBy: null },
-    status: { version: 0, updatedAt: null, updatedBy: null },
+    name: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
+    description: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
+    currentState: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
+    plan: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
+    details: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
+    status: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
   };
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefO
 import { AlertTriangle, Check, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
 import type { ProjectCardView, ProjectStepView } from '../api';
 import { formatUpdatedAt } from '../format';
-import { OwnerTag } from './OwnerTag';
+import { StoredAuthorTag } from './StoredAuthorTag';
 import { STEP_TEXT_MAX_CHARACTERS, countCharacters } from './stepEditing';
 import type { StepEditing, StepEditPhase } from './useStepEditing';
 
@@ -301,7 +301,14 @@ function StepRowEditor({
           <div className="pm-step__conflict-card">
             <p className="pm-step__conflict-label">
               <span>Nowsza wersja</span>
-              {step.updatedBy !== null && <OwnerTag compact authorId={step.updatedBy} />}
+              {step.updatedBy !== null && (
+                <StoredAuthorTag
+                  compact
+                  id={step.updatedBy}
+                  type={step.updatedByType}
+                  name={step.updatedByName}
+                />
+              )}
               {serverTime !== null && (
                 <time dateTime={step.updatedAt ?? undefined}>{serverTime}</time>
               )}
@@ -577,7 +584,12 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
                     {isNext && !isEditing && <span className="pm-step__badge">Następny</span>}
                     {step.state === 'done' && step.doneBy !== null && !isEditing && (
                       <span className="pm-step__author">
-                        <OwnerTag compact authorId={step.doneBy} />
+                        <StoredAuthorTag
+                          compact
+                          id={step.doneBy}
+                          type={step.doneByType}
+                          name={step.doneByName}
+                        />
                       </span>
                     )}
                     {!isEditing && (

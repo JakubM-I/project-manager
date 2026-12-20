@@ -145,6 +145,10 @@ describe('MCP project read', () => {
       steps: card.steps,
       stepList: card.stepList,
       history: card.history,
+      versions: {
+        currentState: card.versions.currentState.version,
+        status: card.versions.status.version,
+      },
     });
 
     // The documented read: the next open step, the progress and the order.
@@ -162,8 +166,13 @@ describe('MCP project read', () => {
       source: 'panel',
       lastCorrection: { version: 2, author: { type: 'owner', id: OWNER } },
     });
-    // The answer carries no editing machinery the agent does not use.
-    expect(answer).not.toHaveProperty('versions');
+    // The write tools need the versions of the fields they may change. The
+    // order version stays a panel concern: completing a step names the step id.
+    expect(answer.versions).toEqual({
+      currentState: card.versions.currentState.version,
+      status: card.versions.status.version,
+    });
+    expect(answer.stepList.every((step) => typeof step.version === 'number')).toBe(true);
     expect(answer).not.toHaveProperty('stepOrder');
   });
 

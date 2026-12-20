@@ -306,6 +306,15 @@ export class ProjectHistoryRepository {
    * correction. The author type, the source and the time come from the caller,
    * which derives them from the authenticated context — never from the body.
    */
+  /** The stored fingerprint of one add command, or `undefined` when the key is unused. */
+  findAddCommand(
+    ownerId: string,
+    idempotencyKey: string,
+  ): { readonly fingerprint: string } | undefined {
+    const existing = this.readCommand(ownerId, ADD_HISTORY_ENTRY_OPERATION, idempotencyKey);
+    return existing === undefined ? undefined : { fingerprint: existing.request_fingerprint };
+  }
+
   addEntry(
     ownerId: string,
     idempotencyKey: string,

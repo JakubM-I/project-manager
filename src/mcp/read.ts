@@ -32,6 +32,14 @@ export interface McpProjectCardAnswer {
   readonly stepList: readonly ProjectStepView[];
   /** The history, newest entry first, with the current content of each entry. */
   readonly history: readonly ProjectHistoryEntryView[];
+  /**
+   * Versions a later write must present. Added beside the earlier fields so an
+   * existing reader still sees the same card values.
+   */
+  readonly versions: {
+    readonly currentState: number;
+    readonly status: number;
+  };
 }
 
 /**
@@ -77,5 +85,9 @@ export function projectCardAnswer(card: ProjectCardView): McpProjectCardAnswer {
     steps: card.steps,
     stepList: [...card.stepList],
     history: [...card.history],
+    versions: {
+      currentState: card.versions.currentState.version,
+      status: card.versions.status.version,
+    },
   };
 }

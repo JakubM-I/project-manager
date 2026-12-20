@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-19
+updated: 2026-12-20
 related:
   - docs/project/implementation-plan.md
 ---
@@ -384,3 +384,94 @@ related:
 - Downstream implications: applied
 - Impact and action: M-004-TASK-003 może korzystać ze zweryfikowanego powiązania lokalnego jako podstawy zwykłych zapisów, nadal z kontrolą statusu i świeżą operacyjną autoryzacją. Integracja produkcyjna następnych narzędzi wymaga osobnego wdrożenia po odbiorze.
 - Next action: `cc-task-spec` dla M-004-TASK-003.
+
+
+## DL-029 - M-004-TASK-003 / revision 1
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-19
+- Verification evidence: typecheck, produkcyjny build i 211 testów w 22 plikach przeszły. Cztery niezależne próby na osobnej SQLite zakończyły się nieuprawnionym efektem: podmiana proponowanego statusu, podmiana klucza ponowienia, wygaśnięcie pierwotnego dowodu powiązania oraz niezgodna operacja w odpowiedzi formularza (4 błędy na 9 testów celowanej próby).
+- Delivery decision: konieczna korekta w dotychczasowym zakresie punktów 4–6 i kryteriów B–D, w tym atomowa kontrola autoryzacji i decyzji. [Dowody i zakres korekty](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md#verification-result--m-004-task-003--revision-1).
+- Deviations: niezależna kopia źródeł z wersją HEAD niezwiązanego `src/projects/routes.ts`; kontrolowane wywołania serwisu i handlera, nie rzeczywisty klient MCP. Odbiór transportów, panelu, migracji z 008 i izolowanej Zimy odłożono do korekty. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: M-004 pozostaje in-progress; M-004-TASK-004 i publikacja nowych możliwości MCP czekają na zaakceptowaną kontrolę zapisów.
+- Next action: po zatwierdzeniu zakresu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 2.
+
+
+## DL-030 - M-004-TASK-003 / revision 2
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-19
+- Verification evidence: typecheck, build i 224 testy w 22 plikach (pełna próba w izolowanej kopii) przeszły. Cztery błędy DL-029 usunięte; poprawne rollback rezerwacji i efektu przy wymuszonych awariach. Rzeczywisty HTTP/MCP 2026 w trybie propose potwierdził akceptację, odmowę, brak możliwości formularza oraz odmowę innemu tokenowi. Trzy dodatkowe sekwencje ujawniły, że odmowa podmienionego ID lub operacji nie zamyka formularza i stare potwierdzenie nadal umożliwia zapis (serwis w trybie bound, handler i rzeczywiste HTTP/MCP w trybie propose).
+- Delivery decision: wąska korekta R2-C w pierwotnie zatwierdzonym zakresie. [Dowody i zakres](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md#verification-result--m-004-task-003--revision-2).
+- Deviations: niezależna kopia źródeł z HEAD `src/projects/routes.ts`, wydzielone SQLite i lokalny HTTP na losowym porcie; testy nasłuchu wymagały uprawnień poza sandboxem. Typecheck/build w katalogu roboczym. Reszta odbioru (transport 2025, panel, Zima, natywne formularze i pozostałe przypadki A–E) czeka na korektę. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: M-004-TASK-004 i wdrożenie zapisów czekają na odbiór. M-004 pozostaje in-progress.
+- Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 3.
+
+
+## DL-031 - M-004-TASK-003 / revision 3
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-19
+- Verification evidence: typecheck, build i 241 testów w 22 plikach (w tym 9 niezależnych prób) przeszły. Przypadki DL-029 i DL-030 zaliczone, w tym rollback. Dodatkowy rzeczywisty HTTP/MCP 2026 wykazał, że po zaakceptowanej próbie wznowienia formularza ze zmienioną treścią `' '` walidator zwraca `invalid_input`, ale ponowienie pierwotnego żądania z tym samym stanem/odpowiedzią daje `applied` i dodatkowy wpis.
+- Delivery decision: wąska korekta ścieżki walidacji domenowej handlera (w ramach R2-C i rewizji 3). [Dowody i zakres](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md#verification-result--m-004-task-003--revision-3).
+- Deviations: niezależna kopia z HEAD `src/projects/routes.ts`, izolowana SQLite i lokalny HTTP na losowym porcie; testy nasłuchu wymagały uruchomienia poza sandboxem. Typecheck/build w katalogu roboczym. Pozostały odbiór A–E, transport 2025, panel, Zima i natywne formularze czekają na korektę. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: M-004-TASK-004 i wdrożenie zapisów czekają na odbiór, M-004 pozostaje in-progress.
+- Next action: po zatwierdzeniu korekty przez właściciela `cc-task-spec` przygotowuje rewizję 4.
+
+
+## DL-032 - M-004-TASK-003 / revision 4
+
+- Milestone: M-004
+- Outcome: blocked
+- Date: 2026-12-19
+- Verification evidence: typecheck, build i 250 testów w 22 plikach w odrębnej kopii przeszły, w tym 13 niezależnych prób Codexa. Regresje DL-029–031, rollback, rzeczywiste HTTP/MCP 2025 i 2026, akceptacja/odmowa/anulowanie w sterowanym kliencie, dwa klienty i urządzenia, wersje, zmiana powiązania, ponowienie i migracja 008–009 zaliczone. Panel 1440/390 w obu motywach, znaczniki agenta po odwołaniu tokenu, konflikt autora i zwykła edycja właściciela zweryfikowane wizualnie i w SQLite. [Dowody rewizji 4](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md#verification-result--m-004-task-003--revision-4).
+- Delivery decision: lokalne poprawki przeszły; odbiór oczekuje na rzeczywistą świeżą sesję Codex Desktop z powiązanym katalogiem i testową Zimą. Nie stwierdzono podstawy do kolejnego zadania korekcyjnego.
+- Deviations: `src/projects/routes.ts` w wersji HEAD w kopii i paczce; odrębne syntetyczne bazy, lokalny HTTP poza sandboxem i Chrome w tymczasowym profilu. Zrzuty oraz skrypty w ignorowanym `.local-data/verification/m004-task003-r4/`. Przygotowana paczka `.local-data/zima-release/project-manager-zima-write-r4-test.tar.gz`, oddzielny port 3102. Próba zdrowia portu 3102 zwróciła `ECONNREFUSED`. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: właściciel uruchamia testową paczkę na Zimie; Codex kończy kryteria A/E przez natywne MCP i panel, następnie sprząta testowe środowisko. M-004-TASK-004 oraz produkcyjne wdrożenie narzędzi zapisu czekają na odbiór.
+- Next action: wznowić cc-task-verify rewizji 4 po potwierdzeniu gotowości osobnej instancji na Zimie.
+
+
+## DL-033 - M-004-TASK-003 / revision 4 — native acceptance
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-20
+- Verification evidence: izolowana Zima przez HTTPS, rzeczywiste powiązanie i świeża rozmowa Codex Desktop. Trzy automatyczne zapisy, replay i zaakceptowana zmiana statusu przeszły, kontrolna karta B bez zmian. Natomiast trzy próby odrzucenia formularza utworzyły wpisy. Użytkownik potwierdził kliknięcie „Odrzuć” w trzeciej próbie i nieczytelność dwóch checkboxów. Kontrolowany HTTP/MCP 2026 `decline` dał odmowę bez wpisu. Diagnostic proxy odczytał rzeczywistą natywną odpowiedź `action: accept` z samym polem `projectId` i wymusił odmowę testowej mutacji; nie powstał piąty wpis. [Pełny wynik i korekta](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md#verification-result--m-004-task-003--revision-4--native-acceptance).
+- Delivery decision: w ramach kryteriów B/E i punktu 4 potrzeba jednego czytelnego, jawnego wyboru decyzji i wymaganej pozytywnej odpowiedzi formularza wraz z `action: accept`; brak jednoznacznej decyzji blokuje zapis. Zachować R2–R4, zwykłe zapisy i replay. Właściciel zatwierdza korektę przed rewizją 5.
+- Deviations: wyłącznie syntetyczna Zima na porcie 3102. Kontrolowany proxy modyfikował odpowiedź tylko w odrębnej diagnostyce, nie stanowi ona końcowego natywnego odbioru. Metadane decyzji i zrzuty w ignorowanym `.local-data/verification/m004-task003-r4/`. Usunięto tymczasowe konfiguracje MCP i zatrzymano proxy; do wykonania odwołanie testowych poświadczeń i zatrzymanie kontenerów przez właściciela. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: M-004-TASK-004 oraz produkcyjne wdrożenie zapisów czekają na zaakceptowaną kontrolę potwierdzeń; M-004 in-progress.
+- Next action: właściciel zatwierdza korektę; `cc-task-spec` przygotowuje rewizję 5 i po implementacji następuje próbny odbiór.
+
+
+## DL-034 - M-004-TASK-003 / revision 5 — local checks
+
+- Milestone: M-004
+- Outcome: blocked
+- Date: 2026-12-20
+- Verification evidence: typecheck, build i 256 testów w 22 plikach w odrębnej kopii przeszły, w tym 13 niezależnych prób. Rzeczywiste HTTP/MCP 2025 i 2026: wyraźna akceptacja, jawna odmowa, natywne decline/cancel, odmowa wcześniejszego częściowego `accept` z `projectId`, brak pola i niepoprawne wartości bez zapisu; ponowienie odrzuconych decyzji i replay zaliczone. Poprzednie regresje i rollback przeszły. [Wynik rewizji 5](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md#verification-result--m-004-task-003--revision-5--local-checks).
+- Delivery decision: lokalne poprawki przeszły. Odbiór R5-D wymaga faktycznego formularza na poprawionym obrazie testowym Zimy.
+- Deviations: `src/projects/routes.ts` w wersji HEAD w kopii i paczce. Odrębne SQLite, lokalny nasłuch poza sandboxem. Zamiast ponownej rejestracji urządzenia wykorzystamy odrębny testowy wolumen, syntetyczny token i powiązanie R4 z wymianą wyłącznie obrazu testowego; poprzedni kontener zachowany zatrzymany. Przygotowana paczka `.local-data/zima-release/project-manager-zima-write-r5-test.tar.gz`. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: właściciel uruchamia aktualizację testową na Zimie, Codex odbiera natywny formularz i panel, następnie odwołuje testowe poświadczenia i kończy środowisko. M-004 pozostaje in-progress.
+- Next action: wznowić cc-task-verify rewizji 5 po gotowości testowego obrazu Zimy.
+
+
+## DL-035 - M-004-TASK-003 / revision 5 — final acceptance
+
+- Milestone: M-004
+- Outcome: accepted
+- Date: 2026-12-20
+- Verification evidence: 256 testów, typecheck, build, oba transporty, migracja, rollback, konflikt i panel według DL-032/034. Rzeczywisty zweryfikowany `bound` zapis i replay z DL-033. R5 native Codex Desktop na izolowanej Zimie w trybie `propose`: jawna odmowa `declined`, jawna akceptacja `accepted/applied`, replay, przycisk „Odrzuć” w poprawnie powtórzonej próbie `declined`, bez wpisu. Właściciel potwierdził omyłkową akceptację pierwszej próby stopki; niezależny rejestr, odczyt MCP i panel pokazały 6 wpisów A (jedna jawna akceptacja R5 i jedna omyłkowa akceptacja R5), kontrolna B bez zmian. Testowe urządzenie/token odwołane, kontenery zatrzymane, lokalne poświadczenia usunięte; produkcja 200. [Wynik końcowy](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md#verification-result--m-004-task-003--revision-5--final-acceptance).
+- Delivery decision: spełniono A–E i R2–R5, domknięto DL-029–034. Przyjęto rewizję 5 na `dev`.
+- Deviations: R5 wymieniło obraz odrębnej instancji, zachowując syntetyczne dane. Zmiana lokalnej tożsamości katalogu wymagałaby kolejnego jawnego powiązania, dlatego powtórkę samego chronionego formularza wykonano w przewidzianym trybie `propose`, przy wcześniejszym zweryfikowanym przebiegu `bound` i pełnych regresjach obu trybów. Lokalna zmiana `src/projects/routes.ts` poza zadaniem, wyłączona z paczek i checkpointu. Produkcji nie zmieniano.
+- Downstream implications: applied
+- Impact and action: M-004-TASK-004 może korzystać z atomowego, jednoznacznego mechanizmu potwierdzeń, zapisu i replay. Wdrożenie produkcyjne nowych narzędzi MCP po odbiorze należy do Codexa; M-004 pozostaje in-progress.
+- Next action: `cc-task-spec` dla M-004-TASK-004.

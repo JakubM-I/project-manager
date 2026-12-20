@@ -31,7 +31,13 @@ export const ATTESTATION_TTL_MS = 2 * 60_000;
 export const ATTESTATION_MAX_CHARACTERS = 8192;
 
 /** The fixed purposes a credential can be signed for. */
-export const ATTESTATION_PURPOSES = ['read_context'] as const;
+export const ATTESTATION_PURPOSES = [
+  'read_context',
+  'append_history',
+  'update_current_state',
+  'complete_step',
+  'set_project_status',
+] as const;
 
 export type AttestationPurpose = (typeof ATTESTATION_PURPOSES)[number];
 

@@ -3,7 +3,7 @@ import { AlertTriangle, Check, Link2, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { ProjectDetails, ProjectFieldValue, ProjectStatus } from '../api';
 import { PROJECT_STATUSES } from '../api';
 import { formatUpdatedAt } from '../format';
-import { OwnerTag } from './OwnerTag';
+import { StoredAuthorTag } from './StoredAuthorTag';
 import { StatusBadge } from './StatusBadge';
 import { CardValue, FIELD_LABELS } from './CardValue';
 import {
@@ -33,6 +33,8 @@ interface FieldSurfaceProps {
   readonly savedValue: DraftValue | ProjectFieldValue;
   /** The author of the last write to this field, or `null` when never written. */
   readonly author: string | null;
+  readonly authorType?: 'owner' | 'agent' | null;
+  readonly authorName?: string | null;
   /** The time of the last write, or `null` when never written. */
   readonly updatedAt: string | null;
   /** Whether the saved value may show the section's approved empty sentence. */
@@ -87,9 +89,13 @@ function Counter({ value, max }: { value: string; max: number }): ReactElement {
  */
 function FieldMetaLine({
   author,
+  authorType,
+  authorName,
   updatedAt,
 }: {
   author: string | null;
+  authorType?: 'owner' | 'agent' | null;
+  authorName?: string | null;
   updatedAt: string | null;
 }): ReactElement | null {
   const time = formatUpdatedAt(updatedAt);
@@ -98,7 +104,7 @@ function FieldMetaLine({
   }
   return (
     <p className="pm-field-meta">
-      <OwnerTag compact authorId={author} />
+      <StoredAuthorTag compact id={author} type={authorType} name={authorName} />
       <span aria-hidden="true">·</span>
       <time dateTime={updatedAt ?? undefined}>{time}</time>
     </p>
@@ -202,6 +208,8 @@ export function FieldBody({
           label={label}
           serverValue={draft.phase.server.value}
           serverAuthor={draft.phase.server.version.updatedBy}
+          serverAuthorType={draft.phase.server.version.updatedByType}
+          serverAuthorName={draft.phase.server.version.updatedByName}
           serverTime={draft.phase.server.version.updatedAt}
           draftValue={draft.value}
           onKeepServer={controller.keepServer}
@@ -475,6 +483,8 @@ function ConflictCompare({
   label,
   serverValue,
   serverAuthor,
+  serverAuthorType,
+  serverAuthorName,
   serverTime,
   draftValue,
   onKeepServer,
@@ -485,6 +495,8 @@ function ConflictCompare({
   label: string;
   serverValue: ProjectFieldValue | ProjectDetails;
   serverAuthor: string | null;
+  serverAuthorType?: 'owner' | 'agent' | null;
+  serverAuthorName?: string | null;
   serverTime: string | null;
   draftValue: DraftValue;
   onKeepServer: () => void;
@@ -508,7 +520,9 @@ function ConflictCompare({
           <p className="pm-conflict__label">
             <span>Nowsza wersja</span>
             <span className="pm-conflict__meta">
-              {serverAuthor !== null && <OwnerTag compact authorId={serverAuthor} />}
+              {serverAuthor !== null && (
+                <StoredAuthorTag compact id={serverAuthor} type={serverAuthorType} name={serverAuthorName} />
+              )}
               {time !== null && <time dateTime={serverTime ?? undefined}>{time}</time>}
             </span>
           </p>
@@ -540,6 +554,8 @@ export function CardSection({
   headingId,
   savedValue,
   author,
+  authorType,
+  authorName,
   updatedAt,
   emptyText = false,
 }: FieldSurfaceProps & { readonly headingId: string }): ReactElement {
@@ -573,7 +589,7 @@ export function CardSection({
       {!open && (
         <>
           <CardValue field={controller.field} value={savedValue} emptyText={emptyText} />
-          <FieldMetaLine author={author} updatedAt={updatedAt} />
+          <FieldMetaLine author={author} authorType={authorType} authorName={authorName} updatedAt={updatedAt} />
         </>
       )}
     </section>
@@ -585,6 +601,8 @@ export function StatePanel({
   controller,
   savedValue,
   author,
+  authorType,
+  authorName,
   updatedAt,
 }: FieldSurfaceProps): ReactElement {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -631,7 +649,12 @@ export function StatePanel({
               </button>
             </>
           )}
-          <FieldMetaLine author={author} updatedAt={updatedAt} />
+          <FieldMetaLine
+            author={author}
+            authorType={authorType}
+            authorName={authorName}
+            updatedAt={updatedAt}
+          />
         </>
       )}
     </section>

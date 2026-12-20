@@ -68,9 +68,9 @@ const SELECT_NEWEST_CHANGES_SQL = `
     SELECT
       versions.project_id,
       versions.updated_at,
-      NULL,
+      versions.updated_by_type,
       versions.updated_by,
-      NULL,
+      versions.updated_by_name,
       'field',
       ${changePriority('field')},
       0,
@@ -119,9 +119,18 @@ const SELECT_NEWEST_CHANGES_SQL = `
     SELECT
       steps.project_id,
       steps.updated_at,
-      NULL,
-      steps.updated_by,
-      NULL,
+      CASE
+        WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN steps.done_by_type
+        ELSE steps.updated_by_type
+      END,
+      CASE
+        WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN steps.done_by
+        ELSE steps.updated_by
+      END,
+      CASE
+        WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN steps.done_by_name
+        ELSE steps.updated_by_name
+      END,
       CASE
         WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN 'stepDone'
         ELSE 'stepUpdated'

@@ -324,6 +324,8 @@ function ProjectCard({
           controller={editing.fields.currentState}
           savedValue={card.currentState ?? ''}
           author={card.versions.currentState.updatedBy}
+          authorType={card.versions.currentState.updatedByType}
+          authorName={card.versions.currentState.updatedByName}
           updatedAt={card.versions.currentState.updatedAt}
         />
 
@@ -350,6 +352,8 @@ function ProjectCard({
             headingId="desc-h"
             savedValue={card.description ?? ''}
             author={card.versions.description.updatedBy}
+            authorType={card.versions.description.updatedByType}
+            authorName={card.versions.description.updatedByName}
             updatedAt={card.versions.description.updatedAt}
             emptyText
           />
@@ -358,6 +362,8 @@ function ProjectCard({
             headingId="plan-h"
             savedValue={card.plan ?? ''}
             author={card.versions.plan.updatedBy}
+            authorType={card.versions.plan.updatedByType}
+            authorName={card.versions.plan.updatedByName}
             updatedAt={card.versions.plan.updatedAt}
             emptyText
           />
@@ -366,6 +372,8 @@ function ProjectCard({
             headingId="links-h"
             savedValue={card.details}
             author={card.versions.details.updatedBy}
+            authorType={card.versions.details.updatedByType}
+            authorName={card.versions.details.updatedByName}
             updatedAt={card.versions.details.updatedAt}
             emptyText
           />

@@ -64,8 +64,12 @@ export interface ProjectStepView {
   readonly createdBy: string;
   readonly updatedAt: string | null;
   readonly updatedBy: string | null;
+  readonly updatedByType?: 'owner' | 'agent' | null;
+  readonly updatedByName?: string | null;
   readonly doneAt: string | null;
   readonly doneBy: string | null;
+  readonly doneByType?: 'owner' | 'agent' | null;
+  readonly doneByName?: string | null;
 }
 
 /**
@@ -179,6 +183,8 @@ export interface ProjectFieldVersion {
   readonly version: number;
   readonly updatedAt: string | null;
   readonly updatedBy: string | null;
+  readonly updatedByType?: 'owner' | 'agent' | null;
+  readonly updatedByName?: string | null;
 }
 
 export type ProjectFieldVersions = Record<ProjectField, ProjectFieldVersion>;
@@ -367,6 +373,18 @@ function readStep(value: unknown): ProjectStepView | null {
   ) {
     return null;
   }
+  const updatedByType = candidate['updatedByType'];
+  const updatedByName = candidate['updatedByName'];
+  const doneByType = candidate['doneByType'];
+  const doneByName = candidate['doneByName'];
+  if (
+    !(updatedByType === undefined || updatedByType === null || updatedByType === 'owner' || updatedByType === 'agent') ||
+    !(doneByType === undefined || doneByType === null || doneByType === 'owner' || doneByType === 'agent') ||
+    !(updatedByName === undefined || isOptionalString(updatedByName)) ||
+    !(doneByName === undefined || isOptionalString(doneByName))
+  ) {
+    return null;
+  }
   return {
     id,
     text,
@@ -376,8 +394,12 @@ function readStep(value: unknown): ProjectStepView | null {
     createdBy,
     updatedAt,
     updatedBy,
+    ...(updatedByType !== undefined && { updatedByType }),
+    ...(updatedByName !== undefined && { updatedByName }),
     doneAt,
     doneBy,
+    ...(doneByType !== undefined && { doneByType }),
+    ...(doneByName !== undefined && { doneByName }),
   };
 }
 
@@ -464,7 +486,21 @@ function readVersion(value: unknown): ProjectFieldVersion | null {
   ) {
     return null;
   }
-  return { version, updatedAt, updatedBy };
+  const updatedByType = candidate['updatedByType'];
+  const updatedByName = candidate['updatedByName'];
+  if (
+    !(updatedByType === undefined || updatedByType === null || updatedByType === 'owner' || updatedByType === 'agent') ||
+    !(updatedByName === undefined || isOptionalString(updatedByName))
+  ) {
+    return null;
+  }
+  return {
+    version,
+    updatedAt,
+    updatedBy,
+    ...(updatedByType !== undefined && { updatedByType }),
+    ...(updatedByName !== undefined && { updatedByName }),
+  };
 }
 
 function readFieldValue(field: ProjectField, value: unknown): { ok: true; value: ProjectFieldValue } | { ok: false } {

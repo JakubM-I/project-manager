@@ -20,6 +20,7 @@ import {
   type StepStateCommand,
   type StepTextCommand,
 } from './step-request.js';
+import type { HistoryActor } from './history.js';
 
 interface StepRow {
   id: string;
@@ -32,8 +33,12 @@ interface StepRow {
   created_by: string;
   updated_at: string | null;
   updated_by: string | null;
+  updated_by_type: string | null;
+  updated_by_name: string | null;
   done_at: string | null;
   done_by: string | null;
+  done_by_type: string | null;
+  done_by_name: string | null;
 }
 
 interface StepOrderRow {
@@ -54,7 +59,8 @@ interface ProjectIdRow {
 
 const SELECT_STEPS_SQL = `
   SELECT id, project_id, position, text, state, version, created_at, created_by,
-         updated_at, updated_by, done_at, done_by
+         updated_at, updated_by, updated_by_type, updated_by_name,
+         done_at, done_by, done_by_type, done_by_name
   FROM project_step
   WHERE project_id = ?
   ORDER BY position ASC
@@ -62,14 +68,16 @@ const SELECT_STEPS_SQL = `
 
 const SELECT_STEP_SQL = `
   SELECT id, project_id, position, text, state, version, created_at, created_by,
-         updated_at, updated_by, done_at, done_by
+         updated_at, updated_by, updated_by_type, updated_by_name,
+         done_at, done_by, done_by_type, done_by_name
   FROM project_step
   WHERE project_id = ? AND id = ?
 `;
 
 const SELECT_ALL_STEPS_SQL = `
   SELECT id, project_id, position, text, state, version, created_at, created_by,
-         updated_at, updated_by, done_at, done_by
+         updated_at, updated_by, updated_by_type, updated_by_name,
+         done_at, done_by, done_by_type, done_by_name
   FROM project_step
   ORDER BY project_id ASC, position ASC
 `;
@@ -90,13 +98,14 @@ const INSERT_STEP_SQL = `
 
 const UPDATE_STEP_TEXT_SQL = `
   UPDATE project_step
-  SET text = ?, version = ?, updated_at = ?, updated_by = ?
+  SET text = ?, version = ?, updated_at = ?, updated_by = ?, updated_by_type = ?, updated_by_name = ?
   WHERE project_id = ? AND id = ?
 `;
 
 const UPDATE_STEP_STATE_SQL = `
   UPDATE project_step
-  SET state = ?, version = ?, updated_at = ?, updated_by = ?, done_at = ?, done_by = ?
+  SET state = ?, version = ?, updated_at = ?, updated_by = ?, updated_by_type = ?, updated_by_name = ?,
+      done_at = ?, done_by = ?, done_by_type = ?, done_by_name = ?
   WHERE project_id = ? AND id = ?
 `;
 
@@ -264,6 +273,10 @@ function readStepSnapshot(snapshot: string): StoredStepResult {
   throw new Error('The stored step effect names an unknown kind.');
 }
 
+function authorTypeOf(value: string | null): 'owner' | 'agent' | null {
+  return value === 'owner' || value === 'agent' ? value : null;
+}
+
 /** The schema restricts the state to the two stored values. */
 function toStepView(row: StepRow): ProjectStepView {
   return {
@@ -275,8 +288,12 @@ function toStepView(row: StepRow): ProjectStepView {
     createdBy: row.created_by,
     updatedAt: row.updated_at,
     updatedBy: row.updated_by,
+    updatedByType: authorTypeOf(row.updated_by_type),
+    updatedByName: row.updated_by_name,
     doneAt: row.done_at,
     doneBy: row.done_by,
+    doneByType: authorTypeOf(row.done_by_type),
+    doneByName: row.done_by_name,
   };
 }
 
@@ -423,7 +440,7 @@ export class ProjectStepRepository {
       const now = new Date(nowMs).toISOString();
       this.database
         .prepare(UPDATE_STEP_TEXT_SQL)
-        .run(command.text, command.expectedVersion + 1, now, ownerId, projectId, stepId);
+        .run(command.text, command.expectedVersion + 1, now, ownerId, 'owner', null, projectId, stepId);
       const effect = this.stepEffect(projectId, stepId);
       this.registerCommand(ownerId, STEP_TEXT_OPERATION, idempotencyKey, projectId, fingerprint, effect, now);
 
@@ -441,6 +458,15 @@ export class ProjectStepRepository {
    * longer has. Because the command is versioned, a completion read before a
    * reopen conflicts even when the step is open again.
    */
+  /** The stored fingerprint of one state command, or `undefined` when the key is unused. */
+  findStateCommand(
+    ownerId: string,
+    idempotencyKey: string,
+  ): { readonly fingerprint: string } | undefined {
+    const existing = this.readCommand(ownerId, STEP_STATE_OPERATION, idempotencyKey);
+    return existing === undefined ? undefined : { fingerprint: existing.request_fingerprint };
+  }
+
   setStepState(
     ownerId: string,
     idempotencyKey: string,
@@ -449,7 +475,9 @@ export class ProjectStepRepository {
     stepId: string,
     command: StepStateCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, STEP_STATE_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -469,9 +497,13 @@ export class ProjectStepRepository {
           command.state,
           command.expectedVersion + 1,
           now,
-          ownerId,
+          writer.id,
+          writer.type,
+          writer.name,
           done ? now : null,
-          done ? ownerId : null,
+          done ? writer.id : null,
+          done ? writer.type : null,
+          done ? writer.name : null,
           projectId,
           stepId,
         );

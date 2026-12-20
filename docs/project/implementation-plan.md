@@ -4,7 +4,7 @@ version: 1
 status: ready-for-task-specification
 stage: implementation-plan
 created: 2026-12-12
-updated: 2026-12-19
+updated: 2026-12-20
 sources:
   - docs/project/functional-spec.md
   - docs/project/asset-manifest.md
@@ -147,7 +147,7 @@ Task Delivery Register:
 - Delivery status: in-progress
 - [M-004-TASK-001](../tasks/M-004-codex-mcp/M-004-TASK-001-authenticated-mcp-reads.md) — chroniony odczyt MCP i cykl życia tokenów; depends on: M-003-TASK-005; status: accepted
 - [M-004-TASK-002](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md) — rejestracja urządzeń, lokalne poświadczenie katalogu i odczyt kontekstu powiązania na Zimie; depends on: M-004-TASK-001; status: accepted
-- M-004-TASK-003 — wiarygodne potwierdzenia właściciela i kontrolowane zapisy postępu; depends on: M-004-TASK-002; status: planned
+- [M-004-TASK-003](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md) — wiarygodne potwierdzenia właściciela i kontrolowane zapisy postępu; depends on: M-004-TASK-002; status: accepted
 - M-004-TASK-004 — utworzenie i powiązanie projektu na polecenie, projekt pochodny oraz odbiór przebiegu Codexa; depends on: M-004-TASK-003; status: planned
 - Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 

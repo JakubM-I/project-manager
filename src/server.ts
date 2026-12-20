@@ -76,6 +76,9 @@ function startServer(): RunningServer {
         devices,
         bindings,
         challenges,
+        history,
+        steps,
+        database,
         port: config.port,
         publicOrigin: config.publicOrigin,
       })
