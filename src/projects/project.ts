@@ -78,6 +78,12 @@ export type ProjectFieldVersions = Record<ProjectField, ProjectFieldVersion>;
  */
 export type ProjectFieldValue = string | null | ProjectDetails | ProjectStatus;
 
+/** The source card of a derived project: the stored id and the name as it is now. */
+export interface ProjectSourceReference {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface ProjectView {
   readonly id: string;
   readonly name: string;
@@ -93,6 +99,15 @@ export interface ProjectView {
   readonly createdAt: string | null;
   /** Owner id recorded with the creation, or `null` for earlier records. */
   readonly createdBy: string | null;
+  /** Stored author type of the creation, or `null` when the record names none. */
+  readonly createdByType: 'owner' | 'agent' | null;
+  /** Agent client name recorded at creation, or `null` for the owner and older rows. */
+  readonly createdByName: string | null;
+  /**
+   * The source card this project was created from, with the source's current
+   * name, or `null` when the owner named no source.
+   */
+  readonly source: ProjectSourceReference | null;
   /**
    * The next step and the progress, derived by the same rule the card uses.
    *
@@ -200,6 +215,44 @@ export interface ProjectDashboardView {
  * Every field starts at the same unambiguous state, whether the project was
  * stored before this version or created afterwards.
  */
+/**
+ * Author and time of a non-empty current state that still sits at version 0.
+ *
+ * Version 0 means no field command has written the value. When an agent supplied
+ * that initial text at creation, the stored creation author and time describe it.
+ * An empty state, an owner-created card and a record with no known author keep
+ * the version's own empty metadata.
+ */
+export function initialCurrentStateMeta(card: {
+  readonly currentState: string | null;
+  readonly createdAt: string | null;
+  readonly createdBy: string | null;
+  readonly createdByType: 'owner' | 'agent' | null;
+  readonly createdByName: string | null;
+  readonly versions: { readonly currentState: { readonly version: number } };
+}): {
+  readonly updatedAt: string;
+  readonly updatedBy: string;
+  readonly updatedByType: 'agent';
+  readonly updatedByName: string | null;
+} | null {
+  if (card.versions.currentState.version !== 0) {
+    return null;
+  }
+  if (card.currentState === null || card.currentState.trim().length === 0) {
+    return null;
+  }
+  if (card.createdByType !== 'agent' || card.createdBy === null || card.createdAt === null) {
+    return null;
+  }
+  return {
+    updatedAt: card.createdAt,
+    updatedBy: card.createdBy,
+    updatedByType: 'agent',
+    updatedByName: card.createdByName,
+  };
+}
+
 export function initialFieldVersions(): ProjectFieldVersions {
   return {
     name: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },

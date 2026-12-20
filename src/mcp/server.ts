@@ -29,6 +29,13 @@ import {
   handleWriteTool,
   type PendingWriteState,
 } from './write-tools.js';
+import { CreateConfirmationRepository } from './create-confirmations.js';
+import type { CreateDependencies } from './create.js';
+import {
+  CREATE_PROJECT_TOOL_NAME,
+  handleCreateTool,
+  type PendingDecisionState,
+} from './create-tools.js';
 
 /** Names of the two read tools this endpoint publishes. */
 export const SEARCH_PROJECTS_TOOL_NAME = 'search_projects';
@@ -433,7 +440,8 @@ export function createProjectManagerMcpServer(options: {
   readonly steps?: ProjectStepRepository;
   readonly database?: SqliteDatabase;
   readonly confirmations?: WriteConfirmationRepository;
-  readonly requestStateCodec?: RequestStateCodec<PendingWriteState>;
+  readonly createConfirmations?: CreateConfirmationRepository;
+  readonly requestStateCodec?: RequestStateCodec<PendingDecisionState>;
   readonly now?: () => number;
 }): McpServer {
   const writesEnabled =
@@ -447,7 +455,7 @@ export function createProjectManagerMcpServer(options: {
   const requestStateCodec =
     options.requestStateCodec ??
     (writesEnabled
-      ? createRequestStateCodec<PendingWriteState>({
+      ? createRequestStateCodec<PendingDecisionState>({
           key: randomBytes(32),
           ttlSeconds: Math.ceil(WRITE_CONFIRMATION_TTL_MS / 1000) + 300,
           bind: (ctx) => ctx.http?.authInfo?.clientId ?? '',
@@ -459,7 +467,7 @@ export function createProjectManagerMcpServer(options: {
     {
       instructions: [
         writesEnabled
-          ? 'Project Manager udostępnia odczyt rejestru oraz kontrolowane zapisy postępu.'
+          ? 'Project Manager udostępnia odczyt rejestru, tworzenie karty na wyraźne polecenie właściciela oraz kontrolowane zapisy postępu.'
           : 'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
         'Użyj search_projects, żeby odnaleźć projekt po fragmencie nazwy (wielkość liter nie ma znaczenia, a znaki diakrytyczne muszą się zgadzać),',
         'a potem read_project_card z dokładnym ID — także długim i bez zmian — żeby odczytać jego status, bieżący stan, opis, plan,',
@@ -471,6 +479,9 @@ export function createProjectManagerMcpServer(options: {
         'Bez takiego poświadczenia projekt nadal da się odczytać po ID przez read_project_card, ale nie jest to zweryfikowane powiązanie.',
         writesEnabled
           ? 'Zapis w powiązanym katalogu: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state albo complete_project_step. Zmiana statusu i każdy zapis w projekcie wstrzymanym lub zakończonym wymagają formularza MCP. Tryb propose prosi właściciela o wskazanie karty i konkretnej zmiany bez tworzenia powiązania.'
+          : '',
+        writesEnabled
+          ? 'Kartę twórz tylko na wyraźne polecenie właściciela. Najpierw wyszukaj istniejące tematy przez search_projects. create_project wymaga klucza ponowienia, nazwy i kind: idea albo ongoing. Pomysł bez statusu dostaje planned; prowadzony projekt wymaga jawnego statusu i niepustego bieżącego stanu. Opcjonalne sourceProjectId to dokładne ID istniejącej karty. Przy możliwym duplikacie narzędzie zwraca kandydatów i nie pokazuje formularza; świadome utworzenie odrębnej karty wymaga consideredCandidateIds z tej listy. Każde utworzenie wymaga formularza MCP z jednym polem decision. Wynik podaje nowe ID i mówi, że powiązanie katalogu jest osobnym etapem: dopiero na jawne polecenie użyj lokalnego request-bind z tym ID. Po nieudanym powiązaniu karta zostaje, a ponowienie dotyczy tylko powiązania. Nie zakładaj projektu przy wyszukaniu, odczycie, wyzwaniu ani nieznanym markerze. Nie podawaj ścieżki ani ID katalogu jako autoryzacji.'
           : '',
       ]
         .filter((part) => part.length > 0)
@@ -707,6 +718,16 @@ export function createProjectManagerMcpServer(options: {
       },
     ];
 
+    const createConfirmations =
+      options.createConfirmations ?? new CreateConfirmationRepository(options.database);
+    const createDeps: CreateDependencies = {
+      database: options.database,
+      projects: options.projects,
+      tokens: options.tokens,
+      confirmations: createConfirmations,
+      now,
+    };
+
     for (const tool of writeTools) {
       server.registerTool(
         tool.name,
@@ -724,10 +745,55 @@ export function createProjectManagerMcpServer(options: {
             rawArguments,
             ctx: serverContext,
             capabilities: server.server.getClientCapabilities(),
-            requestStateCodec,
+            requestStateCodec: requestStateCodec as RequestStateCodec<PendingWriteState>,
+            createDeps,
           }),
       );
     }
+
+    server.registerTool(
+      CREATE_PROJECT_TOOL_NAME,
+      {
+        title: 'Utwórz kartę projektu',
+        description:
+          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu i niepustego currentState. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów i nie otwiera formularza; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Każde utworzenie wymaga formularza MCP. Wynik podaje nowe ID i oznacza powiązanie katalogu jako osobny etap. Narzędzie nie zapisuje markera i nie wiąże katalogu.',
+        inputSchema: fromJsonSchema({
+          type: 'object',
+          properties: {
+            idempotencyKey: { type: 'string', minLength: 1 },
+            name: { type: 'string', minLength: 1 },
+            kind: { type: 'string', enum: ['idea', 'ongoing'] },
+            status: { type: 'string', enum: ['planned', 'active', 'paused', 'done'] },
+            description: { type: ['string', 'null'] },
+            currentState: { type: ['string', 'null'] },
+            sourceProjectId: {
+              type: 'string',
+              minLength: 1,
+              description: 'Dokładne ID karty źródłowej, bez przycinania.',
+            },
+            consideredCandidateIds: {
+              type: 'array',
+              items: { type: 'string', minLength: 1 },
+              description:
+                'Dokładne ID kandydatów rozpatrzonych przy możliwym duplikacie. Pomiń, gdy wyszukiwanie nic nie znalazło.',
+            },
+          },
+          required: ['idempotencyKey', 'name', 'kind'],
+          additionalProperties: false,
+        }),
+        annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+      },
+      async (rawArguments, serverContext) =>
+        handleCreateTool({
+          deps: createDeps,
+          writeDeps,
+          client: clientFromContext(serverContext, options.tokens as McpClientTokenRepository),
+          rawArguments,
+          ctx: serverContext,
+          capabilities: server.server.getClientCapabilities(),
+          requestStateCodec,
+        }),
+    );
   }
 
   return server;

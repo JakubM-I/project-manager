@@ -475,3 +475,59 @@ related:
 - Downstream implications: applied
 - Impact and action: M-004-TASK-004 może korzystać z atomowego, jednoznacznego mechanizmu potwierdzeń, zapisu i replay. Wdrożenie produkcyjne nowych narzędzi MCP po odbiorze należy do Codexa; M-004 pozostaje in-progress.
 - Next action: `cc-task-spec` dla M-004-TASK-004.
+
+
+## DL-036 - M-004-TASK-004 / revision 1
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-20
+- Verification evidence: typecheck, build i 257 testów w 24 plikach przeszły. Niezależna migracja 009 → 010 zachowała stare kolumny 19 tabel, integralność, token i aktywne powiązanie; wymuszony błąd zużycia decyzji create wycofał kartę, wersje i polecenie. Niezależne HTTP/MCP 2026 wykazało ponowne skuteczne użycie własnego formularza po niezgodnym wznowieniu pomiędzy create/write w obu kierunkach. Replay zwrócił aktualną nazwę źródła i późniejszy krok w snapshot pierwotnego utworzenia. Panel 1440/390 w obu motywach pokazał poprawny nagłówek, link i twórcę po odwołaniu tokena, ale brak autora/czasu początkowego stanu agenta.
+- Delivery decision: korekty R1-A–C w ramach pierwotnego kontraktu. [Wynik i dowody](../tasks/M-004-codex-mcp/M-004-TASK-004-project-creation-and-source-bindings.md#verification-result--m-004-task-004--revision-1).
+- Deviations: izolowana kopia z HEAD `src/projects/routes.ts`, syntetyczne SQLite, lokalny HTTP poza sandboxem, Chrome z tymczasowym profilem. Dowody w ignorowanym `.local-data/verification/m004-task004-r1/`. Pozostałe niezależne A–E, transport 2025 dla create, kompletne powiązanie, panel i odbiór na izolowanej Zimie do kontynuacji po korekcie. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: M-004 pozostaje in-progress; odbiór tworzenia i powiązania, M-005 oraz wdrożenie nowych narzędzi MCP oczekują na korektę i pełną weryfikację.
+- Next action: właściciel zatwierdza zakres R1-A–C, następnie `cc-task-spec` przygotowuje rewizję 2.
+
+
+## DL-037 - M-004-TASK-004 / revision 2 — approved correction
+
+- Milestone: M-004
+- Outcome: changes-required (DL-036); revised contract ready-for-cursor
+- Date: 2026-12-20
+- Verification evidence: findings and limitations from DL-036. No new implementation attempt has been verified.
+- Delivery decision: owner approved corrections R1-A–C. [Revision 2](../tasks/M-004-codex-mcp/M-004-TASK-004-project-creation-and-source-bindings.md#revision-2-correction--zamknięcie-potwierdzeń-replay-i-autorstwo-początkowego-stanu) defines R2-A–C and their verification; all original criteria A–E remain applicable.
+- Deviations: none; uncommitted revision 1 is the implementation baseline, `src/projects/routes.ts` excluded as before.
+- Downstream implications: pending
+- Impact and action: M-004 remains in-progress pending correction and full acceptance; M-005 and production MCP rollout await acceptance.
+- Next action: Cursor implements revision 2, then Codex resumes `cc-task-verify`.
+
+
+## DL-038 - M-004-TASK-004 / revision 2 — local checks
+
+- Milestone: M-004
+- Outcome: blocked
+- Date: 2026-12-20
+- Verification evidence: typecheck, build i 278 testów w 24 plikach w izolowanej kopii przeszły (261 implementacji + 4 niezależne create + 13 niezależnych R5 write). Regresje wszystkich R2-A–C, HTTP/MCP 2025 i 2026, 16 sekwencji niezgodnego wznowienia, ochrona cudzych potwierdzeń, mig. 009 → 010, rollback, snapshot i panel 390/1440 w obu motywach, późniejsza edycja właściciela, link i dashboard zaliczone. [Dowody](../tasks/M-004-codex-mcp/M-004-TASK-004-project-creation-and-source-bindings.md#verification-result--m-004-task-004--revision-2--local-checks).
+- Delivery decision: lokalne poprawki przeszły. Brak nowej korekty Cursor. Odbiór wymagający rzeczywistego Codex Desktop i powiązania katalogu na izolowanej Zimie pozostaje otwarty.
+- Deviations: izolowana kopia i paczka z HEAD `src/projects/routes.ts`, wydzielone SQLite, lokalny nasłuch poza sandboxem. Dowody w `.local-data/verification/m004-task004-r2/`. Przygotowana paczka `.local-data/zima-release/project-manager-zima-create-r2-test.tar.gz`, port 3102. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: właściciel uruchamia przygotowaną paczkę testową, Codex kończy A–E i porządkuje testową konfigurację. M-004 in-progress; M-005 i produkcyjne wdrożenie narzędzi MCP oczekują na odbiór.
+- Next action: wznowić cc-task-verify rewizji 2 po komunikacie `Create R2 test ready`.
+
+
+## DL-039 - M-004-TASK-004 / revision 2 — final acceptance
+
+- Milestone: M-004
+- Outcome: accepted
+- Date: 2026-12-20
+- Verification evidence: DL-038, additional independent tampered proposal field/candidate checks, full 279 tests in 24 files. Isolated Zima trusted HTTPS: actual Codex Desktop declined create, approved derived creation, replayed same ID; separate declined then approved binding of copied directory; test restart and fresh session returned verified local_directory, applied bound history without form, replay single entry. Independent signed reads of three directories, exact source and control intact. SQLite integrity ok, zero FK errors, 3 cards, 2 create decisions (one accepted/consumed), 1 create command, 3 active bindings, 3 history entries. Panel after token/device revocation retained author of creation, initial state and history; revoked token returned 403. [Final evidence](../tasks/M-004-codex-mcp/M-004-TASK-004-project-creation-and-source-bindings.md#verification-result--m-004-task-004--revision-2--final-acceptance).
+- Delivery decision: criteria A–E and corrections R2-A–C satisfied. DL-036–038 resolved; M-004-TASK-004 accepted.
+- Deviations: reused accepted binding failure/recovery and two-directory checks from DL-027/028 plus current full regressions; real Zima exercised refusal, retry and new binding, restart, native forms and bound write. Local unrelated `src/projects/routes.ts` excluded from package/checkpoint. Test credentials revoked and locally removed, test containers stopped, production 200, no production deployment. Synthetic verification evidence preserved in ignored `.local-data/verification/m004-task004-r2/`.
+- Downstream implications: applied
+- Impact and action: M-004-TASK-001–004 accepted; Codex and owner may deploy accepted MCP build on Zima and continue M-005 client compatibility and real project acceptance. No task implementation correction remains.
+- Next action: production Zima rollout with owner, then `cc-task-spec` M-005.
+
+### M-004 completion
+
+M-004-TASK-001, M-004-TASK-002, M-004-TASK-003 and M-004-TASK-004 are accepted. M-004 delivery complete, checkpoint on `dev`; the open correction/acceptance implications (DL-036–038) are resolved by DL-039. Production rollout and M-005 remain subsequent work.

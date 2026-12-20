@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, ChevronLeft, Copy, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, Copy, GitBranch, RefreshCw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { getProjectCard, isUnauthorized, type ProjectCardView } from '../api';
+import { getProjectCard, initialCurrentStateMeta, isUnauthorized, type ProjectCardView } from '../api';
 import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
 import { HistoryFailureBanner, HistorySection } from '../components/HistorySection';
 import { NextStepPanel } from '../components/NextStepPanel';
 import { Notice } from '../components/Notice';
-import { OwnerTag } from '../components/OwnerTag';
+import { StoredAuthorTag } from '../components/StoredAuthorTag';
 import { StepList } from '../components/StepList';
 import { useCardEditing } from '../components/useCardEditing';
 import { useHistoryEditing } from '../components/useHistoryEditing';
 import { useStepEditing } from '../components/useStepEditing';
 import { formatCardDate, formatUpdatedAt } from '../format';
-import { returnTarget, useCardSource } from '../navigation';
+import { cardLinkState, cardPath, returnTarget, useCardSource } from '../navigation';
 import { useCurrentPath, useSession } from '../session';
 
 type CardState =
@@ -207,9 +207,17 @@ function ProjectCard({
   const editing = useCardEditing(card, updateCard, projectId);
   const steps = useStepEditing(card, updateCard, projectId);
   const history = useHistoryEditing(updateCard, projectId);
+  const cardSource = useCardSource();
   const addField = useRef<HTMLInputElement | null>(null);
   const createdAt = formatCardDate(card.createdAt);
   const nameChangedAt = formatUpdatedAt(card.versions.name.updatedAt);
+  const initialStateMeta = initialCurrentStateMeta(card);
+  const currentStateAuthor = initialStateMeta?.updatedBy ?? card.versions.currentState.updatedBy;
+  const currentStateAuthorType =
+    initialStateMeta?.updatedByType ?? card.versions.currentState.updatedByType;
+  const currentStateAuthorName =
+    initialStateMeta?.updatedByName ?? card.versions.currentState.updatedByName;
+  const currentStateUpdatedAt = initialStateMeta?.updatedAt ?? card.versions.currentState.updatedAt;
 
   const focusAddField = (): void => {
     const field = addField.current;
@@ -226,6 +234,16 @@ function ProjectCard({
         </div>
         <div className="pm-detail-meta">
           <CopyIdButton id={card.id} />
+          {card.source !== undefined && card.source !== null && (
+            <Link
+              to={cardPath(card.source.id)}
+              state={cardSource === null ? undefined : cardLinkState(cardSource)}
+              className="pm-source-link pm-focus"
+            >
+              <GitBranch size={13} strokeWidth={1.5} aria-hidden="true" />
+              Na podstawie: {card.source.name}
+            </Link>
+          )}
           {createdAt !== null && (
             <span className="pm-detail-created">
               Utworzony <time dateTime={card.createdAt ?? undefined}>{createdAt}</time>
@@ -233,7 +251,11 @@ function ProjectCard({
           )}
           {card.createdBy !== null && (
             <span className="pm-detail-created">
-              <OwnerTag authorId={card.createdBy} />
+              <StoredAuthorTag
+                id={card.createdBy}
+                type={card.createdByType}
+                name={card.createdByName}
+              />
             </span>
           )}
           {nameChangedAt !== null && (
@@ -241,7 +263,12 @@ function ProjectCard({
               Nazwa zmieniona{' '}
               <time dateTime={card.versions.name.updatedAt ?? undefined}>{nameChangedAt}</time>
               {card.versions.name.updatedBy !== null && (
-                <OwnerTag compact authorId={card.versions.name.updatedBy} />
+                <StoredAuthorTag
+                  compact
+                  id={card.versions.name.updatedBy}
+                  type={card.versions.name.updatedByType}
+                  name={card.versions.name.updatedByName}
+                />
               )}
             </span>
           )}
@@ -323,10 +350,10 @@ function ProjectCard({
         <StatePanel
           controller={editing.fields.currentState}
           savedValue={card.currentState ?? ''}
-          author={card.versions.currentState.updatedBy}
-          authorType={card.versions.currentState.updatedByType}
-          authorName={card.versions.currentState.updatedByName}
-          updatedAt={card.versions.currentState.updatedAt}
+          author={currentStateAuthor}
+          authorType={currentStateAuthorType}
+          authorName={currentStateAuthorName}
+          updatedAt={currentStateUpdatedAt}
         />
 
         <NextStepPanel card={card} editing={steps} onFocusAdd={focusAddField} />

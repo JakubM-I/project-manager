@@ -23,7 +23,8 @@ import type { BindingChallengeRepository } from './challenges.js';
 import type { McpDeviceRepository } from './devices.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
 import { WriteConfirmationRepository, WRITE_CONFIRMATION_TTL_MS } from './write-confirmations.js';
-import type { PendingWriteState } from './write-tools.js';
+import { CreateConfirmationRepository } from './create-confirmations.js';
+import type { PendingDecisionState } from './create-tools.js';
 
 /** Path this endpoint answers on, inside the ordinary application process. */
 export const MCP_ENDPOINT_PATH = '/mcp';
@@ -143,8 +144,12 @@ export function createMcpApp(options: McpAppOptions): McpApp {
     writesEnabled && options.database !== undefined
       ? new WriteConfirmationRepository(options.database)
       : undefined;
+  const createConfirmations =
+    writesEnabled && options.database !== undefined
+      ? new CreateConfirmationRepository(options.database)
+      : undefined;
   const requestStateCodec = writesEnabled
-    ? createRequestStateCodec<PendingWriteState>({
+    ? createRequestStateCodec<PendingDecisionState>({
         key: randomBytes(32),
         ttlSeconds: Math.ceil(WRITE_CONFIRMATION_TTL_MS / 1000) + 300,
         bind: (ctx) => ctx.http?.authInfo?.clientId ?? '',
@@ -160,6 +165,7 @@ export function createMcpApp(options: McpAppOptions): McpApp {
     ...(options.steps !== undefined && { steps: options.steps }),
     ...(options.database !== undefined && { database: options.database }),
     ...(confirmations !== undefined && { confirmations }),
+    ...(createConfirmations !== undefined && { createConfirmations }),
     ...(requestStateCodec !== undefined && { requestStateCodec }),
     ...(options.now !== undefined && { now: options.now }),
   };

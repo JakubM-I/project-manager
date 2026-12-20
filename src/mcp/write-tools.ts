@@ -17,6 +17,7 @@ import {
   resumeWrite,
 } from './write.js';
 import type { AuthenticatedMcpClient } from './tokens.js';
+import { closeMismatchedCreateConfirmation, type CreateDependencies } from './create.js';
 
 export const GET_WRITE_CHALLENGE_TOOL_NAME = 'get_write_challenge';
 export const APPEND_HISTORY_TOOL_NAME = 'append_history_entry';
@@ -246,6 +247,7 @@ export async function handleWriteTool(options: {
   readonly ctx: ServerContext;
   readonly capabilities: ClientCapabilities | undefined;
   readonly requestStateCodec: RequestStateCodec<PendingWriteState>;
+  readonly createDeps?: CreateDependencies;
 }): Promise<CallToolResult | InputRequiredResult> {
   if (options.client === undefined) {
     return toolResult({ outcome: 'unauthorized', detail: 'this request carries no authenticated client' });
@@ -254,8 +256,23 @@ export async function handleWriteTool(options: {
   // A resumed call is recognised before its arguments are validated: a domain
   // rule that refuses a changed value must still close the form it belongs to,
   // otherwise retrying the original arguments would find it pending.
-  const pending = options.ctx.mcpReq.requestState<PendingWriteState>();
+  const pending = options.ctx.mcpReq.requestState<{
+    readonly confirmationId: string;
+    readonly operation: string;
+    readonly expiresAtMs: number;
+  }>();
   if (pending !== undefined) {
+    if (pending.operation === 'create_project') {
+      // The signed state belongs to a create form. Close that create
+      // confirmation when this active client owns an open row.
+      if (options.createDeps !== undefined) {
+        closeMismatchedCreateConfirmation(options.createDeps, options.client, pending.confirmationId);
+      }
+      return toolResult({
+        outcome: 'invalid_confirmation',
+        detail: 'unknown confirmation for this client',
+      });
+    }
     const confirmation = options.deps.confirmations.find(pending.confirmationId);
     if (confirmation === undefined || confirmation.tokenId !== options.client.tokenId) {
       // An unknown form and another client's form are answered the same way;

@@ -100,6 +100,9 @@ export interface ProjectView {
   readonly currentState: string | null;
   readonly createdAt: string | null;
   readonly createdBy: string | null;
+  readonly createdByType?: 'owner' | 'agent' | null;
+  readonly createdByName?: string | null;
+  readonly source?: { readonly id: string; readonly name: string } | null;
   readonly steps: ProjectStepSummary;
 }
 
@@ -249,6 +252,42 @@ export interface ProjectCardView extends ProjectView {
   readonly stepOrder: ProjectStepVersion;
   /** The history, newest entry first, with the stable id resolving a tie. */
   readonly history: readonly ProjectHistoryEntryView[];
+}
+
+/**
+ * Author and time of a non-empty current state that still sits at version 0.
+ *
+ * Version 0 means no field command has written the value. When an agent supplied
+ * that initial text at creation, the stored creation author and time describe it.
+ */
+export function initialCurrentStateMeta(card: {
+  readonly currentState: string | null;
+  readonly createdAt: string | null;
+  readonly createdBy: string | null;
+  readonly createdByType?: 'owner' | 'agent' | null;
+  readonly createdByName?: string | null;
+  readonly versions: { readonly currentState: { readonly version: number } };
+}): {
+  readonly updatedAt: string;
+  readonly updatedBy: string;
+  readonly updatedByType: 'agent';
+  readonly updatedByName: string | null;
+} | null {
+  if (card.versions.currentState.version !== 0) {
+    return null;
+  }
+  if (card.currentState === null || card.currentState.trim().length === 0) {
+    return null;
+  }
+  if (card.createdByType !== 'agent' || card.createdBy === null || card.createdAt === null) {
+    return null;
+  }
+  return {
+    updatedAt: card.createdAt,
+    updatedBy: card.createdBy,
+    updatedByType: 'agent',
+    updatedByName: card.createdByName ?? null,
+  };
 }
 
 export interface CreateProjectInput {
@@ -427,6 +466,35 @@ function readProject(value: unknown): ProjectView | null {
   if (steps === null) {
     return null;
   }
+  const createdByType = candidate['createdByType'];
+  const createdByName = candidate['createdByName'];
+  if (
+    createdByType !== undefined &&
+    createdByType !== null &&
+    createdByType !== 'owner' &&
+    createdByType !== 'agent'
+  ) {
+    return null;
+  }
+  if (createdByName !== undefined && !isOptionalString(createdByName)) {
+    return null;
+  }
+  const rawSource = candidate['source'];
+  let source: ProjectView['source'] = null;
+  if (rawSource !== undefined && rawSource !== null) {
+    if (typeof rawSource !== 'object' || Array.isArray(rawSource)) {
+      return null;
+    }
+    const sourceCandidate = rawSource as Record<string, unknown>;
+    if (
+      typeof sourceCandidate['id'] !== 'string' ||
+      sourceCandidate['id'].length === 0 ||
+      typeof sourceCandidate['name'] !== 'string'
+    ) {
+      return null;
+    }
+    source = { id: sourceCandidate['id'], name: sourceCandidate['name'] };
+  }
   return {
     id,
     name,
@@ -435,6 +503,14 @@ function readProject(value: unknown): ProjectView | null {
     currentState,
     createdAt,
     createdBy,
+    createdByType:
+      createdByType === 'owner' || createdByType === 'agent'
+        ? createdByType
+        : createdBy === 'owner'
+          ? 'owner'
+          : null,
+    createdByName: createdByName === undefined ? null : createdByName,
+    source,
     steps,
   };
 }

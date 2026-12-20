@@ -283,3 +283,77 @@ describe('field commands', () => {
     expect(replay.result).toBe('replayed');
   });
 });
+
+describe('create replay', () => {
+  it('keeps the owner replay representation and reads an older snapshot without steps', () => {
+    const created = repository.createProject(
+      OWNER,
+      'owner-replay',
+      'b'.repeat(64),
+      { name: 'Panel', status: 'planned', description: null, currentState: null },
+      NOW,
+    );
+    if (created.result === 'conflict') {
+      throw new Error('the owner create was refused');
+    }
+    const replay = repository.createProject(
+      OWNER,
+      'owner-replay',
+      'b'.repeat(64),
+      { name: 'Panel', status: 'planned', description: null, currentState: null },
+      NOW + 1000,
+    );
+    expect(replay.result).toBe('replayed');
+    if (replay.result !== 'replayed') {
+      return;
+    }
+    expect(replay.project.id).toBe(created.project.id);
+    expect(replay.project.steps).toEqual({ total: 0, done: 0, nextStep: null });
+
+    database
+      .prepare(
+        `INSERT INTO projects (id, name, status, description, current_state, created_at, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('legacy-1', 'Starszy panel', 'planned', null, null, '2026-01-02T03:04:05.000Z', OWNER);
+    database
+      .prepare(
+        `INSERT INTO project_create_command
+           (owner_id, operation, idempotency_key, request_fingerprint, project_id, result_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        OWNER,
+        'create_project',
+        'legacy-replay',
+        'c'.repeat(64),
+        'legacy-1',
+        JSON.stringify({
+          id: 'legacy-1',
+          name: 'Starszy panel',
+          status: 'planned',
+          description: null,
+          currentState: null,
+          createdAt: '2026-01-02T03:04:05.000Z',
+          createdBy: OWNER,
+        }),
+        '2026-01-02T03:04:05.000Z',
+      );
+    const stored = repository.findCreateCommand(OWNER, 'legacy-replay');
+    expect(stored?.snapshot.steps).toEqual({ total: 0, done: 0, nextStep: null });
+    expect(stored?.snapshot.source).toBeNull();
+    const legacyReplay = repository.createProject(
+      OWNER,
+      'legacy-replay',
+      'c'.repeat(64),
+      { name: 'Starszy panel', status: 'planned', description: null, currentState: null },
+      NOW + 2000,
+    );
+    expect(legacyReplay.result).toBe('replayed');
+    if (legacyReplay.result !== 'replayed') {
+      return;
+    }
+    expect(legacyReplay.project.id).toBe('legacy-1');
+    expect(legacyReplay.project.name).toBe('Starszy panel');
+  });
+});
