@@ -1,7 +1,7 @@
 import type { ProjectRepository } from '../projects/repository.js';
 import { decodeAttestation, verifyAttestationSignature, type AttestationPayload } from './attestation.js';
 import type { DirectoryBindingRecord, DirectoryBindingRepository } from './bindings.js';
-import { CHALLENGE_PURPOSES, type BindingChallengeRepository } from './challenges.js';
+import type { BindingChallengeRepository } from './challenges.js';
 import type { McpDeviceRepository, McpDeviceRecord } from './devices.js';
 import { projectCardAnswer, type McpProjectCardAnswer } from './read.js';
 import type { AuthenticatedMcpClient } from './tokens.js';
@@ -155,7 +155,8 @@ export async function readVerifiedContext(options: {
     challengeRow.projectId !== payload.projectId ||
     challengeRow.projectId !== options.projectId ||
     payload.clientTokenId !== options.client.tokenId ||
-    !CHALLENGE_PURPOSES.includes(challengeRow.purpose as (typeof CHALLENGE_PURPOSES)[number]) ||
+    challengeRow.purpose !== 'read_context' ||
+    payload.purpose !== 'read_context' ||
     challengeRow.purpose !== payload.purpose
   ) {
     return unverified('context_mismatch');

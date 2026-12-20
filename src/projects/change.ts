@@ -33,9 +33,9 @@ export interface ProjectChangeAuthor {
   /**
    * The stored author type, or `null` when the record names none.
    *
-   * Field versions, steps and the step order store only the writing principal's
-   * id, so they answer `null` instead of guessing whether it was the owner or an
-   * agent. History entries and corrections store the type and the client name.
+   * History entries, field versions and step writes store the type and, for an
+   * agent, the client name. A record that keeps only a principal id answers
+   * `null` instead of guessing whether it was the owner or an agent.
    */
   readonly type: 'owner' | 'agent' | null;
   readonly id: string;

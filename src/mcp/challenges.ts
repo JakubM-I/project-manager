@@ -4,12 +4,17 @@ import type { SqliteDatabase } from '../db/database.js';
 /**
  * The purposes a challenge may authorise.
  *
- * Only a context read exists while the endpoint is read-only. The value is
+ * A context read and each allowed write have their own purpose. The value is
  * stored and compared on every verification, so a credential issued for one
- * purpose can never confirm another: a later write purpose is a new value, not a
- * reuse of this one.
+ * purpose can never confirm another.
  */
-export const CHALLENGE_PURPOSES = ['read_context'] as const;
+export const CHALLENGE_PURPOSES = [
+  'read_context',
+  'append_history',
+  'update_current_state',
+  'complete_step',
+  'set_project_status',
+] as const;
 
 export type ChallengePurpose = (typeof CHALLENGE_PURPOSES)[number];
 
@@ -75,6 +80,14 @@ const CONSUME_CHALLENGE_SQL = `
   UPDATE mcp_binding_challenge
   SET consumed_at = ?
   WHERE nonce = ? AND consumed_at IS NULL
+`;
+
+// The reservation a write form takes on its challenge: one unused, unexpired
+// row can be claimed exactly once, and two concurrent forms cannot both win.
+const RESERVE_CHALLENGE_SQL = `
+  UPDATE mcp_binding_challenge
+  SET consumed_at = ?
+  WHERE nonce = ? AND consumed_at IS NULL AND expires_at > ?
 `;
 
 // A challenge past its window can never be answered, and a consumed one never
@@ -200,6 +213,22 @@ export class BindingChallengeRepository {
     const result = this.database
       .prepare(CONSUME_CHALLENGE_SQL)
       .run(new Date(nowMs).toISOString(), nonce);
+    return result.changes === 1;
+  }
+
+  /**
+   * Claims one challenge for exactly one write form.
+   *
+   * Unlike {@link consume}, a challenge that has already expired cannot be
+   * claimed: the reservation is the form's authorization, so it is only taken
+   * while it is still valid. The update matches a row that is still unused, so
+   * exactly one of two concurrent claims sees a change.
+   */
+  reserve(nonce: string, nowMs: number): boolean {
+    const now = new Date(nowMs).toISOString();
+    const result = this.database
+      .prepare(RESERVE_CHALLENGE_SQL)
+      .run(now, nonce, now);
     return result.changes === 1;
   }
 }

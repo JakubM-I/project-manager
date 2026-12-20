@@ -1,9 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import express from 'express';
 import {
   createMcpHandler,
+  createRequestStateCodec,
   isInitializeRequest,
   isLegacyRequest,
   WebStandardStreamableHTTPServerTransport,
@@ -11,13 +12,18 @@ import {
   type McpServer,
 } from '@modelcontextprotocol/server';
 import { toWebRequest } from '@modelcontextprotocol/node';
+import type { SqliteDatabase } from '../db/database.js';
+import type { ProjectHistoryRepository } from '../projects/history-repository.js';
 import type { ProjectRepository } from '../projects/repository.js';
+import type { ProjectStepRepository } from '../projects/step-repository.js';
 import { createMcpGuard, readAuthenticatedClient } from './guard.js';
 import { createProjectManagerMcpServer } from './server.js';
 import type { DirectoryBindingRepository } from './bindings.js';
 import type { BindingChallengeRepository } from './challenges.js';
 import type { McpDeviceRepository } from './devices.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
+import { WriteConfirmationRepository, WRITE_CONFIRMATION_TTL_MS } from './write-confirmations.js';
+import type { PendingWriteState } from './write-tools.js';
 
 /** Path this endpoint answers on, inside the ordinary application process. */
 export const MCP_ENDPOINT_PATH = '/mcp';
@@ -96,6 +102,9 @@ export interface McpAppOptions {
   readonly devices?: McpDeviceRepository;
   readonly bindings?: DirectoryBindingRepository;
   readonly challenges?: BindingChallengeRepository;
+  readonly history?: ProjectHistoryRepository;
+  readonly steps?: ProjectStepRepository;
+  readonly database?: SqliteDatabase;
   readonly port: number;
   readonly publicOrigin?: string;
   /** Clock override for deterministic checks. */
@@ -123,12 +132,35 @@ export interface McpApp {
  * against the session's owner.
  */
 export function createMcpApp(options: McpAppOptions): McpApp {
+  const writesEnabled =
+    options.history !== undefined &&
+    options.steps !== undefined &&
+    options.database !== undefined &&
+    options.devices !== undefined &&
+    options.bindings !== undefined &&
+    options.challenges !== undefined;
+  const confirmations =
+    writesEnabled && options.database !== undefined
+      ? new WriteConfirmationRepository(options.database)
+      : undefined;
+  const requestStateCodec = writesEnabled
+    ? createRequestStateCodec<PendingWriteState>({
+        key: randomBytes(32),
+        ttlSeconds: Math.ceil(WRITE_CONFIRMATION_TTL_MS / 1000) + 300,
+        bind: (ctx) => ctx.http?.authInfo?.clientId ?? '',
+      })
+    : undefined;
   const dependencies: Parameters<typeof createProjectManagerMcpServer>[0] = {
     projects: options.projects,
     tokens: options.tokens,
     ...(options.devices !== undefined && { devices: options.devices }),
     ...(options.bindings !== undefined && { bindings: options.bindings }),
     ...(options.challenges !== undefined && { challenges: options.challenges }),
+    ...(options.history !== undefined && { history: options.history }),
+    ...(options.steps !== undefined && { steps: options.steps }),
+    ...(options.database !== undefined && { database: options.database }),
+    ...(confirmations !== undefined && { confirmations }),
+    ...(requestStateCodec !== undefined && { requestStateCodec }),
     ...(options.now !== undefined && { now: options.now }),
   };
   const sessions = new Map<string, LegacySession>();

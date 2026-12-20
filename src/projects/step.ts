@@ -68,10 +68,18 @@ export interface ProjectStepView {
   readonly updatedAt: string | null;
   /** Author of the last content or state change, or `null` when never changed. */
   readonly updatedBy: string | null;
+  /** Stored author type of the last change, or `null` when the record names none. */
+  readonly updatedByType: 'owner' | 'agent' | null;
+  /** Agent client name of the last change, or `null` for the owner and older rows. */
+  readonly updatedByName: string | null;
   /** When the current execution was recorded, or `null` while the step is open. */
   readonly doneAt: string | null;
   /** Who recorded the current execution, or `null` while the step is open. */
   readonly doneBy: string | null;
+  /** Stored author type of the current execution, or `null` while the step is open. */
+  readonly doneByType: 'owner' | 'agent' | null;
+  /** Agent client name of the current execution, or `null` for the owner. */
+  readonly doneByName: string | null;
 }
 
 /**

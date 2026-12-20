@@ -63,8 +63,20 @@ describe('field commands', () => {
     const id = createProject();
     const card = repository.findCard(id);
     expect(card).toBeDefined();
-    expect(card?.versions.name).toEqual({ version: 0, updatedAt: null, updatedBy: null });
-    expect(card?.versions.plan).toEqual({ version: 0, updatedAt: null, updatedBy: null });
+    expect(card?.versions.name).toEqual({
+      version: 0,
+      updatedAt: null,
+      updatedBy: null,
+      updatedByType: null,
+      updatedByName: null,
+    });
+    expect(card?.versions.plan).toEqual({
+      version: 0,
+      updatedAt: null,
+      updatedBy: null,
+      updatedByType: null,
+      updatedByName: null,
+    });
     expect(card?.details).toEqual({ text: null, links: [] });
   });
 
@@ -88,6 +100,8 @@ describe('field commands', () => {
       version: 1,
       updatedAt: '2026-12-13T20:00:00.000Z',
       updatedBy: OWNER,
+      updatedByType: 'owner',
+      updatedByName: null,
     });
 
     const card = repository.findCard(id);
@@ -163,7 +177,13 @@ describe('field commands', () => {
       expectedVersion: 0,
       current: {
         value: 'Faza 1',
-        version: { version: 1, updatedAt: '2026-12-13T20:00:00.000Z', updatedBy: OWNER },
+        version: {
+          version: 1,
+          updatedAt: '2026-12-13T20:00:00.000Z',
+          updatedBy: OWNER,
+          updatedByType: 'owner',
+          updatedByName: null,
+        },
       },
     });
     expect(repository.findCard(id)?.plan).toBe('Faza 1');

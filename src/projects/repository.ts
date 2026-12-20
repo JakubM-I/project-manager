@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { SqliteDatabase } from '../db/database.js';
 import type { CreateProjectInput } from './create-request.js';
 import type { ProjectFieldCommand } from './field-request.js';
+import type { HistoryActor } from './history.js';
 import { fieldCommandOperation } from './field-request.js';
 import { compareActivityItems, readProjectChanges } from './change-repository.js';
 import {
@@ -64,6 +65,8 @@ interface FieldVersionRow {
   version: number;
   updated_at: string | null;
   updated_by: string | null;
+  updated_by_type: string | null;
+  updated_by_name: string | null;
 }
 
 interface FieldCommandRow {
@@ -153,18 +156,21 @@ const INSERT_CREATE_COMMAND_SQL = `
 `;
 
 const SELECT_FIELD_VERSIONS_SQL = `
-  SELECT field, version, updated_at, updated_by
+  SELECT field, version, updated_at, updated_by, updated_by_type, updated_by_name
   FROM project_field_version
   WHERE project_id = ?
 `;
 
 const INSERT_FIELD_VERSION_SQL = `
-  INSERT INTO project_field_version (project_id, field, version, updated_at, updated_by)
-  VALUES (?, ?, ?, ?, ?)
+  INSERT INTO project_field_version
+    (project_id, field, version, updated_at, updated_by, updated_by_type, updated_by_name)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (project_id, field) DO UPDATE SET
     version = excluded.version,
     updated_at = excluded.updated_at,
-    updated_by = excluded.updated_by
+    updated_by = excluded.updated_by,
+    updated_by_type = excluded.updated_by_type,
+    updated_by_name = excluded.updated_by_name
 `;
 
 const SELECT_FIELD_COMMAND_SQL = `
@@ -586,6 +592,18 @@ export class ProjectRepository {
    * or conflicting attempt leaves no value, no version and no success record
    * behind.
    */
+  /** The stored fingerprint of one field command, or `undefined` when the key is unused. */
+  findFieldCommand(
+    ownerId: string,
+    operation: string,
+    idempotencyKey: string,
+  ): { readonly fingerprint: string } | undefined {
+    const existing = this.database
+      .prepare(SELECT_FIELD_COMMAND_SQL)
+      .get(ownerId, operation, idempotencyKey) as FieldCommandRow | undefined;
+    return existing === undefined ? undefined : { fingerprint: existing.request_fingerprint };
+  }
+
   applyFieldCommand(
     ownerId: string,
     idempotencyKey: string,
@@ -593,8 +611,10 @@ export class ProjectRepository {
     projectId: string,
     command: ProjectFieldCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): FieldCommandOutcome {
     const operation = fieldCommandOperation(command.field);
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
 
     const apply = this.database.transaction((): FieldCommandOutcome => {
       const existing = this.database
@@ -646,7 +666,9 @@ export class ProjectRepository {
       const version: ProjectFieldVersion = {
         version: current.version + 1,
         updatedAt,
-        updatedBy: ownerId,
+        updatedBy: writer.id,
+        updatedByType: writer.type,
+        updatedByName: writer.name,
       };
 
       this.writeFieldValue(projectId, command, value);
@@ -658,6 +680,8 @@ export class ProjectRepository {
           version.version,
           version.updatedAt,
           version.updatedBy,
+          version.updatedByType,
+          version.updatedByName,
         );
       this.database
         .prepare(INSERT_FIELD_COMMAND_SQL)
@@ -695,6 +719,8 @@ export class ProjectRepository {
         version: row.version,
         updatedAt: row.updated_at,
         updatedBy: row.updated_by,
+        updatedByType: row.updated_by_type === 'owner' || row.updated_by_type === 'agent' ? row.updated_by_type : null,
+        updatedByName: row.updated_by_name,
       };
     }
     return versions;
@@ -704,7 +730,7 @@ export class ProjectRepository {
   private insertInitialVersions(projectId: string): void {
     const insert = this.database.prepare(INSERT_FIELD_VERSION_SQL);
     for (const field of PROJECT_FIELDS) {
-      insert.run(projectId, FIELD_STORAGE_NAMES[field], 0, null, null);
+      insert.run(projectId, FIELD_STORAGE_NAMES[field], 0, null, null, null, null);
     }
   }
 
