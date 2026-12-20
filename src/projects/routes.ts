@@ -68,6 +68,19 @@ function readBodyFailureStatus(error: unknown): 400 | 413 | 415 | undefined {
   return undefined;
 }
 
+/**
+ * Whether the failure is a route parameter that could not be URL-decoded.
+ *
+ * The router reports a malformed escape such as `%zz` as a `URIError` carrying
+ * `400` but no `expose` flag, so it matches neither the body-parser rule above
+ * nor an application fault. The request path itself is malformed, and the
+ * failure happens while the router matches the route — before the route's own
+ * session guard runs.
+ */
+function isMalformedPathParameter(error: unknown): boolean {
+  return error instanceof URIError && 'status' in error && error.status === 400;
+}
+
 /** The response body and status for one body-parser failure. */
 const BODY_FAILURE_RESPONSES = {
   400: { status: 400, body: { error: 'invalid_request' } },
@@ -180,7 +193,8 @@ export function createProjectRouter(options: ProjectRoutesOptions): express.Rout
     },
   );
 
-  // Body-parser failures stay JSON and get their documented status.
+  // Failures raised while matching a route or by the body parser stay JSON and
+  // get their documented status.
   router.use(
     (
       error: unknown,
@@ -190,6 +204,29 @@ export function createProjectRouter(options: ProjectRoutesOptions): express.Rout
     ) => {
       if (response.headersSent) {
         next(error);
+        return;
+      }
+
+      // A path this router cannot even decode is malformed input from the
+      // client, not an application fault, so it answers `400` instead of
+      // reaching the generic `500`. The failure happens while the router matches
+      // `/:id`, so it can arrive before that route's own guards ran. They are
+      // therefore applied here in the same order as on a real route — mutation
+      // headers, then the session — so a caller cannot use a malformed path to
+      // learn something without the same protection as an ordinary request.
+      if (isMalformedPathParameter(error)) {
+        const answer = (): void => {
+          session(request, response, () => {
+            request.resume();
+            response.status(400).json(BODY_FAILURE_RESPONSES[400].body);
+          });
+        };
+
+        if (request.method === 'GET' || request.method === 'HEAD') {
+          answer();
+        } else {
+          mutation(request, response, answer);
+        }
         return;
       }
 

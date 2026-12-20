@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createServer, request, type Server } from 'node:http';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type CreateAppOptions } from './app.js';
 import { OwnerRepository } from './auth/sessions.js';
 import { hashPassword } from './auth/password.js';
@@ -217,6 +217,95 @@ describe('application wiring', () => {
     expect(accepted.status).toBe(200);
     expect(accepted.session).toBeTruthy();
     expect(accepted.text).toContain('2025-06-18');
+  });
+
+  it('rejects malformed project URLs while preserving host, session and mutation guards', async () => {
+    const password = 'Synthetic owner password for malformed URL checks';
+    const owners = new OwnerRepository(database);
+    owners.createAccount(await hashPassword(password));
+    const mutationHeaders = { origin: base, 'x-project-manager-request': '1' };
+    const login = await fetch(`${base}/api/session`, {
+      method: 'POST',
+      headers: { ...mutationHeaders, 'content-type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const headers = { ...mutationHeaders, cookie };
+    const created = await fetch(`${base}/api/projects`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json', 'idempotency-key': 'malformed-url-fixture' },
+      body: JSON.stringify({ name: 'Synthetic project' }),
+    });
+    expect(created.status).toBe(201);
+    const project = await created.json() as { id: string };
+
+    const badUrl = `${base}/api/projects/%zz`;
+    const unauthenticated = await fetch(badUrl);
+    expect(unauthenticated.status).toBe(401);
+    expect(await unauthenticated.json()).toEqual({ error: 'unauthenticated' });
+
+    const foreignHost = await new Promise<number | undefined>((done, reject) => {
+      const call = request(badUrl, { headers: { host: 'foreign.invalid', cookie } }, (response) => {
+        response.resume();
+        response.on('end', () => done(response.statusCode));
+      });
+      call.on('error', reject);
+      call.end();
+    });
+    expect(foreignHost).toBe(403);
+
+    for (const encodedId of ['%zz', '%E0%A4%A', '%FF']) {
+      const reply = await fetch(`${base}/api/projects/${encodedId}`, { headers: { cookie } });
+      expect(reply.status).toBe(400);
+      expect(reply.headers.get('cache-control')).toBe('no-store');
+      expect(await reply.json()).toEqual({ error: 'invalid_request' });
+    }
+    const head = await fetch(badUrl, { method: 'HEAD', headers: { cookie } });
+    expect(head.status).toBe(400);
+    expect(await head.text()).toBe('');
+
+    const wrongOrigin = await fetch(badUrl, { method: 'POST', headers: { ...headers, origin: 'https://foreign.invalid' } });
+    expect(wrongOrigin.status).toBe(403);
+    expect(await wrongOrigin.json()).toEqual({ error: 'forbidden', reason: 'origin' });
+    const missingHeader = await fetch(badUrl, { method: 'POST', headers: { cookie, origin: base } });
+    expect(missingHeader.status).toBe(403);
+    expect(await missingHeader.json()).toEqual({ error: 'forbidden', reason: 'request-header' });
+    const missingSession = await fetch(badUrl, { method: 'POST', headers: mutationHeaders });
+    expect(missingSession.status).toBe(401);
+    const invalidMutation = await fetch(badUrl, { method: 'POST', headers });
+    expect(invalidMutation.status).toBe(400);
+    expect(await invalidMutation.json()).toEqual({ error: 'invalid_request' });
+
+    // A valid escape is decoded once; it is an unknown ID, not a malformed URL.
+    const encodedPercent = await fetch(`${base}/api/projects/%25zz`, { headers: { cookie } });
+    expect(encodedPercent.status).toBe(404);
+    expect((await fetch(`${base}/api/projects/${project.id}`, { headers: { cookie } })).status).toBe(200);
+    expect(database.prepare('SELECT COUNT(*) AS count FROM projects').get()).toEqual({ count: 1 });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_create_command').get()).toEqual({ count: 1 });
+  });
+
+  it('keeps an internal URIError a generic application failure', async () => {
+    const password = 'Synthetic owner password for application error checks';
+    const owners = new OwnerRepository(database);
+    owners.createAccount(await hashPassword(password));
+    const login = await fetch(`${base}/api/session`, {
+      method: 'POST',
+      headers: { origin: base, 'x-project-manager-request': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+    const find = vi.spyOn(ProjectRepository.prototype, 'findProject').mockImplementationOnce(() => {
+      throw new URIError('synthetic internal application failure');
+    });
+    try {
+      const reply = await fetch(`${base}/api/projects/valid-id`, { headers: { cookie } });
+      expect(reply.status).toBe(500);
+      expect(await reply.json()).toEqual({ error: 'internal_error' });
+    } finally {
+      find.mockRestore();
+    }
   });
 
   it('answers the panel API as before when no MCP endpoint is composed', async () => {
