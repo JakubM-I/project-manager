@@ -142,6 +142,9 @@ describe('MCP project read', () => {
       details: card.details,
       createdAt: card.createdAt,
       createdBy: card.createdBy,
+      createdByType: card.createdByType,
+      createdByName: card.createdByName,
+      source: card.source,
       steps: card.steps,
       stepList: card.stepList,
       history: card.history,
@@ -149,9 +152,17 @@ describe('MCP project read', () => {
         currentState: card.versions.currentState.version,
         status: card.versions.status.version,
       },
+      currentStateMeta: {
+        version: card.versions.currentState.version,
+        updatedAt: card.versions.currentState.updatedAt,
+        updatedBy: card.versions.currentState.updatedBy,
+        updatedByType: card.versions.currentState.updatedByType,
+        updatedByName: card.versions.currentState.updatedByName,
+      },
     });
 
     // The documented read: the next open step, the progress and the order.
+    expect(answer.currentStateMeta.version).toBe(card.versions.currentState.version);
     expect(answer.steps).toEqual({ total: 2, done: 1, nextStep: { id: expect.any(String), text: 'Drugi krok' } });
     expect(answer.stepList.map((step) => step.text)).toEqual(['Pierwszy krok', 'Drugi krok']);
     expect(answer.stepList[0]?.state).toBe('done');

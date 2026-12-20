@@ -1183,6 +1183,26 @@ select.pm-input {
   padding: 0 4px;
 }
 
+.pm-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: inherit;
+}
+
+.pm-source-link:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 768px) {
+  .pm-source-link {
+    min-height: 40px;
+  }
+}
+
 .pm-resume-band {
   display: grid;
   gap: 16px;

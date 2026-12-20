@@ -266,6 +266,9 @@ export function mergeCard(current: ProjectCardView, incoming: ProjectCardView): 
     ...merged,
     createdAt: incoming.createdAt ?? current.createdAt,
     createdBy: incoming.createdBy ?? current.createdBy,
+    createdByType: incoming.createdByType ?? current.createdByType,
+    createdByName: incoming.createdByName ?? current.createdByName,
+    source: incoming.source ?? current.source,
   };
   return mergeHistory(mergeCardSteps(withMetadata, incoming), incoming);
 }

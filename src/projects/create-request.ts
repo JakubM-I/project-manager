@@ -158,3 +158,211 @@ export function fingerprintCreateProjectInput(input: CreateProjectInput): string
   ]);
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
+
+/** Distinguishes a new idea from a project that is already underway. */
+export const MCP_CREATE_KINDS = ['idea', 'ongoing'] as const;
+
+export type McpCreateKind = (typeof MCP_CREATE_KINDS)[number];
+
+/** Why an MCP create proposal cannot yet be shown as a form. */
+export type McpCreateInputGap =
+  | 'missing_name'
+  | 'missing_kind'
+  | 'missing_status'
+  | 'missing_current_state'
+  | 'invalid_input';
+
+export interface McpCreateProjectInput extends CreateProjectInput {
+  readonly kind: McpCreateKind;
+  readonly sourceProjectId: string | null;
+  readonly consideredCandidateIds: readonly string[] | null;
+}
+
+export type McpCreateProjectRead =
+  | { readonly ok: true; readonly input: McpCreateProjectInput }
+  | { readonly ok: false; readonly gap: McpCreateInputGap; readonly detail: string };
+
+const MCP_ACCEPTED_FIELDS = new Set([
+  'name',
+  'kind',
+  'status',
+  'description',
+  'currentState',
+  'sourceProjectId',
+  'consideredCandidateIds',
+  'idempotencyKey',
+]);
+
+function isMcpCreateKind(value: unknown): value is McpCreateKind {
+  return typeof value === 'string' && (MCP_CREATE_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * Reads one exact source id.
+ *
+ * The value is kept exactly as given. A blank value is not an id; trimming
+ * would change which card is named.
+ */
+function readExactId(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    return undefined;
+  }
+  return value;
+}
+
+function readConsideredCandidateIds(value: unknown): readonly string[] | null | typeof INVALID {
+  if (value === undefined) {
+    return null;
+  }
+  if (!Array.isArray(value)) {
+    return INVALID;
+  }
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    const id = readExactId(entry);
+    if (id === undefined || seen.has(id)) {
+      return INVALID;
+    }
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * Validates one MCP create proposal.
+ *
+ * The shared name, status, description and current-state rules stay the same as
+ * the panel. An idea without a status becomes `planned`. An ongoing project
+ * must name a valid status and a non-empty current state. Missing or unclear
+ * required data is a distinguishable gap, not a write.
+ */
+export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
+  if (!isPlainObject(body)) {
+    return { ok: false, gap: 'invalid_input', detail: 'the create arguments must be an object' };
+  }
+  if (Object.keys(body).some((key) => !MCP_ACCEPTED_FIELDS.has(key))) {
+    return { ok: false, gap: 'invalid_input', detail: 'the create arguments contain an unknown field' };
+  }
+
+  if (body['name'] === undefined) {
+    return { ok: false, gap: 'missing_name', detail: 'name is required before a card can be proposed' };
+  }
+  const name = readName(body['name']);
+  if (name === INVALID) {
+    return { ok: false, gap: 'invalid_input', detail: 'name must be a non-empty trimmed name within the shared limit' };
+  }
+
+  if (body['kind'] === undefined) {
+    return {
+      ok: false,
+      gap: 'missing_kind',
+      detail: 'kind must distinguish a new idea from a project that is already underway',
+    };
+  }
+  if (!isMcpCreateKind(body['kind'])) {
+    return { ok: false, gap: 'invalid_input', detail: 'kind must be "idea" or "ongoing"' };
+  }
+  const kind = body['kind'];
+
+  let status: ProjectStatus;
+  if (kind === 'ongoing') {
+    if (body['status'] === undefined) {
+      return {
+        ok: false,
+        gap: 'missing_status',
+        detail: 'an ongoing project needs an explicit status the owner can confirm',
+      };
+    }
+    if (!isProjectStatus(body['status'])) {
+      return { ok: false, gap: 'invalid_input', detail: 'status must be one of the four stored values' };
+    }
+    status = body['status'];
+  } else if (body['status'] === undefined) {
+    status = 'planned';
+  } else if (!isProjectStatus(body['status'])) {
+    return { ok: false, gap: 'invalid_input', detail: 'status must be one of the four stored values' };
+  } else {
+    status = body['status'];
+  }
+
+  const description = readOptionalText(body['description']);
+  if (description === INVALID) {
+    return { ok: false, gap: 'invalid_input', detail: 'description must match the shared optional-text rules' };
+  }
+
+  if (kind === 'ongoing' && body['currentState'] === undefined) {
+    return {
+      ok: false,
+      gap: 'missing_current_state',
+      detail: 'an ongoing project needs a non-empty current state the owner can confirm',
+    };
+  }
+  const currentState = readOptionalText(body['currentState']);
+  if (currentState === INVALID) {
+    return { ok: false, gap: 'invalid_input', detail: 'currentState must match the shared optional-text rules' };
+  }
+  if (kind === 'ongoing' && currentState === null) {
+    return {
+      ok: false,
+      gap: 'missing_current_state',
+      detail: 'an ongoing project needs a non-empty current state the owner can confirm',
+    };
+  }
+
+  let sourceProjectId: string | null = null;
+  if (body['sourceProjectId'] !== undefined) {
+    const sourceId = readExactId(body['sourceProjectId']);
+    if (sourceId === undefined) {
+      return {
+        ok: false,
+        gap: 'invalid_input',
+        detail: 'sourceProjectId must be the exact stored id as a non-blank string',
+      };
+    }
+    sourceProjectId = sourceId;
+  }
+
+  const consideredCandidateIds = readConsideredCandidateIds(body['consideredCandidateIds']);
+  if (consideredCandidateIds === INVALID) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail: 'consideredCandidateIds must be a list of exact project ids',
+    };
+  }
+
+  return {
+    ok: true,
+    input: {
+      name,
+      kind,
+      status,
+      description,
+      currentState,
+      sourceProjectId,
+      consideredCandidateIds,
+    },
+  };
+}
+
+/**
+ * Stable digest of one MCP create proposal.
+ *
+ * The owner fingerprint stays unchanged so a panel retry stored before this
+ * version still matches. The MCP digest names the kind, the source and the
+ * agreed candidate set as well as the shared create fields.
+ */
+export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): string {
+  const canonical = JSON.stringify([
+    input.name,
+    input.status,
+    input.description,
+    input.currentState,
+    input.kind,
+    input.sourceProjectId,
+    input.consideredCandidateIds === null ? null : [...input.consideredCandidateIds].sort(),
+  ]);
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
+}

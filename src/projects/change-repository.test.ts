@@ -190,6 +190,27 @@ describe('dashboard projection', () => {
     expect(item?.change.author).toEqual({ type: 'owner', id: OWNER, name: null });
   });
 
+  it('names the agent that created a card, including after the token is gone from later writes', () => {
+    const outcome = projects.createProject(
+      'token-1',
+      'create-agent',
+      'b'.repeat(64),
+      { name: 'Karta agenta', status: 'planned', description: null, currentState: null },
+      NOW,
+      { author: { type: 'agent', id: 'token-1', name: 'Codex', source: 'mcp' } },
+    );
+    if (outcome.result === 'conflict') {
+      throw new Error('the create command was refused');
+    }
+    const dashboard = projects.readDashboard(5);
+    expect(dashboard.activity[0]?.change.author).toEqual({
+      type: 'agent',
+      id: 'token-1',
+      name: 'Codex',
+    });
+    expect(projects.findCard(outcome.project.id)?.createdByName).toBe('Codex');
+  });
+
   it('keeps only active projects in the active section and all statuses in the registry count', () => {
     createProject('Aktywny', NOW, 'active');
     createProject('Planowany', NOW + MINUTE, 'planned');

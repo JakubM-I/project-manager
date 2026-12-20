@@ -52,6 +52,10 @@ interface ProjectRow {
   details_text: string | null;
   created_at: string | null;
   created_by: string | null;
+  created_by_type: string | null;
+  created_by_name: string | null;
+  source_project_id: string | null;
+  source_project_name: string | null;
 }
 
 interface CreateCommandRow {
@@ -78,6 +82,12 @@ interface FieldCommandRow {
 interface LinkRow {
   label: string;
   url: string;
+}
+
+/** Optional authorship and source stored with one create. */
+export interface CreateProjectRecordOptions {
+  readonly author?: HistoryActor;
+  readonly sourceProjectId?: string | null;
 }
 
 /** What one create command produced, in the terms the route answers with. */
@@ -111,21 +121,29 @@ export type FieldCommandOutcome =
   | { readonly result: 'not_found' };
 
 const PROJECT_COLUMNS = `
-  id, name, status, description, current_state, plan, details_text, created_at, created_by
+  projects.id, projects.name, projects.status, projects.description, projects.current_state,
+  projects.plan, projects.details_text, projects.created_at, projects.created_by,
+  projects.created_by_type, projects.created_by_name, projects.source_project_id,
+  source.name AS source_project_name
+`;
+
+const PROJECT_FROM = `
+  FROM projects
+  LEFT JOIN projects AS source ON source.id = projects.source_project_id
 `;
 
 // Records without a creation date sort last; `id` resolves a tie between two
 // records of the same instant so the order is stable across reads.
 const SELECT_PROJECTS_SQL = `
   SELECT${PROJECT_COLUMNS}
-  FROM projects
-  ORDER BY created_at DESC NULLS LAST, id ASC
+  ${PROJECT_FROM}
+  ORDER BY projects.created_at DESC NULLS LAST, projects.id ASC
 `;
 
 const SELECT_PROJECT_BY_ID_SQL = `
   SELECT${PROJECT_COLUMNS}
-  FROM projects
-  WHERE id = ?
+  ${PROJECT_FROM}
+  WHERE projects.id = ?
 `;
 
 // The name search reads only the three fields a match carries, in the same
@@ -139,8 +157,9 @@ const SELECT_SEARCHABLE_PROJECTS_SQL = `
 
 const INSERT_PROJECT_SQL = `
   INSERT INTO projects
-    (id, name, status, description, current_state, plan, details_text, created_at, created_by)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, name, status, description, current_state, plan, details_text, created_at, created_by,
+     created_by_type, created_by_name, source_project_id)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
 const SELECT_CREATE_COMMAND_SQL = `
@@ -215,6 +234,20 @@ const TEXT_FIELD_COLUMNS = {
  * The step summary comes from the same rule the card uses, so a project with no
  * rows simply answers the empty summary instead of a separate default.
  */
+function createdByTypeOf(row: ProjectRow): ProjectView['createdByType'] {
+  if (row.created_by_type === 'owner' || row.created_by_type === 'agent') {
+    return row.created_by_type;
+  }
+  return row.created_by === 'owner' ? 'owner' : null;
+}
+
+function sourceOf(row: ProjectRow): ProjectView['source'] {
+  if (row.source_project_id === null || row.source_project_name === null) {
+    return null;
+  }
+  return { id: row.source_project_id, name: row.source_project_name };
+}
+
 function toProjectView(row: ProjectRow, steps: ProjectStepSummary): ProjectView {
   return {
     id: row.id,
@@ -224,6 +257,9 @@ function toProjectView(row: ProjectRow, steps: ProjectStepSummary): ProjectView 
     currentState: row.current_state,
     createdAt: row.created_at,
     createdBy: row.created_by,
+    createdByType: createdByTypeOf(row),
+    createdByName: row.created_by_name,
+    source: sourceOf(row),
     steps,
   };
 }
@@ -283,7 +319,86 @@ function readSnapshot(snapshot: string): Omit<ProjectView, 'steps'> {
     throw new Error('The stored create result does not match the project shape.');
   }
 
-  return { id, name, status, description, currentState, createdAt, createdBy };
+  const createdByType =
+    candidate['createdByType'] === 'owner' || candidate['createdByType'] === 'agent'
+      ? candidate['createdByType']
+      : createdBy === 'owner'
+        ? 'owner'
+        : null;
+  const createdByName = optionalString(candidate['createdByName']) ? candidate['createdByName'] : null;
+  const rawSource = candidate['source'];
+  let source: ProjectView['source'] = null;
+  if (rawSource !== undefined && rawSource !== null) {
+    if (typeof rawSource !== 'object' || Array.isArray(rawSource)) {
+      throw new Error('The stored create result does not match the project shape.');
+    }
+    const sourceCandidate = rawSource as Record<string, unknown>;
+    if (typeof sourceCandidate['id'] !== 'string' || typeof sourceCandidate['name'] !== 'string') {
+      throw new Error('The stored create result does not match the project shape.');
+    }
+    source = { id: sourceCandidate['id'], name: sourceCandidate['name'] };
+  }
+
+  return {
+    id,
+    name,
+    status,
+    description,
+    currentState,
+    createdAt,
+    createdBy,
+    createdByType,
+    createdByName,
+    source,
+  };
+}
+
+/**
+ * The immutable create effect stored with one command.
+ *
+ * Older snapshots have no step summary: a create always starts with an empty
+ * plan, so the missing summary is the empty one rather than a later card read.
+ */
+function storedCreateEffect(snapshot: string): ProjectView {
+  const stored = readSnapshot(snapshot);
+  const parsed: unknown = JSON.parse(snapshot);
+  const rawSteps =
+    typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)['steps']
+      : undefined;
+  if (rawSteps === undefined) {
+    return { ...stored, steps: emptyStepSummary() };
+  }
+  if (typeof rawSteps !== 'object' || rawSteps === null || Array.isArray(rawSteps)) {
+    throw new Error('The stored create result does not match the project shape.');
+  }
+  const steps = rawSteps as Record<string, unknown>;
+  const nextStep = steps['nextStep'];
+  if (
+    typeof steps['total'] !== 'number' ||
+    typeof steps['done'] !== 'number' ||
+    (nextStep !== null &&
+      (typeof nextStep !== 'object' ||
+        nextStep === null ||
+        typeof (nextStep as Record<string, unknown>)['id'] !== 'string' ||
+        typeof (nextStep as Record<string, unknown>)['text'] !== 'string'))
+  ) {
+    throw new Error('The stored create result does not match the project shape.');
+  }
+  return {
+    ...stored,
+    steps: {
+      total: steps['total'],
+      done: steps['done'],
+      nextStep:
+        nextStep === null
+          ? null
+          : {
+              id: (nextStep as Record<string, unknown>)['id'] as string,
+              text: (nextStep as Record<string, unknown>)['text'] as string,
+            },
+    },
+  };
 }
 
 /** The stored result of one field command: what it wrote and the version it produced. */
@@ -508,76 +623,144 @@ export class ProjectRepository {
    * second project. A failure anywhere in the transaction rolls back both rows
    * and leaves the key unused.
    */
+  /** The stored fingerprint of one create command, or `undefined` when the key is unused. */
+  findCreateCommand(
+    ownerId: string,
+    idempotencyKey: string,
+  ):
+    | {
+        readonly fingerprint: string;
+        readonly projectId: string;
+        readonly snapshot: ProjectView;
+      }
+    | undefined {
+    const existing = this.database
+      .prepare(SELECT_CREATE_COMMAND_SQL)
+      .get(ownerId, CREATE_PROJECT_OPERATION, idempotencyKey) as CreateCommandRow | undefined;
+    if (existing === undefined) {
+      return undefined;
+    }
+    return {
+      fingerprint: existing.request_fingerprint,
+      projectId: existing.project_id,
+      snapshot: storedCreateEffect(existing.result_snapshot),
+    };
+  }
+
   createProject(
     ownerId: string,
     idempotencyKey: string,
     fingerprint: string,
     input: CreateProjectInput,
     nowMs: number,
+    options?: CreateProjectRecordOptions,
   ): CreateProjectOutcome {
-    const create = this.database.transaction((): CreateProjectOutcome => {
-      const existing = this.database
-        .prepare(SELECT_CREATE_COMMAND_SQL)
-        .get(ownerId, CREATE_PROJECT_OPERATION, idempotencyKey) as
-        | CreateCommandRow
-        | undefined;
-
-      if (existing !== undefined) {
-        if (existing.request_fingerprint !== fingerprint) {
-          return { result: 'conflict' };
-        }
-        const stored = readSnapshot(existing.result_snapshot);
-        return {
-          result: 'replayed',
-          project: { ...stored, steps: readStepSummary(this.database, stored.id) },
-        };
-      }
-
-      const id = randomUUID();
-      const createdAt = new Date(nowMs).toISOString();
-      const project: Omit<ProjectView, 'steps'> = {
-        id,
-        name: input.name,
-        status: input.status,
-        description: input.description,
-        currentState: input.currentState,
-        createdAt,
-        createdBy: ownerId,
-      };
-
-      this.database
-        .prepare(INSERT_PROJECT_SQL)
-        .run(
-          id,
-          project.name,
-          project.status,
-          project.description,
-          project.currentState,
-          null,
-          null,
-          project.createdAt,
-          project.createdBy,
-        );
-      this.insertInitialVersions(id);
-      // A new project has no steps and no order change, which is the same stored
-      // state the migration writes for every project that existed before it.
-      initializeStepOrder(this.database, id);
-      this.database
-        .prepare(INSERT_CREATE_COMMAND_SQL)
-        .run(
-          ownerId,
-          CREATE_PROJECT_OPERATION,
-          idempotencyKey,
-          fingerprint,
-          id,
-          JSON.stringify(project),
-          createdAt,
-        );
-
-      return { result: 'created', project: { ...project, steps: emptyStepSummary() } };
-    });
+    const create = this.database.transaction((): CreateProjectOutcome =>
+      this.createProjectInTransaction(ownerId, idempotencyKey, fingerprint, input, nowMs, options),
+    );
 
     return create.immediate();
+  }
+
+  /**
+   * The create write itself, for a caller that already holds the transaction.
+   *
+   * MCP create uses this so the card, the author, the source reference, the
+   * confirmation and the replay register commit together.
+   */
+  createProjectInTransaction(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    input: CreateProjectInput,
+    nowMs: number,
+    options?: CreateProjectRecordOptions,
+  ): CreateProjectOutcome {
+    const existing = this.database
+      .prepare(SELECT_CREATE_COMMAND_SQL)
+      .get(ownerId, CREATE_PROJECT_OPERATION, idempotencyKey) as
+      | CreateCommandRow
+      | undefined;
+
+    if (existing !== undefined) {
+      if (existing.request_fingerprint !== fingerprint) {
+        return { result: 'conflict' };
+      }
+      const stored = readSnapshot(existing.result_snapshot);
+      // Owner HTTP replay keeps the earlier representation: stored create fields
+      // plus the current step summary. MCP replay reads the immutable snapshot
+      // separately and does not use this overlay.
+      return {
+        result: 'replayed',
+        project: {
+          ...stored,
+          steps: readStepSummary(this.database, stored.id),
+        },
+      };
+    }
+
+    const author = options?.author;
+    const sourceProjectId = options?.sourceProjectId ?? null;
+    if (sourceProjectId !== null && this.findProject(sourceProjectId) === undefined) {
+      throw new Error('The source project disappeared inside the create transaction.');
+    }
+
+    const id = randomUUID();
+    const createdAt = new Date(nowMs).toISOString();
+    const createdBy = author?.id ?? ownerId;
+    const createdByType: ProjectView['createdByType'] =
+      author?.type ?? (createdBy === 'owner' ? 'owner' : null);
+    const createdByName = author?.type === 'agent' ? author.name : null;
+    const source =
+      sourceProjectId === null
+        ? null
+        : { id: sourceProjectId, name: this.findProject(sourceProjectId)?.name ?? '' };
+    const project: Omit<ProjectView, 'steps'> = {
+      id,
+      name: input.name,
+      status: input.status,
+      description: input.description,
+      currentState: input.currentState,
+      createdAt,
+      createdBy,
+      createdByType,
+      createdByName,
+      source,
+    };
+
+    this.database
+      .prepare(INSERT_PROJECT_SQL)
+      .run(
+        id,
+        project.name,
+        project.status,
+        project.description,
+        project.currentState,
+        null,
+        null,
+        project.createdAt,
+        project.createdBy,
+        project.createdByType,
+        project.createdByName,
+        sourceProjectId,
+      );
+    this.insertInitialVersions(id);
+    // A new project has no steps and no order change, which is the same stored
+    // state the migration writes for every project that existed before it.
+    initializeStepOrder(this.database, id);
+    this.database
+      .prepare(INSERT_CREATE_COMMAND_SQL)
+      .run(
+        ownerId,
+        CREATE_PROJECT_OPERATION,
+        idempotencyKey,
+        fingerprint,
+        id,
+        JSON.stringify({ ...project, steps: emptyStepSummary() }),
+        createdAt,
+      );
+
+    return { result: 'created', project: { ...project, steps: emptyStepSummary() } };
   }
 
   /**

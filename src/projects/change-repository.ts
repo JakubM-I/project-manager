@@ -49,9 +49,9 @@ const SELECT_NEWEST_CHANGES_SQL = `
     SELECT
       projects.id AS project_id,
       projects.created_at AS at,
-      NULL AS author_type,
+      projects.created_by_type AS author_type,
       projects.created_by AS author_id,
-      NULL AS author_name,
+      projects.created_by_name AS author_name,
       'created' AS kind,
       ${changePriority('created')} AS priority,
       0 AS version_rank,

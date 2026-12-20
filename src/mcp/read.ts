@@ -1,5 +1,10 @@
 import type { ProjectHistoryEntryView } from '../projects/history.js';
-import type { ProjectCardView, ProjectLink, ProjectStatus } from '../projects/project.js';
+import {
+  initialCurrentStateMeta,
+  type ProjectCardView,
+  type ProjectLink,
+  type ProjectStatus,
+} from '../projects/project.js';
 import type { ProjectStepSummary, ProjectStepView } from '../projects/step.js';
 
 /**
@@ -26,6 +31,12 @@ export interface McpProjectCardAnswer {
   readonly createdAt: string | null;
   /** Owner id recorded with the creation, or `null` for earlier records. */
   readonly createdBy: string | null;
+  /** Stored author type of the creation, or `null` when the record names none. */
+  readonly createdByType: 'owner' | 'agent' | null;
+  /** Agent client name recorded at creation, or `null` for the owner and older rows. */
+  readonly createdByName: string | null;
+  /** The source card with its current name, or `null` when the project has none. */
+  readonly source: { readonly id: string; readonly name: string } | null;
   /** Progress and the next open step, derived by the same rule the card uses. */
   readonly steps: ProjectStepSummary;
   /** Every step in the confirmed order, with its state and its own metadata. */
@@ -39,6 +50,19 @@ export interface McpProjectCardAnswer {
   readonly versions: {
     readonly currentState: number;
     readonly status: number;
+  };
+  /**
+   * Author and time of the current state as the card shows them.
+   *
+   * Version 0 keeps its stored empty metadata unless an agent supplied a
+   * non-empty initial state; then the creation author and time describe it.
+   */
+  readonly currentStateMeta: {
+    readonly version: number;
+    readonly updatedAt: string | null;
+    readonly updatedBy: string | null;
+    readonly updatedByType: 'owner' | 'agent' | null;
+    readonly updatedByName: string | null;
   };
 }
 
@@ -82,6 +106,9 @@ export function projectCardAnswer(card: ProjectCardView): McpProjectCardAnswer {
     details: { text: card.details.text, links: [...card.details.links] },
     createdAt: card.createdAt,
     createdBy: card.createdBy,
+    createdByType: card.createdByType,
+    createdByName: card.createdByName,
+    source: card.source,
     steps: card.steps,
     stepList: [...card.stepList],
     history: [...card.history],
@@ -89,5 +116,26 @@ export function projectCardAnswer(card: ProjectCardView): McpProjectCardAnswer {
       currentState: card.versions.currentState.version,
       status: card.versions.status.version,
     },
+    currentStateMeta: currentStateMetaOf(card),
+  };
+}
+
+function currentStateMetaOf(card: ProjectCardView): McpProjectCardAnswer['currentStateMeta'] {
+  const initial = initialCurrentStateMeta(card);
+  if (initial !== null) {
+    return {
+      version: 0,
+      updatedAt: initial.updatedAt,
+      updatedBy: initial.updatedBy,
+      updatedByType: initial.updatedByType,
+      updatedByName: initial.updatedByName,
+    };
+  }
+  return {
+    version: card.versions.currentState.version,
+    updatedAt: card.versions.currentState.updatedAt,
+    updatedBy: card.versions.currentState.updatedBy,
+    updatedByType: card.versions.currentState.updatedByType,
+    updatedByName: card.versions.currentState.updatedByName,
   };
 }

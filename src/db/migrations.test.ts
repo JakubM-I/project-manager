@@ -644,3 +644,52 @@ describe('migration 009', () => {
     expect(database.prepare('SELECT COUNT(*) AS count FROM mcp_write_confirmation').get()).toEqual({ count: 0 });
   });
 });
+
+describe('migration 010', () => {
+  it('keeps earlier projects, snapshots and bindings, and marks the owner author', () => {
+    apply('009');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner');
+    database
+      .prepare(
+        `INSERT INTO project_create_command
+           (owner_id, operation, idempotency_key, request_fingerprint, project_id, result_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'owner',
+        'create_project',
+        'key-1',
+        'a'.repeat(64),
+        'legacy-1',
+        '{"id":"legacy-1","name":"Starszy projekt","status":"active","description":"Opis","currentState":"Stan","createdAt":"2026-01-02T03:04:05.000Z","createdBy":"owner"}',
+        '2026-01-02T03:04:05.000Z',
+      );
+
+    apply();
+
+    expect(
+      database
+        .prepare(
+          'SELECT created_by, created_by_type, created_by_name, source_project_id FROM projects WHERE id = ?',
+        )
+        .get('legacy-1'),
+    ).toEqual({
+      created_by: 'owner',
+      created_by_type: 'owner',
+      created_by_name: null,
+      source_project_id: null,
+    });
+    expect(
+      database.prepare('SELECT result_snapshot FROM project_create_command WHERE project_id = ?').get('legacy-1'),
+    ).toEqual({
+      result_snapshot:
+        '{"id":"legacy-1","name":"Starszy projekt","status":"active","description":"Opis","currentState":"Stan","createdAt":"2026-01-02T03:04:05.000Z","createdBy":"owner"}',
+    });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM mcp_create_confirmation').get()).toEqual({ count: 0 });
+  });
+});
+
