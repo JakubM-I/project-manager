@@ -531,3 +531,123 @@ related:
 ### M-004 completion
 
 M-004-TASK-001, M-004-TASK-002, M-004-TASK-003 and M-004-TASK-004 are accepted. M-004 delivery complete, checkpoint on `dev`; the open correction/acceptance implications (DL-036–038) are resolved by DL-039. Production rollout and M-005 remain subsequent work.
+
+
+## DL-040 - M-004-TASK-005 / revision 1 — approved product extension
+
+- Milestone: M-004
+- Date: 2026-12-20
+- Owner decision: po pierwszej produkcyjnej rejestracji właściciel zgłosił brak możliwości zapisu linków przez MCP i zaakceptował rozszerzenie. Opcjonalne linki przy tworzeniu, samodzielne dodawanie podczas pracy w zweryfikowanym projekcie oraz aktualizacja/usuwanie na polecenie i po potwierdzeniu. Zachowane dotychczasowe zasady uprawnień i statusów. F-005 dotychczas rezerwował tę sekcję dla właściciela; zaktualizowano produkt, F-005/AC-024, architekturę i rejestr M-004.
+- Outcome: owner-approved extension, new task ready-for-cursor. Dotychczasowy odbiór DL-039 i wdrożenie produkcyjne pozostają ważne dla zakresu M-004-TASK-001–004; M-004 ponownie in-progress tylko z powodu zatwierdzonego nowego zadania.
+- Verification evidence: [M-004-TASK-005 revision 1](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md) definiuje realizację i plan odbioru. Nowy zakres jeszcze niezaimplementowany.
+- Downstream implications: pending
+- Impact and action: M-005 i aktualizacja wersji MCP na Zimie po odbiorze dodatkowego zadania, łącznie z kompatybilnym lokalnym pomocnikiem. Produkcyjne dane/rejestry poza pracą Cursor.
+- Next action: Cursor implements M-004-TASK-005 revision 1; Codex verifies via `cc-task-verify`.
+
+
+## DL-041 - M-004-TASK-005 / revision 1
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-20
+- Verification evidence: typecheck, build i 308 testów w 26 plikach przeszły. Powtórzenie poprzednich niezależnych testów create/write w odrębnej kopii: 67/67; nowa niezależna próba obydwu rzeczywistych HTTP/MCP 2025 i 2026 zaliczyła utworzenie z linkiem, odmowę, zaakceptowaną zmianę/usunięcie i replay. Trzy dodatkowe sekwencje ujawniły automatyczne dopisanie już istniejącego URL pod inną etykietą, no-op maskujący konflikt wersji i zmieniony tekst w replay efektu linku. [Wynik i korekty](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#verification-result--m-004-task-005--revision-1).
+- Delivery decision: korekty R1-A–C w pierwotnym zatwierdzonym zakresie AC-024; brak akceptacji. Faktyczny schemat 010 nie wymaga migracji dla nowej nazwy operacji (kolumna operation rejestru write nie ma CHECK wartości).
+- Deviations: lokalna weryfikacja na odrębnych bazach; niezależne próby w kopii źródeł i HTTP poza sandboxem. Dowody w ignorowanym `.local-data/verification/m004-task005-r1/`. Pozostałe niezależne scenariusze, panel i rzeczywista Zima czekają na korektę. Produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: M-004 in-progress; wdrożenie linków oraz M-005 oczekują na odbiór.
+- Next action: właściciel zatwierdza zakres R1-A–C, następnie `cc-task-spec` przygotowuje rewizję 2.
+
+
+## DL-042 - M-004-TASK-005 / revision 2 — approved correction
+
+- Milestone: M-004
+- Outcome: changes-required (DL-041); revised contract ready-for-cursor
+- Date: 2026-12-20
+- Verification evidence: findings and limitations from DL-041. No new implementation attempt has been verified.
+- Delivery decision: owner approved corrections R1-A–C. [Revision 2](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#revision-2-correction--kolizja-adresu-wersja-sekcji-i-niezmienny-efekt-linku) defines R2-A–C and the verification plan; original criteria A–F remain applicable.
+- Deviations: none, uncommitted revision 1 is the implementation baseline.
+- Downstream implications: pending
+- Impact and action: M-004 remains in-progress pending correction and full acceptance; M-005 and production link rollout await acceptance.
+- Next action: Cursor implements revision 2, then Codex resumes `cc-task-verify`.
+
+
+## DL-043 - M-004-TASK-005 / revision 2
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-20
+- Verification evidence: typecheck/build, 327 testów w 26 plikach oraz 113 testów w trzech plikach z niezależnymi regresjami przeszły. R2-A–C, HTTP/MCP 2025 i 2026, dwa wymuszone późne rollback, zgodność z produkcyjnym schematem 010 i panel 390/1440 obu motywów zaliczone. Niezależna próba renamingu jednej dokładnie wskazanej etykiety z listy dwóch wcześniej zapisanych przez właściciela równych adresów zwróciła `url_conflict`, nie pozwalając uzyskać formularza bez zmiany URL. [Wynik i korekta](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#verification-result--m-004-task-005--revision-2).
+- Delivery decision: wąska korekta R2-D w zakresie R2-A, zachowanie edycji starych list. Nie przyjęto dostawy przed korektą.
+- Deviations: izolowane syntetyczne SQLite, lokalny nasłuch i Chrome poza sandboxem, dowody w `.local-data/verification/m004-task005-r2/`. Produkcji nie zmieniano. Rzeczywista Zima czeka na korektę.
+- Downstream implications: pending
+- Impact and action: M-004 in-progress; odbiór i wdrożenie linków oraz M-005 oczekują.
+- Next action: właściciel zatwierdza R2-D, `cc-task-spec` przygotowuje rewizję 3.
+
+
+## DL-044 - M-004-TASK-005 / revision 3 — approved correction
+
+- Milestone: M-004
+- Outcome: changes-required (DL-043); revised contract ready-for-cursor
+- Date: 2026-12-20
+- Verification evidence: findings and limitations from DL-043; previous R2-A–C passed. No new implementation attempt verified.
+- Delivery decision: owner approved R2-D; [Revision 3](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#revision-3-correction--edycja-wskazanego-wystąpienia-powtarzającego-się-adresu) defines the narrow R3-A correction, preserving all prior criteria and checks.
+- Deviations: none; uncommitted revision 2 is the implementation baseline.
+- Downstream implications: pending
+- Impact and action: M-004 remains in-progress pending correction and full acceptance; M-005 and production link rollout await acceptance.
+- Next action: Cursor implements revision 3; Codex resumes `cc-task-verify`.
+
+
+## DL-045 - M-004-TASK-005 / revision 3
+
+- Milestone: M-004
+- Outcome: changes-required
+- Date: 2026-12-20
+- Verification evidence: typecheck/build, pełne 343 testy w 26 plikach. Niezależny przebieg trzech plików: 125/126, w tym zaliczone R3-A, R2-A–C, poprzednie regresje obu transportów i rollback; dodatkowa próba identycznej pary na własnej pozycji ujawniła `confirmation_required`, następnie `applied` mimo identycznych linków, wersja 0 → 1 i nowy rejestr polecenia. [Wynik i korekta](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#verification-result--m-004-task-005--revision-3).
+- Delivery decision: wąska korekta R3-B przywracająca `already_present` dla identycznej własnej pary, z zachowaniem R3-A. Brak akceptacji przed poprawką.
+- Deviations: izolowane syntetyczne SQLite, lokalny nasłuch; dowody `.local-data/verification/m004-task005-r3/`. Pozostałe dowody zgodności 010 i panelu DL-043 zachowują ważność. Natywny odbiór Zimy czeka; produkcji nie zmieniano.
+- Downstream implications: pending
+- Impact and action: M-004 in-progress; odbiór linków i produkcyjne wdrożenie oczekują.
+- Next action: właściciel zatwierdza R3-B; `cc-task-spec` przygotowuje rewizję 4.
+
+
+## DL-046 - M-004-TASK-005 / revision 4 — approved correction
+
+- Milestone: M-004
+- Outcome: changes-required (DL-045); revised contract ready-for-cursor
+- Date: 2026-12-20
+- Verification evidence: findings and limitations from DL-045; previous corrections passed. No new implementation attempt verified.
+- Delivery decision: owner approved R3-B; [Revision 4](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#revision-4-correction--niezmieniona-para-na-wskazanej-pozycji) defines the one-condition correction R4-A and regression checks.
+- Deviations: none; uncommitted revision 3 is the baseline.
+- Downstream implications: pending
+- Impact and action: M-004 pending acceptance; production link rollout and M-005 follow.
+- Next action: Cursor implements revision 4; Codex resumes `cc-task-verify`.
+
+
+## DL-047 - M-004-TASK-005 / revision 4 — local checks
+
+- Milestone: M-004
+- Outcome: blocked
+- Date: 2026-12-20
+- Verification evidence: typecheck/build, 355 tests implementation, full isolated suite 381/381 tests in 26 files including independent regressions of link/create/write, both HTTP MCP transports, R2-A–C, R3-A, R4-A and late rollback. Compatibility 010 and panel evidence DL-043 remains valid. [Wynik](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#verification-result--m-004-task-005--revision-4--local-checks).
+- Delivery decision: all local corrections passed; no new correction. Real native Codex Desktop on isolated Zima is required by F.
+- Deviations: synthetic SQLite, isolated copy and local HTTP; evidence `.local-data/verification/m004-task005-r4/`. Prepared `.local-data/zima-release/project-manager-zima-links-r4-test.tar.gz`, separate test container and HTTPS 3102. No production changes.
+- Downstream implications: pending
+- Impact and action: M-004 in-progress until native acceptance and cleanup. Production link deployment/helper update and M-005 await acceptance.
+- Next action: owner starts isolated Zima package; resume `cc-task-verify` after `Links R4 test ready`.
+
+
+## DL-048 - M-004-TASK-005 / revision 4 — final acceptance
+
+- Milestone: M-004
+- Outcome: accepted
+- Date: 2026-12-20
+- Verification evidence: DL-047, 381 tests in 26 files, all R2-A–C/R3-A/R4-A, HTTP/MCP both transports, compatibility 010, rollback, panel. Native isolated Zima: create with two links and replay, independent binding, fresh verified context, automatic add and replay, unchanged own pair/no-op and duplicate URL rejection, repeated explicit refusal, approved edit and removal, expiry with no effect and fresh removal retry, final replay. Owner confirmed first intended refusal was accidental approval (recorded v2), repeated refusal left v2 unchanged, expiry left v3 unchanged, final v4 two links, control untouched. SQLite integrity ok, zero FK errors, 2 cards, 3 links, 4 link commands, 3 accepted/consumed write decisions and one accepted/consumed create decision. Post-revocation panel author and links remain correct, token 403. [Final evidence](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md#verification-result--m-004-task-005--revision-4--final-acceptance).
+- Delivery decision: criteria A–F and approved corrections satisfied; DL-041–047 resolved. M-004-TASK-005 accepted.
+- Deviations: native first refusal accidentally approved by owner; repeat positive evidence of explicit refusal, no mutation. Expired removal correctly refused and repeated with fresh challenge and decision. Settled expired non-consumed confirmation rows pruned by existing implementation, independent reads confirm no effects. Test credentials revoked and locally removed, test containers stopped, production 200. No production changes during acceptance. Evidence `.local-data/verification/m004-task005-r4/` ignored by Git.
+- Downstream implications: applied
+- Impact and action: M-004-TASK-001–005 accepted; deploy accepted link extension and update client helper on Mac before M-005 compatibility and actual project acceptance.
+- Next action: production Zima rollout with owner and helper update, then `cc-task-spec` M-005.
+
+### M-004 completion after owner-approved extension
+
+M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is complete, and DL-041–047 correction/acceptance implications are resolved by DL-048. Production rollout and M-005 remain subsequent work; checkpoint on `dev`.

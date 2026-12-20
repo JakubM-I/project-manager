@@ -14,6 +14,7 @@ export const CHALLENGE_PURPOSES = [
   'update_current_state',
   'complete_step',
   'set_project_status',
+  'change_project_link',
 ] as const;
 
 export type ChallengePurpose = (typeof CHALLENGE_PURPOSES)[number];

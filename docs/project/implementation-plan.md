@@ -132,7 +132,7 @@ Task Delivery Register:
 
 **Zależności i przygotowanie.** Wynik próby z M-001 dla chronionych zapisów. M-002 umożliwia wcześniejszy odczyt po ID. Do pełnego sprawdzenia zapisu potrzebne są widoki i usługi M-003. Przed próbą Codex przygotowuje testowe tożsamości i tokeny, urządzenie lub kontrolowane drugie środowisko, projekty źródłowy i pochodny, dwa katalogi i kopię oraz stan konfliktu i utraconej odpowiedzi.
 
-**Ślad wymagań.** AC-003, AC-007–AC-013, AC-016–AC-023. F-005, Flow-002–Flow-004, S-004, ADR-002–ADR-004.
+**Ślad wymagań.** AC-003, AC-007–AC-013, AC-016–AC-024. F-005, Flow-002–Flow-004, S-004, ADR-002–ADR-004.
 
 **Weryfikacja.** Cursor sprawdza uprawnienia, transakcje, ponowienie i konflikty w testach z rzeczywistą bazą. Codex odbiera trzy wyniki pośrednie:
 
@@ -149,6 +149,7 @@ Task Delivery Register:
 - [M-004-TASK-002](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md) — rejestracja urządzeń, lokalne poświadczenie katalogu i odczyt kontekstu powiązania na Zimie; depends on: M-004-TASK-001; status: accepted
 - [M-004-TASK-003](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md) — wiarygodne potwierdzenia właściciela i kontrolowane zapisy postępu; depends on: M-004-TASK-002; status: accepted
 - [M-004-TASK-004](../tasks/M-004-codex-mcp/M-004-TASK-004-project-creation-and-source-bindings.md) — utworzenie i powiązanie projektu na polecenie, projekt pochodny oraz odbiór przebiegu Codexa; depends on: M-004-TASK-003; status: accepted
+- [M-004-TASK-005](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md) — linki podczas tworzenia i kontrolowane dodawanie, aktualizacja oraz usuwanie przez MCP (rozszerzenie zatwierdzone przez właściciela po produkcyjnej próbie, AC-024); depends on: M-004-TASK-004; status: accepted
 - Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 
 ### M-005 - Zgodność Claude Code i Cursor oraz odbiór lokalny

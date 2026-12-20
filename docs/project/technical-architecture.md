@@ -4,7 +4,7 @@ version: 1
 status: ready-for-implementation-planning
 stage: architecture
 created: 2026-12-12
-updated: 2026-12-19
+updated: 2026-12-20
 sources:
   - docs/project/functional-spec.md
   - docs/project/design-source/
@@ -134,6 +134,12 @@ flowchart LR
 
 - W sesji bez weryfikowalnego powiązania jawny wybór właściciela może wskazać projekt dla tej sesji. Taki wybór nie nadpisuje pliku ani powiązania urządzenia. Polecenie utworzenia i powiązanie katalogu są osobnymi operacjami. Serwer przechowuje referencję źródła po ID, a klient może otworzyć historię źródła osobno.
 
+### Rozszerzenie MCP o linki — decyzja 2026-12-20
+
+- AC-024 rozszerza zaakceptowane mechanizmy MCP M-004 o linki. `project_link` nadal przechowuje uporządkowaną listę etykiet i adresów, a tekst sekcji i linki współdzielą wersję `details`. Mutacja linku operuje na konkretnej pozycji i oczekiwanej wersji całej sekcji, korzysta ze wspólnej walidacji etykiet i znormalizowanych HTTP/HTTPS, wspólnej transakcji pola oraz rejestru poleceń. Inne linki i tekst szczegółów są zachowane. Dodanie nie może nadpisać istniejącego odnośnika; przy niejednoznacznym celu trzeba poprosić o wyjaśnienie. Odczyt MCP udostępnia wersję i metadane szczegółów. Skutek i autor są widoczni w istniejącej sekcji S-003.
+- Operacja linku rozróżnia dodanie od zmiany i usunięcia. Dodanie w trybie `bound` do `planned`/`active` wymaga prawidłowego świeżego poświadczenia celu; każda zmiana/usunięcie wymaga natywnego formularza R5, również przy aktywnym projekcie. Pozostałe granice pozostają zgodne z AC-021 i ADR-003/004. Podpis, request state i rejestr wiążą dokładną operację, akcję, propozycję, wersje, klienta i projekt; przy niezgodnym wznowieniu zastosować przyjęte reguły R2–R5 i R2-A M-004-TASK-004. Identyczną skuteczną operację można ponowić bez nowego podpisu lub zgody; konflikt i odmowa nie zmieniają danych. Nowe cele podpisu muszą być obsługiwane również przez lokalnego pomocnika.
+- Opcjonalne linki przy `create_project` są częścią normalizowanej propozycji, formularza i atomowego zapisu tworzenia. Zachować rejestr `project_create_command`, niezmienny snapshot i dotychczasowe odciski żądań bez linków. Pierwotne linki są zapisane w porządku jawnym, a stan początkowej wersji `details` ma semantykę 0; autor wynika z utrwalonego utworzenia. Dalsza edycja korzysta z istniejącej wersji i autorstwa pola. Jeżeli rozszerzenie ograniczenia operacji w rejestrze wymaga migracji, stosuje się kolejną migrację z zachowaniem wszystkich istniejących danych, aktywnych powiązań i rejestrów potwierdzeń. Nie zmienia się granicy uprawnień innych pól.
+
 ## Authentication, Authorization, And Security
 
 - **Właściciel w panelu** — jedno konto lokalne, uruchamiane przez polecenie administracyjne. Hasło jest weryfikowane bez przechowywania postaci jawnej, z użyciem solonego scrypt. Losowa sesja serwerowa jest przekazywana w ciasteczku `HttpOnly`, `SameSite` i `Secure` na Zimie. Mutacje przeglądarki mają kontrolę origin i ochronę CSRF. Brakuje publicznej rejestracji.
@@ -152,9 +158,9 @@ flowchart LR
 
 | Test Layer Or Check | Owner | Scope | Evidence It Must Produce | Runs When | Related AC/Risk |
 | --- | --- | --- | --- | --- | --- |
-| Jednostkowe i domenowe, Vitest | Cursor | Następny krok, status i przejścia uprawnień, projekt źródłowy, próby wygaśnięcia potwierdzenia | Wynik regresji deterministycznych | Na bieżąco i w CI | AC-002, AC-004, AC-006, AC-010, AC-021–AC-023 |
+| Jednostkowe i domenowe, Vitest | Cursor | Następny krok, status i przejścia uprawnień, projekt źródłowy, próby wygaśnięcia potwierdzenia | Wynik regresji deterministycznych | Na bieżąco i w CI | AC-002, AC-004, AC-006, AC-010, AC-021–AC-024 |
 | Integracyjne, rzeczywisty SQLite w świeżym katalogu | Cursor, niezależna weryfikacja Codex | HTTP i MCP trafiają do tych samych danych. Konflikt wersji, korekta, utworzenie i ponowienie, odmowa i zapis przy zmianie statusu | Wynik testów z dwoma klientami, jeden trwały rezultat na polecenie | Gdy pojawi się warstwa zapisu i w CI | AC-003, AC-007–AC-012, AC-016–AC-021 |
-| Kontrakt MCP i demonstracja na kliencie | Codex, odbiór właściciela | Negocjacja protokołu, odczyt, dialog akceptacji i odmowy, brak obsługi i wygasłe potwierdzenie, próba zapisu z kopii przed powiązaniem, dwa jawnie powiązane katalogi, nowa sesja i pochodzenie zapisu | Odpowiedzi klienta, widoczny formularz, wynik zapisu albo potwierdzenie braku mutacji | Wczesny test zgodności, później próba na Macu | AC-013–AC-014, AC-018, AC-021–AC-023 |
+| Kontrakt MCP i demonstracja na kliencie | Codex, odbiór właściciela | Negocjacja protokołu, odczyt, dialog akceptacji i odmowy, brak obsługi i wygasłe potwierdzenie, próba zapisu z kopii przed powiązaniem, dwa jawnie powiązane katalogi, nowa sesja i pochodzenie zapisu | Odpowiedzi klienta, widoczny formularz, wynik zapisu albo potwierdzenie braku mutacji | Wczesny test zgodności, później próba na Macu | AC-013–AC-014, AC-018, AC-021–AC-024 |
 | E2E, Playwright | Codex | Dodanie, dashboard, filtr, powrót, edycja, zmiana kolejności, korekta i konflikt z dwiema sesjami | Wynik E2E, trace przy awarii | Po uruchomieniu aplikacji i przed próbą | AC-001–AC-008, AC-012, AC-019 |
 | Dostępność i zgodność wizualna | Codex, odbiór właściciela | axe, klawiatura i fokus. Porównanie ze stanami VR-001–VR-007 na 390 i 1440 px w obu motywach, granice układu 768 i 1280 px, sprawdzenie mobilnego Safari lub rzeczywistego telefonu | Zrzuty przy spójnych danych, ręczne porównanie i wynik klawiatury/axe | Przy gotowości każdego widoku i przed odbiorem | S-001–S-003, design system |
 | Snapshot, migracja, przywrócenie i restart | Codex i właściciel Zimy | Odtworzenie do świeżego wolumenu, przeniesienie historii i powiązań, odczyt/zapis z innego urządzenia, kontrola zaufania certyfikatu | Wynik integralności, zgodność danych po ID, raport po restarcie i potwierdzony zapis | Przed migracją, po wdrożeniu i przy zmianie procedury | AC-015, AC-020, AC-022–AC-023 |

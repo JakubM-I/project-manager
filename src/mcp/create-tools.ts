@@ -40,7 +40,12 @@ export type PendingDecisionState =
   | PendingCreateState
   | {
       readonly confirmationId: string;
-      readonly operation: 'append_history' | 'update_current_state' | 'complete_step' | 'set_project_status';
+      readonly operation:
+        | 'append_history'
+        | 'update_current_state'
+        | 'complete_step'
+        | 'set_project_status'
+        | 'change_project_link';
       readonly expiresAtMs: number;
     };
 
@@ -105,6 +110,17 @@ function confirmationMessage(form: CreateForm): string {
     for (const candidate of form.consideredCandidates) {
       lines.push(`- „${candidate.name}” (${statusLabel(candidate.status)}, ID: ${candidate.id})`);
     }
+  }
+
+  // Every link is named exactly as it will be stored, in the order the card
+  // will show, so the owner decides on the whole proposal rather than a summary.
+  if (form.links.length > 0) {
+    lines.push('Linki nowej karty:');
+    form.links.forEach((link, position) => {
+      lines.push(`${position + 1}. „${link.label}” — ${link.url}`);
+    });
+  } else {
+    lines.push('Linki nowej karty: brak.');
   }
 
   lines.push('Nowa karta nie istnieje jeszcze i nie ma własnego ID.');

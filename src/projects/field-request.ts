@@ -172,6 +172,29 @@ function readLink(value: unknown): ProjectLink | typeof INVALID {
 }
 
 /**
+ * Reads one link with the shared label and address rules, or `undefined` when it
+ * breaks them.
+ *
+ * The panel's section editor and the agent's single-link command both use this
+ * reader, so the two channels store exactly the same normalized pair: the same
+ * label bounds, the same code-point count and the same absolute HTTP/HTTPS
+ * address. No request is ever made to the address itself.
+ */
+export function readProjectLink(value: unknown): ProjectLink | undefined {
+  const link = readLink(value);
+  return link === INVALID ? undefined : link;
+}
+
+/**
+ * Reads the version a draft was based on, or `undefined` when it is not a whole
+ * number from zero upwards.
+ */
+export function readProjectVersion(value: unknown): number | undefined {
+  const version = readExpectedVersion(value);
+  return version === INVALID ? undefined : version;
+}
+
+/**
  * Reads the order-preserving list of links.
  *
  * The editor's order is the stored order, so the list is kept as written and the

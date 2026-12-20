@@ -37,6 +37,7 @@ export const ATTESTATION_PURPOSES = [
   'update_current_state',
   'complete_step',
   'set_project_status',
+  'change_project_link',
 ] as const;
 
 export type AttestationPurpose = (typeof ATTESTATION_PURPOSES)[number];

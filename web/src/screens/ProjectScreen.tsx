@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronLeft, Copy, GitBranch, RefreshCw } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { getProjectCard, initialCurrentStateMeta, isUnauthorized, type ProjectCardView } from '../api';
+import { getProjectCard, initialCurrentStateMeta, initialDetailsMeta, isUnauthorized, type ProjectCardView } from '../api';
 import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
 import { HistoryFailureBanner, HistorySection } from '../components/HistorySection';
 import { NextStepPanel } from '../components/NextStepPanel';
@@ -218,6 +218,14 @@ function ProjectCard({
   const currentStateAuthorName =
     initialStateMeta?.updatedByName ?? card.versions.currentState.updatedByName;
   const currentStateUpdatedAt = initialStateMeta?.updatedAt ?? card.versions.currentState.updatedAt;
+  // The same rule for the "Szczegóły i linki" section: links an agent supplied at
+  // creation are described by the stored creation author and time while the
+  // section still sits at version 0.
+  const initialLinksMeta = initialDetailsMeta(card);
+  const detailsAuthor = initialLinksMeta?.updatedBy ?? card.versions.details.updatedBy;
+  const detailsAuthorType = initialLinksMeta?.updatedByType ?? card.versions.details.updatedByType;
+  const detailsAuthorName = initialLinksMeta?.updatedByName ?? card.versions.details.updatedByName;
+  const detailsUpdatedAt = initialLinksMeta?.updatedAt ?? card.versions.details.updatedAt;
 
   const focusAddField = (): void => {
     const field = addField.current;
@@ -398,10 +406,10 @@ function ProjectCard({
             controller={editing.fields.details}
             headingId="links-h"
             savedValue={card.details}
-            author={card.versions.details.updatedBy}
-            authorType={card.versions.details.updatedByType}
-            authorName={card.versions.details.updatedByName}
-            updatedAt={card.versions.details.updatedAt}
+            author={detailsAuthor}
+            authorType={detailsAuthorType}
+            authorName={detailsAuthorName}
+            updatedAt={detailsUpdatedAt}
             emptyText
           />
         </aside>

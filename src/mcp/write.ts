@@ -5,12 +5,22 @@ import {
   fieldCommandOperation,
   fingerprintFieldCommand,
   readFieldCommand,
+  readProjectLink,
+  readProjectVersion,
   readStatusCommand,
 } from '../projects/field-request.js';
 import type { HistoryActor } from '../projects/history.js';
 import { fingerprintAddHistoryEntry, readAddHistoryCommand } from '../projects/history-request.js';
 import type { ProjectHistoryRepository } from '../projects/history-repository.js';
-import type { ProjectCardView, ProjectStatus } from '../projects/project.js';
+import {
+  computeLinkChange,
+  fingerprintLinkCommand,
+  isLinkAction,
+  type LinkAction,
+  type LinkCommand,
+  type LinkTarget,
+} from '../projects/link-request.js';
+import type { ProjectCardView, ProjectDetails, ProjectLink, ProjectStatus } from '../projects/project.js';
 import type { ProjectRepository } from '../projects/repository.js';
 import { fingerprintStepState, readStepStateCommand } from '../projects/step-request.js';
 import type { ProjectStepRepository } from '../projects/step-repository.js';
@@ -31,6 +41,7 @@ export const WRITE_OPERATIONS = [
   'update_current_state',
   'complete_step',
   'set_project_status',
+  'change_project_link',
 ] as const;
 
 export type WriteOperation = (typeof WRITE_OPERATIONS)[number];
@@ -76,6 +87,14 @@ export type NormalizedWrite =
       readonly idempotencyKey: string;
       readonly status: ProjectStatus;
       readonly expectedVersion: number;
+      readonly mode: WriteMode;
+      readonly attestation: string | undefined;
+    }
+  | {
+      readonly operation: 'change_project_link';
+      readonly projectId: string;
+      readonly idempotencyKey: string;
+      readonly command: LinkCommand;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     };
@@ -146,6 +165,43 @@ export type WriteAnswer =
       readonly currentStatus: ProjectStatus;
       readonly statusVersion: number;
     }
+  /**
+   * The exact link is already in the list, so nothing was written.
+   *
+   * It is an answer about the list, not a failure: the caller has the current
+   * links and does not need to add a duplicate or bump the section version.
+   */
+  | {
+      readonly outcome: 'already_present';
+      readonly detail: string;
+      readonly links: readonly ProjectLink[];
+    }
+  /**
+   * The same address is already stored under another label.
+   *
+   * Adding it would put one location on the card twice, and relabelling the
+   * stored link is not the agent's decision to make, so nothing was written. The
+   * answer names every stored element that holds the address; the owner can point
+   * at one of them in a separate `update` proposal.
+   */
+  | {
+      readonly outcome: 'url_conflict';
+      readonly detail: string;
+      readonly links: readonly ProjectLink[];
+      readonly conflicts: readonly LinkTarget[];
+    }
+  /**
+   * No element at the named position holds exactly that pair.
+   *
+   * The list may have changed since the caller read it. Nothing was written, and
+   * the answer names the current links so the caller asks the owner for a fresh
+   * target instead of guessing one.
+   */
+  | {
+      readonly outcome: 'target_mismatch';
+      readonly detail: string;
+      readonly links: readonly ProjectLink[];
+    }
   | { readonly outcome: 'unauthorized'; readonly detail: string }
   | { readonly outcome: 'unavailable'; readonly detail: string };
 
@@ -161,6 +217,12 @@ export interface WriteForm {
   readonly proposedStatus: ProjectStatus | null;
   readonly statusVersion: number;
   readonly mode: WriteMode;
+  /** The link action of a `change_project_link` form; `null` for every other operation. */
+  readonly linkAction: LinkAction | null;
+  /** The exact stored link a change or removal names; `null` for an addition. */
+  readonly linkTarget: LinkTarget | null;
+  /** The exact stored link list at the time of the form. */
+  readonly linkList: readonly ProjectLink[];
 }
 
 /** The verified authorization one bound form reserved for itself. */
@@ -227,6 +289,8 @@ function fingerprintOf(write: NormalizedWrite): string {
         expectedVersion: write.expectedVersion,
         status: write.status,
       });
+    case 'change_project_link':
+      return fingerprintLinkCommand(write.projectId, write.command);
   }
 }
 
@@ -266,6 +330,23 @@ function decisionPayload(
         proposedStatus: write.status,
         expectedVersion: write.expectedVersion,
       };
+    case 'change_project_link':
+      return {
+        ...base,
+        action: write.command.action,
+        expectedVersion: write.command.expectedVersion,
+        // The target and the new element are both part of what the owner
+        // decides: a form that showed one position can never authorise a change
+        // to another, whatever the resumed arguments name.
+        target:
+          write.command.target === null
+            ? null
+            : [write.command.target.position, write.command.target.label, write.command.target.url],
+        link:
+          write.command.link === null
+            ? null
+            : [write.command.link.label, write.command.link.url],
+      };
   }
 }
 
@@ -301,8 +382,23 @@ function cardOf(projects: ProjectRepository, projectId: string): McpProjectCardA
   return card === undefined ? undefined : projectCardAnswer(card);
 }
 
+/**
+ * Whether the owner must decide this exact write in the MCP form.
+ *
+ * A link change is the one operation whose rule depends on its action: adding a
+ * link is an agent's own work in a verified planned or active directory, while
+ * changing or removing a stored link is always the owner's explicit instruction,
+ * which only the form can evidence. A proposal, a status change and every write
+ * to a paused or done card need the form as well.
+ */
 function needsConfirmation(write: NormalizedWrite, status: ProjectStatus): boolean {
-  return write.mode === 'propose' || write.operation === 'set_project_status' || !AUTOMATIC_STATUSES.has(status);
+  if (write.mode === 'propose' || write.operation === 'set_project_status') {
+    return true;
+  }
+  if (write.operation === 'change_project_link') {
+    return write.command.action !== 'add' || !AUTOMATIC_STATUSES.has(status);
+  }
+  return !AUTOMATIC_STATUSES.has(status);
 }
 
 function existingCommand(
@@ -323,6 +419,8 @@ function existingCommand(
       return deps.steps.findStateCommand(client.tokenId, write.idempotencyKey);
     case 'set_project_status':
       return deps.projects.findFieldCommand(client.tokenId, fieldCommandOperation('status'), write.idempotencyKey);
+    case 'change_project_link':
+      return deps.projects.findLinkCommand(client.tokenId, write.idempotencyKey);
   }
 }
 
@@ -405,6 +503,77 @@ function applyWrite(
       projectId: write.projectId,
       effect: outcome.effect,
       currentCard,
+      author: actor,
+    };
+  }
+
+  if (write.operation === 'change_project_link') {
+    const outcome = deps.projects.applyLinkCommand(
+      client.tokenId,
+      write.idempotencyKey,
+      fingerprint,
+      write.projectId,
+      write.command,
+      nowMs,
+      actor,
+    );
+    if (outcome.result === 'idempotency_conflict') {
+      return { outcome: 'idempotency_conflict', detail: 'this key already names a different link command' };
+    }
+    if (outcome.result === 'not_found') {
+      return { outcome: 'not_found', detail: `no project has the id "${write.projectId}"` };
+    }
+    if (outcome.result === 'version_conflict') {
+      return {
+        outcome: 'version_conflict',
+        detail: 'the details section changed after the presented version; refresh the card before writing again',
+        current: outcome.current,
+      };
+    }
+    if (outcome.result === 'already_present') {
+      return {
+        outcome: 'already_present',
+        detail: 'the exact link is already in the list; nothing was written',
+        links: outcome.links,
+      };
+    }
+    if (outcome.result === 'url_conflict') {
+      return {
+        outcome: 'url_conflict',
+        detail:
+          'that address is already stored under another label; nothing was written. Read the card and ask the owner whether one of the named links should be changed instead of adding a second entry for the same location',
+        links: outcome.links,
+        conflicts: outcome.conflicts,
+      };
+    }
+    if (outcome.result === 'target_mismatch') {
+      return {
+        outcome: 'target_mismatch',
+        detail:
+          'no element at the named position holds exactly that label and address; read the card again and name the element again',
+        links: outcome.links,
+      };
+    }
+    if (outcome.result === 'unreadable_register') {
+      return {
+        outcome: 'unavailable',
+        detail: 'the stored result of this link command cannot be read; nothing was answered from it',
+      };
+    }
+    // The effect is the section the command stored, read from the register on a
+    // replay, so it never picks up a later edit of the same card.
+    return {
+      outcome: outcome.result,
+      operation: write.operation,
+      projectId: write.projectId,
+      effect: {
+        field: 'details' as const,
+        value: outcome.details,
+        version: outcome.version,
+        action: write.command.action,
+        links: outcome.details.links,
+      },
+      currentCard: projectCardAnswer(outcome.card),
       author: actor,
     };
   }
@@ -699,6 +868,9 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
   let currentValue: unknown = null;
   let proposedValue: unknown = null;
   let expectedVersion: number | null = null;
+  let linkAction: LinkAction | null = null;
+  let linkTarget: LinkTarget | null = null;
+  let linkList: readonly ProjectLink[] = [];
   if (write.operation === 'append_history') {
     proposedValue = write.text;
   } else if (write.operation === 'update_current_state') {
@@ -710,6 +882,16 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
     currentValue = step === undefined ? null : { id: step.id, text: step.text, state: step.state, version: step.version };
     proposedValue = { id: write.stepId, state: 'done' };
     expectedVersion = write.expectedVersion;
+  } else if (write.operation === 'change_project_link') {
+    const command = write.command;
+    linkAction = command.action;
+    linkTarget = command.target;
+    linkList = [...card.details.links];
+    // The form names exactly the pair that will be stored or removed: the
+    // current element for an update or a removal, the new one for an addition.
+    currentValue = command.action === 'add' ? null : command.target;
+    proposedValue = command.action === 'remove' ? null : command.link;
+    expectedVersion = command.expectedVersion;
   } else {
     currentValue = card.status;
     proposedValue = write.status;
@@ -726,6 +908,9 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
     proposedStatus: write.operation === 'set_project_status' ? write.status : null,
     statusVersion: card.versions.status.version,
     mode: write.mode,
+    linkAction,
+    linkTarget,
+    linkList,
   };
 }
 
@@ -734,6 +919,88 @@ function liveClient(
   client: AuthenticatedMcpClient,
 ): AuthenticatedMcpClient | undefined {
   return deps.tokens.find(client.tokenId);
+}
+
+/**
+ * Reads one exact element of the stored list.
+ *
+ * A target names the position and the exact pair, because a stored address may
+ * appear twice and only the position then tells the elements apart. A blank
+ * label, a missing address or a negative position is not a target at all; whether
+ * the element is still there is checked against the stored list inside the write.
+ */
+function readLinkTarget(raw: unknown): LinkTarget | undefined {
+  if (!isPlainObject(raw)) {
+    return undefined;
+  }
+  const accepted = new Set(['position', 'label', 'url']);
+  if (Object.keys(raw).some((key) => !accepted.has(key))) {
+    return undefined;
+  }
+  const position = raw['position'];
+  if (typeof position !== 'number' || !Number.isSafeInteger(position) || position < 0) {
+    return undefined;
+  }
+  const link = readProjectLink({ label: raw['label'], url: raw['url'] });
+  if (link === undefined) {
+    return undefined;
+  }
+  return { position, label: link.label, url: link.url };
+}
+
+/**
+ * Reads one link command out of tool arguments.
+ *
+ * The action decides which fields the command carries: `add` names one link,
+ * `update` names a target and the new link, `remove` names only the target. A
+ * field the action does not use, a missing one it does, or a link that breaks the
+ * shared label and address rule refuses the whole command, so no combination the
+ * stored list could not answer is ever attempted.
+ */
+export function readLinkCommand(raw: unknown): LinkCommand | 'invalid' {
+  if (!isPlainObject(raw)) {
+    return 'invalid';
+  }
+  const accepted = new Set(['action', 'expectedVersion', 'link', 'target']);
+  if (Object.keys(raw).some((key) => !accepted.has(key))) {
+    return 'invalid';
+  }
+  const action = raw['action'];
+  if (!isLinkAction(action)) {
+    return 'invalid';
+  }
+  const expectedVersion = readProjectVersion(raw['expectedVersion']);
+  if (expectedVersion === undefined) {
+    return 'invalid';
+  }
+
+  switch (action) {
+    case 'add': {
+      if (raw['target'] !== undefined) {
+        return 'invalid';
+      }
+      const link = readProjectLink(raw['link']);
+      return link === undefined
+        ? 'invalid'
+        : { action, expectedVersion, link, target: null };
+    }
+    case 'update': {
+      const target = readLinkTarget(raw['target']);
+      const link = readProjectLink(raw['link']);
+      return target === undefined || link === undefined
+        ? 'invalid'
+        : { action, expectedVersion, link, target };
+    }
+    case 'remove': {
+      if (raw['link'] !== undefined) {
+        return 'invalid';
+      }
+      const target = readLinkTarget(raw['target']);
+      return target === undefined
+        ? 'invalid'
+        : { action, expectedVersion, link: null, target };
+    }
+  }
 }
 
 /**
@@ -795,6 +1062,22 @@ export function readWriteRequest(operation: WriteOperation, raw: unknown): Norma
       return { outcome: 'invalid_input', detail: 'stepId and expectedVersion must name one existing step version' };
     }
     return { operation, projectId, idempotencyKey, stepId, expectedVersion: command.expectedVersion, mode, attestation };
+  }
+  if (operation === 'change_project_link') {
+    const command = readLinkCommand({
+      action: raw['action'],
+      expectedVersion: raw['expectedVersion'],
+      ...(raw['link'] !== undefined && { link: raw['link'] }),
+      ...(raw['target'] !== undefined && { target: raw['target'] }),
+    });
+    if (command === 'invalid') {
+      return {
+        outcome: 'invalid_input',
+        detail:
+          'action must be "add", "update" or "remove"; add needs link, update needs target and link, remove needs target; the label and the absolute http or https address follow the shared rules and expectedVersion must be the details version',
+      };
+    }
+    return { operation, projectId, idempotencyKey, command, mode, attestation };
   }
   const command = readStatusCommand({ value: raw['status'], expectedVersion: raw['expectedVersion'] });
   if (command === undefined || command.field !== 'status') {
@@ -862,6 +1145,13 @@ function openConfirmation(
     if (write.operation === 'complete_step' && card.stepList.every((step) => step.id !== write.stepId)) {
       return { outcome: 'not_found', detail: 'the named step is not in this project' };
     }
+    // The card is read again inside this transaction, so a change that landed
+    // between the first read and this form is answered here instead of being
+    // reserved for a proposal the owner can no longer accept.
+    const prechecked = linkPrecheck(write, card);
+    if (prechecked !== undefined) {
+      return prechecked;
+    }
     if (authorization !== undefined) {
       // The claim only matches an unused, unexpired challenge, so a second form
       // can never be issued for the same authorization. A failed claim leaves
@@ -909,6 +1199,62 @@ function openConfirmation(
 }
 
 /**
+ * The section as the write is about to present it, or the reason it cannot.
+ *
+ * A link command names one version of the whole "Szczegóły i linki" section, so
+ * a stale version is answered first: the caller gets the current text, the
+ * ordered list and the version with its author and time, and decides again from
+ * a fresh read. Only a current version lets the exact pair, the address conflict
+ * or the target be resolved, and only then can a form be opened.
+ *
+ * It runs before a form is opened so the owner is never asked to decide a change
+ * the stored list cannot answer. The write itself repeats the same checks inside
+ * its transaction, which is what makes the answer durable against a change that
+ * lands in between.
+ */
+function linkPrecheck(write: NormalizedWrite, card: ProjectCardView): WriteAnswer | undefined {
+  if (write.operation !== 'change_project_link') {
+    return undefined;
+  }
+  const command = write.command;
+  const detailsVersion = card.versions.details;
+  if (detailsVersion.version !== command.expectedVersion) {
+    return {
+      outcome: 'version_conflict',
+      detail: 'the details section changed after the presented version; refresh the card before writing again',
+      current: { value: card.details, version: detailsVersion },
+    };
+  }
+
+  const computed = computeLinkChange(card.details.links, command);
+  if (computed.result === 'already_present') {
+    return {
+      outcome: 'already_present',
+      detail: 'the exact link is already in the list; nothing was written',
+      links: card.details.links,
+    };
+  }
+  if (computed.result === 'url_conflict') {
+    return {
+      outcome: 'url_conflict',
+      detail:
+        'that address is already stored under another label; nothing was written. Read the card and ask the owner whether one of the named links should be changed instead of adding a second entry for the same location',
+      links: card.details.links,
+      conflicts: computed.conflicts,
+    };
+  }
+  if (computed.result === 'target_mismatch') {
+    return {
+      outcome: 'target_mismatch',
+      detail:
+        'no element at the named position holds exactly that label and address; read the card again and name the element again',
+      links: card.details.links,
+    };
+  }
+  return undefined;
+}
+
+/**
  * Starts one write: replay, refuse an unbound automatic write, apply an allowed
  * automatic write, or open a confirmation without changing the project.
  */
@@ -934,11 +1280,21 @@ export function beginWrite(
 
   let authorization: ReservedAuthorization | undefined;
   if (write.mode === 'bound') {
+    // The credential is checked before any answer about the list: an unbound
+    // automatic write must never look like a successful no-op.
     const inspected = inspectBinding(deps, live, write, deps.now());
     if ('outcome' in inspected) {
       return inspected;
     }
     authorization = inspected;
+  }
+
+  // A stale version, an exact pair that is already present, an address stored
+  // under another label and a target that no longer matches are answered only
+  // once the authorization is settled, and always before a form is opened.
+  const prechecked = linkPrecheck(write, card);
+  if (prechecked !== undefined) {
+    return prechecked;
   }
 
   if (!needsConfirmation(write, card.status)) {
@@ -1002,6 +1358,12 @@ function commitAutomatic(
         currentStatus: card.status,
         statusVersion: card.versions.status.version,
       };
+    }
+    // The version and the list are re-checked inside the transaction that
+    // writes, so a concurrent edit can never be overwritten by this command.
+    const prechecked = linkPrecheck(write, card);
+    if (prechecked !== undefined) {
+      return prechecked;
     }
     const written = applyWrite(deps, live, write, deps.now());
     if (written.outcome === 'applied') {

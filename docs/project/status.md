@@ -28,7 +28,7 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Production MCP rollout complete. Continue `cc-task-spec` for M-005.
+- Next action: M-004 complete. Deploy accepted link extension on production Zima and update the local helper with the owner, then continue `cc-task-spec` for M-005.
 - Blockers: None for next MCP stage. Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
@@ -41,7 +41,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-004-TASK-004](../tasks/M-004-codex-mcp/M-004-TASK-004-project-creation-and-source-bindings.md) | 2026-12-20 | M-004 complete (DL-039); production MCP rollout accepted, Codex Desktop exposes all ten tools. M-005 next. |
+| Task Specification / Delivery | in-progress | [M-004-TASK-005](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md) | 2026-12-20 | M-004-TASK-005 revision 4 accepted after native Zima acceptance (DL-048); M-004 complete. Production rollout and M-005 next. |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -54,13 +54,13 @@ related:
 
 ## Recent Updates
 
+- 2026-12-20 - Accepted M-004-TASK-005 revision 4 after 381 local tests and native Zima create, bind, link add/edit/remove, refusal, expiry, retry and cleanup; M-004 complete.
+- 2026-12-20 - Verified M-004-TASK-005 revision 4 locally (381 tests including independent probes); isolated Zima and Desktop acceptance pending.
+- 2026-12-20 - Prepared owner-approved M-004-TASK-005 revision 4 for Cursor.
+- 2026-12-20 - Verified M-004-TASK-005 revision 3 (343 tests passed, R3-A passed); identical link update no-op regression recorded in DL-045.
+- 2026-12-20 - Prepared owner-approved M-004-TASK-005 revision 3 for Cursor.
+- 2026-12-20 - Verified M-004-TASK-005 revision 2 (327 tests passed, both transports, rollback, panel); existing repeated URL edit issue recorded in DL-043.
+- 2026-12-20 - Prepared owner-approved M-004-TASK-005 revision 2 for Cursor.
+- 2026-12-20 - Verified M-004-TASK-005 revision 1 (308 tests passed); three defects in duplicate URL handling, stale version handling and replay effect recorded in DL-041.
+- 2026-12-20 - Owner approved link creation and controlled link mutations via MCP; extended F-005/AC-024 and prepared M-004-TASK-005 revision 1 before M-005.
 - 2026-12-20 - Completed production MCP rollout: owner panel and post-migration backup passed, Mac device registered, native Codex Desktop tools refreshed.
-- 2026-12-20 - Production Zima upgraded to accepted MCP build 16c0327; migration 007 → 010 preserved data and token, HTTPS and authenticated 10-tool list passed.
-- 2026-12-20 - Accepted M-004-TASK-004 revision 2 after 279 local tests and native Zima create/refusal, retry, binding, fresh-session progress and verified cleanup; completed M-004.
-- 2026-12-20 - Verified M-004-TASK-004 revision 2 locally (278 tests including independent probes); isolated Zima and Desktop acceptance pending.
-- 2026-12-20 - Prepared owner-approved M-004-TASK-004 revision 2 for Cursor.
-- 2026-12-20 - Verified M-004-TASK-004 revision 1 (257 tests passed); three defects recorded in DL-036.
-- 2026-12-20 - Prepared M-004-TASK-004 revision 1 for Cursor.
-- 2026-12-20 - Accepted M-004-TASK-003 revision 5 after native Zima form acceptance/refusal, replay and panel; revoked test credentials and stopped test containers.
-- 2026-12-20 - Verified M-004-TASK-003 revision 5 locally (256 tests, both HTTP transports); awaiting updated isolated Zima and native form acceptance.
-- 2026-12-20 - Prepared owner-approved M-004-TASK-003 revision 5 for Cursor.

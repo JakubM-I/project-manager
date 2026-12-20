@@ -4,6 +4,7 @@ import type { CreateProjectInput } from './create-request.js';
 import type { ProjectFieldCommand } from './field-request.js';
 import type { HistoryActor } from './history.js';
 import { fieldCommandOperation } from './field-request.js';
+import { computeLinkChange, type LinkCommand, type LinkTarget } from './link-request.js';
 import { compareActivityItems, readProjectChanges } from './change-repository.js';
 import {
   FIELD_STORAGE_NAMES,
@@ -41,6 +42,15 @@ import {
  * of command can reuse the same key spelling without colliding.
  */
 export const CREATE_PROJECT_OPERATION = 'create_project';
+
+/**
+ * The name one link command is registered under.
+ *
+ * It is its own operation, not the section's full `set_project_field:details`
+ * command: the register then keeps a link command apart from a panel edit of the
+ * whole section, even when both use the same key spelling.
+ */
+export const LINK_COMMAND_OPERATION = 'change_project_link';
 
 interface ProjectRow {
   id: string;
@@ -88,6 +98,14 @@ interface LinkRow {
 export interface CreateProjectRecordOptions {
   readonly author?: HistoryActor;
   readonly sourceProjectId?: string | null;
+  /**
+   * The ordered links the new card starts with.
+   *
+   * They are written in the same transaction as the card, so a failure anywhere
+   * leaves neither a card nor a link behind. Absent means the card starts with
+   * no links, which is exactly what a create without the field always stored.
+   */
+  readonly links?: readonly ProjectLink[];
 }
 
 /** What one create command produced, in the terms the route answers with. */
@@ -95,6 +113,18 @@ export type CreateProjectOutcome =
   | { readonly result: 'created'; readonly project: ProjectView }
   | { readonly result: 'replayed'; readonly project: ProjectView }
   | { readonly result: 'conflict' };
+
+/**
+ * The immutable answer one create command stored.
+ *
+ * It describes the card exactly as the create call produced it: the original
+ * links are part of it, so a replay repeats the first answer even after the
+ * section was edited later.
+ */
+export interface StoredCreateSnapshot extends Omit<ProjectView, 'steps'> {
+  readonly links: readonly ProjectLink[];
+  readonly steps: ProjectView['steps'];
+}
 
 /**
  * What one field or status command produced.
@@ -119,6 +149,44 @@ export type FieldCommandOutcome =
     }
   | { readonly result: 'idempotency_conflict' }
   | { readonly result: 'not_found' };
+
+/**
+ * What one link command produced.
+ *
+ * `applied` and `replayed` both carry the complete section the command stored —
+ * its text, its ordered links and the version with its author and time. A replay
+ * reads that section from the register, never from the card as it stands later,
+ * so the first answer and every repeat describe exactly the same write.
+ *
+ * `already_present`, `url_conflict` and `target_mismatch` are answers about the
+ * current list: they name the stored elements and wrote nothing.
+ */
+export type LinkWriteOutcome =
+  | {
+      readonly result: 'applied' | 'replayed';
+      readonly card: ProjectCardView;
+      readonly details: ProjectDetails;
+      readonly version: ProjectFieldVersion;
+    }
+  | {
+      readonly result: 'version_conflict';
+      readonly expectedVersion: number;
+      readonly current: {
+        readonly value: ProjectDetails;
+        readonly version: ProjectFieldVersion;
+      };
+    }
+  | { readonly result: 'already_present'; readonly links: readonly ProjectLink[] }
+  | {
+      readonly result: 'url_conflict';
+      readonly links: readonly ProjectLink[];
+      readonly conflicts: readonly LinkTarget[];
+    }
+  | { readonly result: 'target_mismatch'; readonly links: readonly ProjectLink[] }
+  | { readonly result: 'idempotency_conflict' }
+  | { readonly result: 'not_found' }
+  /** The register holds a result this build cannot read; nothing was answered. */
+  | { readonly result: 'unreadable_register' };
 
 const PROJECT_COLUMNS = `
   projects.id, projects.name, projects.status, projects.description, projects.current_state,
@@ -358,16 +426,19 @@ function readSnapshot(snapshot: string): Omit<ProjectView, 'steps'> {
  *
  * Older snapshots have no step summary: a create always starts with an empty
  * plan, so the missing summary is the empty one rather than a later card read.
+ * Older snapshots also have no link list, which is the same immutable fact: that
+ * create stored no links, whatever the section holds now.
  */
-function storedCreateEffect(snapshot: string): ProjectView {
+function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
   const stored = readSnapshot(snapshot);
   const parsed: unknown = JSON.parse(snapshot);
   const rawSteps =
     typeof parsed === 'object' && parsed !== null
       ? (parsed as Record<string, unknown>)['steps']
       : undefined;
+  const links = storedCreateLinks(parsed);
   if (rawSteps === undefined) {
-    return { ...stored, steps: emptyStepSummary() };
+    return { ...stored, links, steps: emptyStepSummary() };
   }
   if (typeof rawSteps !== 'object' || rawSteps === null || Array.isArray(rawSteps)) {
     throw new Error('The stored create result does not match the project shape.');
@@ -387,6 +458,7 @@ function storedCreateEffect(snapshot: string): ProjectView {
   }
   return {
     ...stored,
+    links,
     steps: {
       total: steps['total'],
       done: steps['done'],
@@ -399,6 +471,27 @@ function storedCreateEffect(snapshot: string): ProjectView {
             },
     },
   };
+}
+
+/**
+ * The original links one stored create wrote.
+ *
+ * A snapshot written before the link list existed has no key, which is read as
+ * the empty list that create stored. A key of the wrong shape is a register this
+ * module did not write, and that fails instead of answering an invented list.
+ */
+function storedCreateLinks(parsed: unknown): readonly ProjectLink[] {
+  const raw =
+    typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)['links']
+      : undefined;
+  if (raw === undefined) {
+    return [];
+  }
+  if (!Array.isArray(raw) || !raw.every(isLink)) {
+    throw new Error('The stored create result does not match the project shape.');
+  }
+  return raw.map((link) => ({ label: link.label, url: link.url }));
 }
 
 /** The stored result of one field command: what it wrote and the version it produced. */
@@ -459,6 +552,11 @@ function isStoredValue(field: ProjectField, value: unknown): value is ProjectFie
     return typeof value === 'string';
   }
   return optionalString(value);
+}
+
+/** Whether a stored value is one complete "Szczegóły i linki" section. */
+function isDetailsValue(value: unknown): value is ProjectDetails {
+  return isStoredValue('details', value);
 }
 
 /** The current value of one field, in the shape the field writes. */
@@ -631,7 +729,7 @@ export class ProjectRepository {
     | {
         readonly fingerprint: string;
         readonly projectId: string;
-        readonly snapshot: ProjectView;
+        readonly snapshot: StoredCreateSnapshot;
       }
     | undefined {
     const existing = this.database
@@ -715,6 +813,7 @@ export class ProjectRepository {
       sourceProjectId === null
         ? null
         : { id: sourceProjectId, name: this.findProject(sourceProjectId)?.name ?? '' };
+    const links = options?.links ?? [];
     const project: Omit<ProjectView, 'steps'> = {
       id,
       name: input.name,
@@ -745,6 +844,10 @@ export class ProjectRepository {
         sourceProjectId,
       );
     this.insertInitialVersions(id);
+    // The initial links belong to the card from its first version, so they are
+    // written here rather than as a later field command: the section stays at
+    // version 0 and the stored create author and time describe it.
+    this.insertLinks(id, links);
     // A new project has no steps and no order change, which is the same stored
     // state the migration writes for every project that existed before it.
     initializeStepOrder(this.database, id);
@@ -756,7 +859,7 @@ export class ProjectRepository {
         idempotencyKey,
         fingerprint,
         id,
-        JSON.stringify({ ...project, steps: emptyStepSummary() }),
+        JSON.stringify({ ...project, links, steps: emptyStepSummary() }),
         createdAt,
       );
 
@@ -889,6 +992,154 @@ export class ProjectRepository {
     return apply.immediate();
   }
 
+  /** The stored fingerprint of one link command, or `undefined` when the key is unused. */
+  findLinkCommand(
+    ownerId: string,
+    idempotencyKey: string,
+  ): { readonly fingerprint: string } | undefined {
+    const existing = this.database
+      .prepare(SELECT_FIELD_COMMAND_SQL)
+      .get(ownerId, LINK_COMMAND_OPERATION, idempotencyKey) as FieldCommandRow | undefined;
+    return existing === undefined ? undefined : { fingerprint: existing.request_fingerprint };
+  }
+
+  /**
+   * Applies one link command once per key, inside the section's own version.
+   *
+   * The list is read, the target and the new element are checked against it, the
+   * ordered result is computed and the section is written as one `details` field
+   * command: the text is kept, the list is replaced in order, the version moves
+   * by one and the author and time are stored with it. The command register row
+   * shares the transaction, so a failure anywhere leaves neither a changed list
+   * nor a changed version behind.
+   *
+   * A stale version, a target that no longer holds that exact pair, a link the
+   * list already holds, an address stored under another label and a reused key
+   * all answer without writing anything. A replay answers the whole section the
+   * register stored — text, links, version and author — so it never describes a
+   * later edit of the same card.
+   */
+  applyLinkCommand(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    command: LinkCommand,
+    nowMs: number,
+    actor?: HistoryActor,
+  ): LinkWriteOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
+
+    const apply = this.database.transaction((): LinkWriteOutcome => {
+      const existing = this.database
+        .prepare(SELECT_FIELD_COMMAND_SQL)
+        .get(ownerId, LINK_COMMAND_OPERATION, idempotencyKey) as FieldCommandRow | undefined;
+
+      if (existing !== undefined) {
+        if (existing.request_fingerprint !== fingerprint) {
+          return { result: 'idempotency_conflict' };
+        }
+        let stored: StoredFieldResult;
+        try {
+          stored = readFieldSnapshot(existing.result_snapshot);
+        } catch {
+          // A register row this build cannot read is a failure, never a success
+          // reconstructed from the card as it stands now.
+          return { result: 'unreadable_register' };
+        }
+        if (stored.field !== 'details' || !isDetailsValue(stored.value)) {
+          return { result: 'unreadable_register' };
+        }
+        const card = this.findCard(stored.projectId);
+        if (card === undefined) {
+          return { result: 'not_found' };
+        }
+        return { result: 'replayed', card, details: stored.value, version: stored.version };
+      }
+
+      const row = this.database.prepare(SELECT_PROJECT_BY_ID_SQL).get(projectId) as
+        | ProjectRow
+        | undefined;
+      if (row === undefined) {
+        return { result: 'not_found' };
+      }
+
+      const versions = this.readVersions(projectId);
+      const current = versions.details;
+      const links = this.database.prepare(SELECT_LINKS_SQL).all(projectId) as LinkRow[];
+      if (current.version !== command.expectedVersion) {
+        return {
+          result: 'version_conflict',
+          expectedVersion: command.expectedVersion,
+          current: { value: { text: row.details_text, links }, version: current },
+        };
+      }
+
+      const computed = computeLinkChange(links, command);
+      if (computed.result === 'already_present') {
+        return { result: 'already_present', links };
+      }
+      if (computed.result === 'url_conflict') {
+        return { result: 'url_conflict', links, conflicts: computed.conflicts };
+      }
+      if (computed.result === 'target_mismatch') {
+        return { result: 'target_mismatch', links };
+      }
+
+      const details: ProjectDetails = { text: row.details_text, links: computed.links };
+      const updatedAt = new Date(nowMs).toISOString();
+      const version: ProjectFieldVersion = {
+        version: current.version + 1,
+        updatedAt,
+        updatedBy: writer.id,
+        updatedByType: writer.type,
+        updatedByName: writer.name,
+      };
+
+      // The section's text stays exactly as it was: this command never writes it.
+      this.insertLinks(projectId, computed.links);
+      this.database
+        .prepare(INSERT_FIELD_VERSION_SQL)
+        .run(
+          projectId,
+          FIELD_STORAGE_NAMES.details,
+          version.version,
+          version.updatedAt,
+          version.updatedBy,
+          version.updatedByType,
+          version.updatedByName,
+        );
+      this.database
+        .prepare(INSERT_FIELD_COMMAND_SQL)
+        .run(
+          ownerId,
+          LINK_COMMAND_OPERATION,
+          idempotencyKey,
+          projectId,
+          fingerprint,
+          JSON.stringify({ projectId, field: 'details', value: details, version }),
+          updatedAt,
+        );
+
+      const card = this.findCard(projectId);
+      if (card === undefined) {
+        throw new Error('The project disappeared inside its own link transaction.');
+      }
+      return { result: 'applied', card, details, version };
+    });
+
+    return apply.immediate();
+  }
+
+  /** Replaces the ordered link list of one project, keeping the text untouched. */
+  private insertLinks(projectId: string, links: readonly ProjectLink[]): void {
+    this.database.prepare(DELETE_LINKS_SQL).run(projectId);
+    const insert = this.database.prepare(INSERT_LINK_SQL);
+    links.forEach((link, position) => {
+      insert.run(projectId, position, link.label, link.url);
+    });
+  }
+
   /** Every field's version, with the initial state for the fields not stored yet. */
   private readVersions(projectId: string): ProjectFieldVersions {
     const rows = this.database.prepare(SELECT_FIELD_VERSIONS_SQL).all(projectId) as FieldVersionRow[];
@@ -939,11 +1190,7 @@ export class ProjectRepository {
     if (command.field === 'details') {
       const details = command.details;
       this.database.prepare('UPDATE projects SET details_text = ? WHERE id = ?').run(details.text, projectId);
-      this.database.prepare(DELETE_LINKS_SQL).run(projectId);
-      const insert = this.database.prepare(INSERT_LINK_SQL);
-      details.links.forEach((link, position) => {
-        insert.run(projectId, position, link.label, link.url);
-      });
+      this.insertLinks(projectId, details.links);
       return;
     }
 

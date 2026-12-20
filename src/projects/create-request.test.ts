@@ -32,6 +32,7 @@ describe('MCP create input', () => {
         currentState: null,
         sourceProjectId: null,
         consideredCandidateIds: null,
+        links: [],
       },
     });
   });
