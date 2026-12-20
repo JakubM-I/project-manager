@@ -552,8 +552,44 @@ describe('local mcp:device helper', () => {
     expect(again.answer).toMatchObject({ result: 'nothing_waiting' });
   });
 
-  it('refuses a command line it cannot act on', () => {
-    expect(readDeviceCommand(['attest'])).toBeUndefined();
+  it('signs the link-change purpose the server now issues', async () => {
+    await run(['request-register', '--label', 'Mac']);
+    remote.approveRegistration(registrationKey(), 'device-1');
+    await run(['complete']);
+
+    const requested = await run(['request-bind', '--project', 'p1', '--directory', directoryA]);
+    expect(requested.outcome).toEqual({ result: 'ok' });
+    remote.approveBinding(String(remote.calls.at(-1)?.body['requestKey']), 'binding-a');
+    const completed = await run(['complete']);
+    expect(completed.answer['binding']).toMatchObject({ result: 'bound', projectId: 'p1' });
+
+    remote.challenges.set('challenge-link', {
+      tokenId: 'token-1',
+      projectId: 'p1',
+      purpose: 'change_project_link',
+      issuedAt: new Date(NOW).toISOString(),
+      expiresAt: new Date(NOW + 60_000).toISOString(),
+      consumed: false,
+    });
+    const attested = await run(['attest', '--challenge', 'challenge-link'], { launchDirectory: directoryA });
+    expect(attested.outcome).toEqual({ result: 'ok' });
+    expect(attested.answer['purpose']).toBe('change_project_link');
+    expect(typeof attested.answer['attestation']).toBe('string');
+
+    // A purpose this build does not sign is still refused.
+    remote.challenges.set('challenge-unknown', {
+      tokenId: 'token-1',
+      projectId: 'p1',
+      purpose: 'delete_project',
+      issuedAt: new Date(NOW).toISOString(),
+      expiresAt: new Date(NOW + 60_000).toISOString(),
+      consumed: false,
+    });
+    const refused = await run(['attest', '--challenge', 'challenge-unknown'], { launchDirectory: directoryA });
+    expect(refused.outcome.result).toBe('refused');
+  });
+
+  it('refuses a command line it cannot act on', () => {    expect(readDeviceCommand(['attest'])).toBeUndefined();
     expect(readDeviceCommand(['attest', '--challenge', 'c', '--directory', directoryA])).toBeUndefined();
     expect(readDeviceCommand(['approve', 'x'])).toBeUndefined();
     expect(readDeviceCommand(['configure', '--origin', 'http://zima.example', '--token', 'pmc_token'])).toBeUndefined();

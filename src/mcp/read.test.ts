@@ -151,6 +151,7 @@ describe('MCP project read', () => {
       versions: {
         currentState: card.versions.currentState.version,
         status: card.versions.status.version,
+        details: card.versions.details.version,
       },
       currentStateMeta: {
         version: card.versions.currentState.version,
@@ -158,6 +159,13 @@ describe('MCP project read', () => {
         updatedBy: card.versions.currentState.updatedBy,
         updatedByType: card.versions.currentState.updatedByType,
         updatedByName: card.versions.currentState.updatedByName,
+      },
+      detailsMeta: {
+        version: card.versions.details.version,
+        updatedAt: card.versions.details.updatedAt,
+        updatedBy: card.versions.details.updatedBy,
+        updatedByType: card.versions.details.updatedByType,
+        updatedByName: card.versions.details.updatedByName,
       },
     });
 
@@ -182,6 +190,7 @@ describe('MCP project read', () => {
     expect(answer.versions).toEqual({
       currentState: card.versions.currentState.version,
       status: card.versions.status.version,
+      details: card.versions.details.version,
     });
     expect(answer.stepList.every((step) => typeof step.version === 'number')).toBe(true);
     expect(answer).not.toHaveProperty('stepOrder');

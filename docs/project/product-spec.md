@@ -4,7 +4,7 @@ version: 1
 status: ready-for-design-and-architecture
 stage: product-functional-spec
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-20
 sources:
   - docs/project/brief.md
 related:
@@ -40,7 +40,7 @@ Właściciel prowadzi równolegle kilka tematów i planuje kolejne. Wartość re
 
 - Dashboard z projektami w toku i niedawną aktywnością, pełna lista z wyszukiwaniem i filtrem statusu oraz karta projektu.
 - Opis, bieżący stan, szczegóły i odnośniki, opcjonalny plan i kroki oraz historia aktualizacji.
-- Odczyt i zapis przez lokalny MCP zgodnie z zasadami dla agenta, w tym rejestracja projektu na polecenie właściciela.
+- Odczyt i zapis przez lokalny MCP zgodnie z zasadami dla agenta, w tym rejestracja projektu na polecenie właściciela oraz uzupełnianie jego linków (decyzja właściciela 2026-12-20).
 - Próba panelu i MCP na Macu, a następnie stałe uruchomienie na Zimie z zachowaniem wpisów rejestru, ich historii oraz ID używanych w dotychczasowych powiązaniach.
 
 ### Out Of Scope
@@ -67,6 +67,8 @@ Wspólne miejsce do opisania celu i bieżącego stanu, sprawdzenia kolejnego kro
 Każdy projekt w rejestrze ma stałe, unikalne ID. Przy powiązaniu projektu z katalogiem roboczym zapisuje się tam ID odpowiedniego wpisu. Agent odczytuje je w kolejnych sesjach i używa go do pobrania kontekstu oraz zapisania postępu. Projekt bez katalogu roboczego właściciel może wskazać w bieżącej sesji. Gdy kopia katalogu jest podstawą nowego projektu, zapisane w niej ID identyfikuje projekt źródłowy. Nowa karta powstaje na polecenie właściciela, ma własne ID i odwołanie do karty źródłowej.
 
 Każdy powiązany katalog wskazuje jedną kartę. Właściciel może jawnie powiązać tę samą kartę z kilkoma katalogami, również na różnych urządzeniach. Każde powiązanie ustanawia osobno.
+
+Po pierwszej próbie produkcyjnego tworzenia właściciel zatwierdził rozszerzenie V1 o linki. Agent może dołączyć linki do propozycji nowej karty (np. repozytorium), dodawać kolejne podczas pracy nad zweryfikowanym projektem i na polecenie właściciela aktualizować lub usuwać zapisane odnośniki. Obowiązują zasady statusu, potwierdzeń i konfliktów z F-005.
 
 ## Product Lifecycle
 

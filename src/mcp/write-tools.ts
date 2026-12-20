@@ -9,6 +9,7 @@ import {
   type ServerContext,
 } from '@modelcontextprotocol/server';
 import type { ProjectStatus } from '../projects/project.js';
+import type { LinkAction } from '../projects/link-request.js';
 import type { WriteAnswer, WriteDependencies, WriteForm, WriteOperation } from './write.js';
 import {
   beginWrite,
@@ -24,6 +25,7 @@ export const APPEND_HISTORY_TOOL_NAME = 'append_history_entry';
 export const UPDATE_CURRENT_STATE_TOOL_NAME = 'update_current_state';
 export const COMPLETE_STEP_TOOL_NAME = 'complete_project_step';
 export const SET_PROJECT_STATUS_TOOL_NAME = 'set_project_status';
+export const CHANGE_PROJECT_LINK_TOOL_NAME = 'change_project_link';
 
 export const WRITE_CONFIRMATION_KEY = 'confirmProjectWrite';
 
@@ -58,10 +60,15 @@ export function supportsFormElicitation(capabilities: ClientCapabilities | undef
 }
 
 function toolResult(answer: WriteAnswer): CallToolResult {
+  // A link the list already holds is the outcome the caller wanted, so it is a
+  // successful answer. A conflicting address, a target that no longer matches
+  // and a stale section wrote nothing and need a fresh read or the owner's
+  // decision, which stay distinguishable failures.
   const isError =
     answer.outcome !== 'applied' &&
     answer.outcome !== 'replayed' &&
-    answer.outcome !== 'confirmation_required';
+    answer.outcome !== 'confirmation_required' &&
+    answer.outcome !== 'already_present';
   return {
     ...(isError && { isError: true }),
     content: [{ type: 'text', text: JSON.stringify(answer, null, 2) }],
@@ -81,10 +88,30 @@ const OPERATION_LABELS: Record<WriteOperation, string> = {
   update_current_state: 'Zmień bieżący stan',
   complete_step: 'Oznacz krok jako wykonany',
   set_project_status: 'Zmień status projektu',
+  change_project_link: 'Zmień linki projektu',
+};
+
+/** The action of a link form in the words the owner uses. */
+const LINK_ACTION_LABELS: Record<LinkAction, string> = {
+  add: 'Dodaj link',
+  update: 'Zmień link',
+  remove: 'Usuń link',
 };
 
 function statusLabel(status: string): string {
   return STATUS_LABELS[status as ProjectStatus] ?? status;
+}
+
+/** One stored link, as the owner reads it: its label and its exact address. */
+function linkText(value: unknown): string {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    const link = value as Record<string, unknown>;
+    const label = typeof link['label'] === 'string' ? link['label'] : '';
+    const url = typeof link['url'] === 'string' ? link['url'] : '';
+    const position = typeof link['position'] === 'number' ? `, pozycja ${link['position']}` : '';
+    return `„${label}” — ${url}${position}`;
+  }
+  return quoted(value);
 }
 
 /** One text value, quoted and marked when it is empty. */
@@ -132,6 +159,21 @@ function confirmationMessage(form: WriteForm): string {
   } else if (form.operation === 'complete_step') {
     lines.push(`Krok: ${stepText(form.currentValue)}.`);
     lines.push('Proponowana zmiana: oznacz ten krok jako wykonany.');
+  } else if (form.operation === 'change_project_link') {
+    const action = form.linkAction;
+    lines.push(`Akcja: ${action === null ? 'zmiana linków' : LINK_ACTION_LABELS[action]}.`);
+    // The owner sees the exact stored pair and its position, then the exact new
+    // pair — an addition shows only the new link, a removal only the stored one.
+    if (action === 'add') {
+      lines.push(`Nowy link: ${linkText(form.proposedValue)}.`);
+    } else if (action === 'remove') {
+      lines.push(`Usuwany link: ${linkText(form.currentValue)}.`);
+    } else {
+      lines.push(`Dotychczasowy link: ${linkText(form.currentValue)}.`);
+      lines.push(`Nowy link: ${linkText(form.proposedValue)}.`);
+    }
+    lines.push(`Pozostałe linki: ${form.linkList.length}.`);
+    lines.push('Tekst szczegółów i inne linki pozostają bez zmian.');
   } else {
     lines.push(`Dotychczasowy status: ${statusLabel(String(form.currentValue))}.`);
     lines.push(`Proponowany status: ${statusLabel(String(form.proposedValue))}.`);
@@ -316,6 +358,9 @@ export async function handleWriteTool(options: {
       proposedStatus: null,
       statusVersion: confirmation.statusVersion,
       mode: confirmation.mode,
+      linkAction: null,
+      linkTarget: null,
+      linkList: [],
     };
     const decision = readDecision(options.ctx, scope);
     return toolResult(

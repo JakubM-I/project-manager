@@ -357,3 +357,254 @@ describe('create replay', () => {
     expect(legacyReplay.project.name).toBe('Starszy panel');
   });
 });
+
+describe('link commands', () => {
+  function createWithLinks(links: readonly { label: string; url: string }[]): string {
+    const outcome = repository.createProject(
+      OWNER,
+      `create-links-${links.length}`,
+      'a'.repeat(64),
+      { name: 'Projekt z linkami', status: 'planned', description: null, currentState: null },
+      NOW,
+      { links },
+    );
+    if (outcome.result === 'conflict') {
+      throw new Error('the create command was refused');
+    }
+    return outcome.project.id;
+  }
+
+  function linkCommand(
+    action: 'add' | 'update' | 'remove',
+    expectedVersion: number,
+    link: { label: string; url: string } | null,
+    target: { position: number; label: string; url: string } | null,
+  ) {
+    return { action, expectedVersion, link, target };
+  }
+
+  it('stores the initial links in create order and keeps the section at version 0', () => {
+    const id = createWithLinks([
+      { label: 'Repozytorium', url: 'https://github.com/a/b' },
+      { label: 'Dokumentacja', url: 'https://example.com/docs' },
+    ]);
+    const card = repository.findCard(id);
+    expect(card?.details).toEqual({
+      text: null,
+      links: [
+        { label: 'Repozytorium', url: 'https://github.com/a/b' },
+        { label: 'Dokumentacja', url: 'https://example.com/docs' },
+      ],
+    });
+    expect(card?.versions.details.version).toBe(0);
+    // The stored snapshot keeps the same original list.
+    const stored = repository.findCreateCommand(OWNER, 'create-links-2');
+    expect(stored?.snapshot.links).toEqual(card?.details.links);
+  });
+
+  it('keeps a snapshot without a link key readable as the empty list', () => {
+    database
+      .prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)')
+      .run('legacy-1', 'Starszy panel', 'planned');
+    database
+      .prepare(
+        `INSERT INTO project_create_command
+           (owner_id, operation, idempotency_key, request_fingerprint, project_id, result_snapshot, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        OWNER,
+        'create_project',
+        'legacy-no-links',
+        'c'.repeat(64),
+        'legacy-1',
+        JSON.stringify({
+          id: 'legacy-1',
+          name: 'Starszy panel',
+          status: 'planned',
+          description: null,
+          currentState: null,
+          createdAt: '2026-01-02T03:04:05.000Z',
+          createdBy: OWNER,
+        }),
+        '2026-01-02T03:04:05.000Z',
+      );
+    const stored = repository.findCreateCommand(OWNER, 'legacy-no-links');
+    expect(stored?.snapshot.links).toEqual([]);
+  });
+
+  it('applies one link command once and answers the stored effect on a replay', () => {
+    const id = createWithLinks([{ label: 'Repozytorium', url: 'https://github.com/a/b' }]);
+    const command = linkCommand(
+      'add',
+      0,
+      { label: 'Dokumentacja', url: 'https://example.com/docs' },
+      null,
+    );
+    const fingerprint = 'd'.repeat(64);
+    const first = repository.applyLinkCommand(OWNER, 'link-1', fingerprint, id, command, NOW + 1000);
+    expect(first.result).toBe('applied');
+    if (first.result !== 'applied') {
+      return;
+    }
+    expect(first.details.links).toEqual([
+      { label: 'Repozytorium', url: 'https://github.com/a/b' },
+      { label: 'Dokumentacja', url: 'https://example.com/docs' },
+    ]);
+    expect(first.details.text).toBeNull();
+    expect(first.version).toMatchObject({ version: 1, updatedBy: OWNER, updatedByType: 'owner' });
+
+    const replay = repository.applyLinkCommand(OWNER, 'link-1', fingerprint, id, command, NOW + 2000);
+    expect(replay.result).toBe('replayed');
+    expect(repository.findCard(id)?.versions.details.version).toBe(1);
+    expect(repository.findCard(id)?.details.links).toHaveLength(2);
+
+    const changed = repository.applyLinkCommand(
+      OWNER,
+      'link-1',
+      'e'.repeat(64),
+      id,
+      command,
+      NOW + 3000,
+    );
+    expect(changed.result).toBe('idempotency_conflict');
+  });
+
+  it('answers the same address under another label as url_conflict without writing', () => {
+    const id = createWithLinks([{ label: 'Repository', url: 'https://example.com/repo' }]);
+    const outcome = repository.applyLinkCommand(
+      OWNER,
+      'link-url-conflict',
+      'b'.repeat(64),
+      id,
+      linkCommand('add', 0, { label: 'New label', url: 'https://example.com/repo' }, null),
+      NOW + 1000,
+    );
+    expect(outcome).toEqual({
+      result: 'url_conflict',
+      links: [{ label: 'Repository', url: 'https://example.com/repo' }],
+      conflicts: [{ position: 0, label: 'Repository', url: 'https://example.com/repo' }],
+    });
+    expect(repository.findCard(id)?.versions.details.version).toBe(0);
+    expect(repository.findCard(id)?.details.links).toHaveLength(1);
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_field_command').get()).toEqual({
+      count: 0,
+    });
+  });
+
+  it('answers the stored section itself on a replay, not the card as it stands later', () => {
+    const id = createWithLinks([{ label: 'Repository', url: 'https://example.com/repo' }]);
+    const command = linkCommand(
+      'add',
+      0,
+      { label: 'Docs', url: 'https://example.com/docs' },
+      null,
+    );
+    const fingerprint = 'c'.repeat(64);
+    const first = repository.applyLinkCommand(OWNER, 'link-effect', fingerprint, id, command, NOW + 1000);
+    expect(first.result).toBe('applied');
+    if (first.result !== 'applied') {
+      return;
+    }
+    expect(first.details).toEqual({
+      text: null,
+      links: [
+        { label: 'Repository', url: 'https://example.com/repo' },
+        { label: 'Docs', url: 'https://example.com/docs' },
+      ],
+    });
+
+    // The owner writes the whole section afterwards.
+    const edit = readFieldCommand('details', {
+      value: { text: 'Later owner text', links: [{ label: 'Only', url: 'https://example.com/only' }] },
+      expectedVersion: 1,
+    });
+    if (edit === undefined) {
+      throw new Error('the owner edit was rejected');
+    }
+    repository.applyFieldCommand(
+      OWNER,
+      'owner-after-effect',
+      fingerprintFieldCommand(id, edit),
+      id,
+      edit,
+      NOW + 2000,
+    );
+
+    const replay = repository.applyLinkCommand(OWNER, 'link-effect', fingerprint, id, command, NOW + 3000);
+    expect(replay.result).toBe('replayed');
+    if (replay.result !== 'replayed') {
+      return;
+    }
+    // The stored effect is the first one, in full; the card is the fresh read.
+    expect(replay.details).toEqual(first.details);
+    expect(replay.version).toEqual(first.version);
+    expect(replay.card.details).toEqual({
+      text: 'Later owner text',
+      links: [{ label: 'Only', url: 'https://example.com/only' }],
+    });
+    expect(repository.findCard(id)?.versions.details.version).toBe(2);
+  });
+
+  it('answers an update naming the element own pair as already_present', () => {
+    const id = createWithLinks([{ label: 'Repository', url: 'https://example.com/repo' }]);
+    const outcome = repository.applyLinkCommand(
+      OWNER,
+      'link-unchanged',
+      'a'.repeat(63) + 'b',
+      id,
+      linkCommand(
+        'update',
+        0,
+        { label: 'Repository', url: 'https://example.com/repo' },
+        { position: 0, label: 'Repository', url: 'https://example.com/repo' },
+      ),
+      NOW + 1000,
+    );
+    expect(outcome).toEqual({
+      result: 'already_present',
+      links: [{ label: 'Repository', url: 'https://example.com/repo' }],
+    });
+    expect(repository.findCard(id)?.versions.details.version).toBe(0);
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_field_command').get()).toEqual({
+      count: 0,
+    });
+  });
+
+  it('answers a stale version with the current section and writes nothing', () => {
+    const id = createWithLinks([{ label: 'Repozytorium', url: 'https://github.com/a/b' }]);
+    const outcome = repository.applyLinkCommand(
+      OWNER,
+      'link-stale',
+      'f'.repeat(64),
+      id,
+      linkCommand('remove', 3, null, { position: 0, label: 'Repozytorium', url: 'https://github.com/a/b' }),
+      NOW + 1000,
+    );
+    expect(outcome).toMatchObject({
+      result: 'version_conflict',
+      expectedVersion: 3,
+      current: {
+        value: { text: null, links: [{ label: 'Repozytorium', url: 'https://github.com/a/b' }] },
+        version: { version: 0 },
+      },
+    });
+    expect(repository.findCard(id)?.details.links).toHaveLength(1);
+  });
+
+  it('registers the link command apart from a panel edit of the whole section', () => {
+    const id = createWithLinks([]);
+    repository.applyLinkCommand(
+      OWNER,
+      'shared-key',
+      'a'.repeat(64),
+      id,
+      linkCommand('add', 0, { label: 'Repozytorium', url: 'https://github.com/a/b' }, null),
+      NOW + 1000,
+    );
+    // The same key spelling under the panel's full-section operation is a
+    // different register row, so neither can answer for the other.
+    expect(repository.findLinkCommand(OWNER, 'shared-key')).toEqual({ fingerprint: 'a'.repeat(64) });
+    expect(repository.findFieldCommand(OWNER, 'set_project_field:details', 'shared-key')).toBeUndefined();
+  });
+});

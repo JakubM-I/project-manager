@@ -3,8 +3,10 @@ import {
   NAME_MAX_CHARACTERS,
   OPTIONAL_TEXT_MAX_CHARACTERS,
   isProjectStatus,
+  type ProjectLink,
   type ProjectStatus,
 } from './project.js';
+import { readProjectLink } from './field-request.js';
 
 /**
  * The normal form of one create command.
@@ -176,6 +178,15 @@ export interface McpCreateProjectInput extends CreateProjectInput {
   readonly kind: McpCreateKind;
   readonly sourceProjectId: string | null;
   readonly consideredCandidateIds: readonly string[] | null;
+  /**
+   * The ordered links the new card starts with.
+   *
+   * An absent list and an empty list are the same proposal — a card with no
+   * links — so an older request without the field keeps its exact meaning. A
+   * link that breaks the shared label or address rule refuses the whole
+   * proposal instead of being dropped.
+   */
+  readonly links: readonly ProjectLink[];
 }
 
 export type McpCreateProjectRead =
@@ -190,6 +201,7 @@ const MCP_ACCEPTED_FIELDS = new Set([
   'currentState',
   'sourceProjectId',
   'consideredCandidateIds',
+  'links',
   'idempotencyKey',
 ]);
 
@@ -228,6 +240,32 @@ function readConsideredCandidateIds(value: unknown): readonly string[] | null | 
     ids.push(id);
   }
   return ids;
+}
+
+/**
+ * Reads the optional ordered list of links of a new card.
+ *
+ * An absent list and an empty list are the same proposal. Every present element
+ * must be a valid link under the shared rules, and the order is kept exactly as
+ * written: it is the order the card will show and the order the create
+ * fingerprint names.
+ */
+function readInitialLinks(value: unknown): readonly ProjectLink[] | typeof INVALID {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return INVALID;
+  }
+  const links: ProjectLink[] = [];
+  for (const entry of value) {
+    const link = readProjectLink(entry);
+    if (link === undefined) {
+      return INVALID;
+    }
+    links.push(link);
+  }
+  return links;
 }
 
 /**
@@ -333,6 +371,16 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
     };
   }
 
+  const links = readInitialLinks(body['links']);
+  if (links === INVALID) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail:
+        'links must be a list of links with a non-empty label and an absolute http or https address within the shared limits',
+    };
+  }
+
   return {
     ok: true,
     input: {
@@ -343,6 +391,7 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
       currentState,
       sourceProjectId,
       consideredCandidateIds,
+      links,
     },
   };
 }
@@ -353,6 +402,10 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
  * The owner fingerprint stays unchanged so a panel retry stored before this
  * version still matches. The MCP digest names the kind, the source and the
  * agreed candidate set as well as the shared create fields.
+ *
+ * The initial links are appended in their exact order when the proposal carries
+ * any. A proposal without links keeps the digest it had before links existed, so
+ * an older request stored under a key still replays under that same key.
  */
 export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): string {
   const canonical = JSON.stringify([
@@ -363,6 +416,9 @@ export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): 
     input.kind,
     input.sourceProjectId,
     input.consideredCandidateIds === null ? null : [...input.consideredCandidateIds].sort(),
+    ...(input.links.length === 0
+      ? []
+      : [input.links.map((link) => [link.label, link.url] as const)]),
   ]);
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

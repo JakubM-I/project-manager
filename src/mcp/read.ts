@@ -1,6 +1,7 @@
 import type { ProjectHistoryEntryView } from '../projects/history.js';
 import {
   initialCurrentStateMeta,
+  initialDetailsMeta,
   type ProjectCardView,
   type ProjectLink,
   type ProjectStatus,
@@ -46,10 +47,15 @@ export interface McpProjectCardAnswer {
   /**
    * Versions a later write must present. Added beside the earlier fields so an
    * existing reader still sees the same card values.
+   *
+   * `details` is the version of the "Szczegóły i linki" section, which carries
+   * its text and its ordered links together; a link command presents it and
+   * receives the version it produced.
    */
   readonly versions: {
     readonly currentState: number;
     readonly status: number;
+    readonly details: number;
   };
   /**
    * Author and time of the current state as the card shows them.
@@ -58,6 +64,20 @@ export interface McpProjectCardAnswer {
    * non-empty initial state; then the creation author and time describe it.
    */
   readonly currentStateMeta: {
+    readonly version: number;
+    readonly updatedAt: string | null;
+    readonly updatedBy: string | null;
+    readonly updatedByType: 'owner' | 'agent' | null;
+    readonly updatedByName: string | null;
+  };
+  /**
+   * Author and time of the "Szczegóły i linki" section as the card shows them.
+   *
+   * It follows the same rule as the current state: version 0 keeps its empty
+   * metadata unless an agent supplied initial details or links, and every later
+   * write answers the metadata of the version it stored.
+   */
+  readonly detailsMeta: {
     readonly version: number;
     readonly updatedAt: string | null;
     readonly updatedBy: string | null;
@@ -115,8 +135,10 @@ export function projectCardAnswer(card: ProjectCardView): McpProjectCardAnswer {
     versions: {
       currentState: card.versions.currentState.version,
       status: card.versions.status.version,
+      details: card.versions.details.version,
     },
     currentStateMeta: currentStateMetaOf(card),
+    detailsMeta: detailsMetaOf(card),
   };
 }
 
@@ -137,5 +159,25 @@ function currentStateMetaOf(card: ProjectCardView): McpProjectCardAnswer['curren
     updatedBy: card.versions.currentState.updatedBy,
     updatedByType: card.versions.currentState.updatedByType,
     updatedByName: card.versions.currentState.updatedByName,
+  };
+}
+
+function detailsMetaOf(card: ProjectCardView): McpProjectCardAnswer['detailsMeta'] {
+  const initial = initialDetailsMeta(card);
+  if (initial !== null) {
+    return {
+      version: 0,
+      updatedAt: initial.updatedAt,
+      updatedBy: initial.updatedBy,
+      updatedByType: initial.updatedByType,
+      updatedByName: initial.updatedByName,
+    };
+  }
+  return {
+    version: card.versions.details.version,
+    updatedAt: card.versions.details.updatedAt,
+    updatedBy: card.versions.details.updatedBy,
+    updatedByType: card.versions.details.updatedByType,
+    updatedByName: card.versions.details.updatedByName,
   };
 }

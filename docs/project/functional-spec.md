@@ -4,7 +4,7 @@ version: 1
 status: ready-for-design-and-architecture
 stage: product-functional-spec
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-20
 sources:
   - docs/project/brief.md
 related:
@@ -108,7 +108,8 @@ Właściciel może dodać projekt, znaleźć go na dashboardzie lub liście, wzn
 - Gdy ID brakuje, wskazuje nieistniejący wpis lub koliduje ze wskazaniem właściciela, agent wstrzymuje zapis i prosi o wskazanie właściwej karty. Jeżeli właściciel wskazuje projekt dla bieżącej sesji, agent ustala jego ID. Trwałe utworzenie lub zmiana powiązania wymaga jawnego działania właściciela. Brak lub błąd powiązania sam w sobie nie jest poleceniem założenia projektu.
 - W projekcie planowanym lub w realizacji agent może sam dopisać wpis do historii, zaktualizować bieżący stan i oznaczyć istniejący krok jako wykonany, gdy potwierdza to wynik pracy. Status całego projektu zmienia na wyraźne polecenie właściciela lub po zaakceptowaniu przez niego konkretnej propozycji zmiany statusu.
 - Przy projekcie wstrzymanym lub zakończonym agent przedstawia proponowaną zmianę i czeka na potwierdzenie przed zapisem. Po konkretnym poleceniu zmiany statusu takiego projektu również podaje właścicielowi zmianę do potwierdzenia. W czasie oczekiwania karta zachowuje dotychczasowe dane. Brak lub odmowa potwierdzenia kończy próbę zapisu bez zmian.
-- Dodawanie, zmiana treści, porządkowanie i ponowne otwieranie kroków oraz edycja celu, opisu, szczegółów, linków i planu pozostają działaniami właściciela. Agent może zaproponować taką zmianę właścicielowi lub opisać ją w historii zgodnie z regułą zapisu dla statusu projektu.
+- Dodawanie, zmiana treści, porządkowanie i ponowne otwieranie kroków oraz edycja celu, opisu, tekstu szczegółów i planu pozostają działaniami właściciela. Agent może zaproponować taką zmianę właścicielowi lub opisać ją w historii zgodnie z regułą zapisu dla statusu projektu.
+- **Rozszerzenie linków (decyzja właściciela 2026-12-20):** agent może uwzględnić opcjonalną uporządkowaną listę linków (etykieta i adres) w propozycji utworzenia karty; potwierdzony zapis utworzenia obejmuje dokładnie te linki. W projekcie planowanym lub w realizacji agent może sam dodać link związany z pracą, gdy katalog ma zweryfikowane powiązanie. Aktualizacja lub usunięcie konkretnego istniejącego linku zawsze wymaga jawnego polecenia właściciela i potwierdzenia dokładnej zmiany. Przy braku zweryfikowanego powiązania obowiązuje dotychczasowe jawne wskazanie i tryb propozycji; w projekcie wstrzymanym lub zakończonym każde dodanie, edycja lub usunięcie linku wymaga potwierdzenia. Agent zachowuje tekst szczegółów i inne linki. Linki zapisane na źródłowej karcie nie są kopiowane automatycznie do pochodnej.
 - Zapis oparty na starszym stanie nie nadpisuje nowszej wartości. Panel sygnalizuje konflikt i zachowuje próbę edycji do porównania z nowszym stanem. Agent otrzymuje informację o konflikcie i odświeża kartę przed ewentualną kolejną zmianą. Zmiana kolejności nie przenosi zapisu wykonania na inny krok. Ponowne otwarcie tego samego kroku przez właściciela zatrzymuje wcześniejszy zapis wykonania oparty na starym stanie. Gdy usługa jest niedostępna, agent jasno wskazuje brak potwierdzenia zapisu.
 
 **Kryteria akceptacji**
@@ -122,6 +123,7 @@ Właściciel może dodać projekt, znaleźć go na dashboardzie lub liście, wzn
 - AC-021 - Dla projektu wstrzymanego i zakończonego agent przedstawia konkretną zmianę i zapisuje ją dopiero po potwierdzeniu. Dotyczy to również bezpośredniego polecenia zmiany statusu, na przykład wznowienia projektu. Przy odmowie lub braku potwierdzenia karta zachowuje dotychczasowe dane. Reguła obowiązuje też, gdy projekt został wstrzymany lub zakończony po odczycie karty, ale przed próbą zapisu.
 - AC-022 - Kopia katalogu zawierająca ID źródłowego projektu pozwala odczytać jego kontekst bez przepisywania źródłowej karty. Po poleceniu utworzenia i powiązania nowego projektu kopia wskazuje nową kartę z odrębnym ID i odwołaniem do źródła. Aktualizacja z kopii trafia wtedy do nowej karty, a źródłowa karta zachowuje swój stan i historię.
 - AC-023 - Po jawnym powiązaniu dwóch katalogów z tą samą kartą nowe sesje z obu katalogów korzystają z jej ID i wspólnego stanu. Po jawnym przepięciu jednego katalogu do innej karty wskazuje on tylko nową kartę. Powiązanie drugiego katalogu pozostaje przy pierwotnej karcie.
+- AC-024 - Po potwierdzonym utworzeniu z linkami panel i MCP pokazują te same odnośniki, bez duplikacji przy ponowieniu. W zweryfikowanym projekcie planowanym lub w realizacji agent sam dodaje poprawny link, a zmiana lub usunięcie konkretnego linku następuje dopiero po poleceniu i potwierdzeniu właściciela. Przy niepoprawnym adresie, niejednoznacznym celu, odmowie, braku wymaganej autoryzacji lub konflikcie wersji nie zmieniają się linki, tekst szczegółów ani inne dane. Ponowienie zatwierdzonej mutacji jest idempotentne. Zachowane są reguły AC-010–AC-013, AC-021–AC-023.
 
 ## Main User Flows
 

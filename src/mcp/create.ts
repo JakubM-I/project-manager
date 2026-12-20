@@ -7,7 +7,7 @@ import {
   type McpCreateProjectInput,
 } from '../projects/create-request.js';
 import type { HistoryActor } from '../projects/history.js';
-import type { ProjectStatus } from '../projects/project.js';
+import type { ProjectLink, ProjectStatus } from '../projects/project.js';
 import type { ProjectRepository } from '../projects/repository.js';
 import { PROJECT_SEARCH_LIMIT, type ProjectSearchMatch } from '../projects/search.js';
 import { canonicalPayload } from './approvals.js';
@@ -47,6 +47,8 @@ export interface CreateForm {
   readonly source: { readonly id: string; readonly name: string } | null;
   readonly consideredCandidates: readonly ProjectSearchMatch[];
   readonly distinct: boolean;
+  /** The exact ordered links the new card will start with. */
+  readonly links: readonly ProjectLink[];
 }
 
 export type CreateAnswer =
@@ -156,6 +158,9 @@ function decisionPayload(
       create.input.consideredCandidateIds === null
         ? null
         : [...create.input.consideredCandidateIds].sort(),
+    // The links are part of the proposal in their exact order: a form that
+    // showed one list can never create a card with another.
+    links: create.input.links.map((link) => [link.label, link.url] as const),
   };
 }
 
@@ -174,6 +179,7 @@ function formOf(
     source,
     consideredCandidates: candidates,
     distinct: candidates.length > 0,
+    links: [...create.input.links],
   };
 }
 
@@ -539,7 +545,7 @@ function commitConfirmed(
       fingerprintMcpCreateProjectInput(create.input),
       create.input,
       nowMs,
-      { author: actorOf(live), sourceProjectId: create.input.sourceProjectId },
+      { author: actorOf(live), sourceProjectId: create.input.sourceProjectId, links: create.input.links },
     );
     if (written.result === 'conflict') {
       closeConfirmation(deps, confirmation, 'invalid', nowMs);

@@ -18,10 +18,11 @@ import { LOCAL_DIRECTORY_VERIFICATION, readVerifiedContext, type ContextFailure,
 import type { McpDeviceRepository } from './devices.js';
 import { projectCardAnswer, readProjectId } from './read.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
-import { writeChallengePurpose, type WriteDependencies } from './write.js';
+import { writeChallengePurpose, type WriteDependencies, type WriteOperation } from './write.js';
 import { WriteConfirmationRepository, WRITE_CONFIRMATION_TTL_MS } from './write-confirmations.js';
 import {
   APPEND_HISTORY_TOOL_NAME,
+  CHANGE_PROJECT_LINK_TOOL_NAME,
   COMPLETE_STEP_TOOL_NAME,
   GET_WRITE_CHALLENGE_TOOL_NAME,
   SET_PROJECT_STATUS_TOOL_NAME,
@@ -478,10 +479,13 @@ export function createProjectManagerMcpServer(options: {
         'Zweryfikowany wynik oznacza powiązanie katalogu (verificationMethod local_directory), nie tożsamość rozmowy.',
         'Bez takiego poświadczenia projekt nadal da się odczytać po ID przez read_project_card, ale nie jest to zweryfikowane powiązanie.',
         writesEnabled
-          ? 'Zapis w powiązanym katalogu: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state albo complete_project_step. Zmiana statusu i każdy zapis w projekcie wstrzymanym lub zakończonym wymagają formularza MCP. Tryb propose prosi właściciela o wskazanie karty i konkretnej zmiany bez tworzenia powiązania.'
+          ? 'Zapis w powiązanym katalogu: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state, complete_project_step albo change_project_link. Zmiana statusu i każdy zapis w projekcie wstrzymanym lub zakończonym wymagają formularza MCP. change_project_link zmienia lub usuwa istniejący link tylko po formularzu i jawnym poleceniu właściciela; dodanie poprawnego linku w zweryfikowanym projekcie planowanym lub w realizacji jest samodzielne. Tryb propose prosi właściciela o wskazanie karty i konkretnej zmiany bez tworzenia powiązania.'
           : '',
         writesEnabled
-          ? 'Kartę twórz tylko na wyraźne polecenie właściciela. Najpierw wyszukaj istniejące tematy przez search_projects. create_project wymaga klucza ponowienia, nazwy i kind: idea albo ongoing. Pomysł bez statusu dostaje planned; prowadzony projekt wymaga jawnego statusu i niepustego bieżącego stanu. Opcjonalne sourceProjectId to dokładne ID istniejącej karty. Przy możliwym duplikacie narzędzie zwraca kandydatów i nie pokazuje formularza; świadome utworzenie odrębnej karty wymaga consideredCandidateIds z tej listy. Każde utworzenie wymaga formularza MCP z jednym polem decision. Wynik podaje nowe ID i mówi, że powiązanie katalogu jest osobnym etapem: dopiero na jawne polecenie użyj lokalnego request-bind z tym ID. Po nieudanym powiązaniu karta zostaje, a ponowienie dotyczy tylko powiązania. Nie zakładaj projektu przy wyszukaniu, odczycie, wyzwaniu ani nieznanym markerze. Nie podawaj ścieżki ani ID katalogu jako autoryzacji.'
+          ? 'Kartę twórz tylko na wyraźne polecenie właściciela. Najpierw wyszukaj istniejące tematy przez search_projects. create_project wymaga klucza ponowienia, nazwy i kind: idea albo ongoing. Pomysł bez statusu dostaje planned; prowadzony projekt wymaga jawnego statusu i niepustego bieżącego stanu. Opcjonalne sourceProjectId to dokładne ID istniejącej karty. Opcjonalne links to uporządkowana lista etykiet i bezwzględnych adresów http lub https, zapisywana razem z kartą; linki źródła nie są kopiowane automatycznie. Przy możliwym duplikacie narzędzie zwraca kandydatów i nie pokazuje formularza; świadome utworzenie odrębnej karty wymaga consideredCandidateIds z tej listy. Każde utworzenie wymaga formularza MCP z jednym polem decision. Wynik podaje nowe ID i mówi, że powiązanie katalogu jest osobnym etapem: dopiero na jawne polecenie użyj lokalnego request-bind z tym ID. Po nieudanym powiązaniu karta zostaje, a ponowienie dotyczy tylko powiązania. Nie zakładaj projektu przy wyszukaniu, odczycie, wyzwaniu ani nieznanym markerze. Nie podawaj ścieżki ani ID katalogu jako autoryzacji.'
+          : '',
+        writesEnabled
+          ? 'Linki: w projekcie planowanym lub w realizacji z ważnym poświadczeniem dodaj link samodzielnie przez change_project_link z action add i wersją details z odczytu karty. Zmianę lub usunięcie konkretnego linku wykonaj dopiero po poleceniu właściciela i zawsze przez formularz MCP; target musi wskazywać pozycję i dokładną parę etykiety i adresu z odczytanej listy. Ten sam link jest zwracany jako already_present. Nowy adres pod inną etykietą przy dodaniu oraz zmiana na adres innego istniejącego elementu to url_conflict z nazwanymi elementami — wtedy odczytaj kartę i zapytaj właściciela, zamiast dopisywać drugi wpis albo samodzielnie przepisywać etykietę. Zmiana etykiety wskazanego wystąpienia przy zachowaniu jego adresu jest dozwolona także przy powtarzającym się adresie i wymaga formularza. Nieistniejący cel to target_mismatch, a nieaktualna wersja sekcji to version_conflict z bieżącym tekstem i listą. Nie zmieniaj tekstu szczegółów ani pozostałych linków.'
           : '',
       ]
         .filter((part) => part.length > 0)
@@ -510,7 +514,7 @@ export function createProjectManagerMcpServer(options: {
     {
       title: 'Odczytaj kartę projektu',
       description:
-        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, datą i autorem. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem.',
+        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, datą i autorem. `versions.details` to wersja sekcji „Szczegóły i linki” wymagana przy zmianie linku, a `detailsMeta` podaje autora i czas tej sekcji. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem.',
       inputSchema: fromJsonSchema(READ_INPUT_SCHEMA),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -579,7 +583,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Poproś o wyzwanie zapisu',
         description:
-          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, update_current_state, complete_step, set_project_status. Wyzwanie odczytu nie autoryzuje zapisu.',
+          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, update_current_state, complete_step, set_project_status, change_project_link. Wyzwanie odczytu nie autoryzuje zapisu.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {
@@ -590,7 +594,13 @@ export function createProjectManagerMcpServer(options: {
             },
             purpose: {
               type: 'string',
-              enum: ['append_history', 'update_current_state', 'complete_step', 'set_project_status'],
+              enum: [
+                'append_history',
+                'update_current_state',
+                'complete_step',
+                'set_project_status',
+                'change_project_link',
+              ],
               description: 'Cel zapisu, który lokalny pomocnik podpisze.',
             },
           },
@@ -632,7 +642,7 @@ export function createProjectManagerMcpServer(options: {
 
     const writeTools: {
       readonly name: string;
-      readonly operation: 'append_history' | 'update_current_state' | 'complete_step' | 'set_project_status';
+      readonly operation: WriteOperation;
       readonly title: string;
       readonly description: string;
       readonly schema: Record<string, unknown>;
@@ -716,6 +726,45 @@ export function createProjectManagerMcpServer(options: {
           additionalProperties: false,
         },
       },
+      {
+        name: CHANGE_PROJECT_LINK_TOOL_NAME,
+        operation: 'change_project_link',
+        title: 'Zmień linki projektu',
+        description:
+          'Dodaje, zmienia albo usuwa jeden link w sekcji „Szczegóły i linki”, opierając się na wersji tej sekcji. `target` wskazuje pozycję i dokładną parę etykiety i adresu ze starej listy. Dodanie jest samodzielne w zweryfikowanym projekcie planowanym lub w realizacji; zmiana i usunięcie zawsze wymagają formularza MCP i jawnego polecenia właściciela. Identyczny link jest zwracany jako already_present bez zapisu — także gdy `update` wskazuje parę, która już stoi na tej pozycji. Ten sam adres pod inną etykietą przy dodaniu zwraca url_conflict z nazwanymi elementami (bez automatycznego przepisania etykiety), a nieistniejący cel target_mismatch. Zmiana etykiety dokładnie wskazanego wystąpienia przy zachowaniu jego adresu jest dozwolona również wtedy, gdy ten sam adres występuje pod inną pozycją; zmiana na adres innego istniejącego elementu nadal zwraca url_conflict. Nieaktualna wersja sekcji jest zwracana jako version_conflict z bieżącym tekstem i listą. Tekstu szczegółów ani innych linków to narzędzie nie zmienia.',
+        schema: {
+          type: 'object',
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 1 },
+            action: { type: 'string', enum: ['add', 'update', 'remove'] },
+            expectedVersion: { type: 'integer', minimum: 0 },
+            link: {
+              type: 'object',
+              properties: {
+                label: { type: 'string', minLength: 1 },
+                url: { type: 'string', minLength: 1 },
+              },
+              required: ['label', 'url'],
+              additionalProperties: false,
+            },
+            target: {
+              type: 'object',
+              properties: {
+                position: { type: 'integer', minimum: 0 },
+                label: { type: 'string', minLength: 1 },
+                url: { type: 'string', minLength: 1 },
+              },
+              required: ['position', 'label', 'url'],
+              additionalProperties: false,
+            },
+            attestation: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['bound', 'propose'] },
+          },
+          required: ['projectId', 'idempotencyKey', 'action', 'expectedVersion'],
+          additionalProperties: false,
+        },
+      },
     ];
 
     const createConfirmations =
@@ -776,6 +825,20 @@ export function createProjectManagerMcpServer(options: {
               items: { type: 'string', minLength: 1 },
               description:
                 'Dokładne ID kandydatów rozpatrzonych przy możliwym duplikacie. Pomiń, gdy wyszukiwanie nic nie znalazło.',
+            },
+            links: {
+              type: 'array',
+              description:
+                'Opcjonalne, uporządkowane linki nowej karty: etykieta i bezwzględny adres http lub https. Kolejność jest zachowana, a każdy link jest pokazany na formularzu.',
+              items: {
+                type: 'object',
+                properties: {
+                  label: { type: 'string', minLength: 1 },
+                  url: { type: 'string', minLength: 1 },
+                },
+                required: ['label', 'url'],
+                additionalProperties: false,
+              },
             },
           },
           required: ['idempotencyKey', 'name', 'kind'],

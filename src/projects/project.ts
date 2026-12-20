@@ -253,8 +253,48 @@ export function initialCurrentStateMeta(card: {
   };
 }
 
-export function initialFieldVersions(): ProjectFieldVersions {
+/**
+ * Author and time of an initial "Szczegóły i linki" section that still sits at
+ * version 0.
+ *
+ * Version 0 means no field command has written the section. When an agent
+ * supplied links at creation, the stored creation author and time describe
+ * them, exactly as they describe an initial current state. An empty section, an
+ * owner-created card and a record with no known author keep the version's own
+ * empty metadata.
+ */
+export function initialDetailsMeta(card: {
+  readonly details: ProjectDetails;
+  readonly createdAt: string | null;
+  readonly createdBy: string | null;
+  readonly createdByType: 'owner' | 'agent' | null;
+  readonly createdByName: string | null;
+  readonly versions: { readonly details: { readonly version: number } };
+}): {
+  readonly updatedAt: string;
+  readonly updatedBy: string;
+  readonly updatedByType: 'agent';
+  readonly updatedByName: string | null;
+} | null {
+  if (card.versions.details.version !== 0) {
+    return null;
+  }
+  const hasText = card.details.text !== null && card.details.text.trim().length > 0;
+  if (!hasText && card.details.links.length === 0) {
+    return null;
+  }
+  if (card.createdByType !== 'agent' || card.createdBy === null || card.createdAt === null) {
+    return null;
+  }
   return {
+    updatedAt: card.createdAt,
+    updatedBy: card.createdBy,
+    updatedByType: 'agent',
+    updatedByName: card.createdByName,
+  };
+}
+
+export function initialFieldVersions(): ProjectFieldVersions {  return {
     name: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
     description: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
     currentState: { version: 0, updatedAt: null, updatedBy: null, updatedByType: null, updatedByName: null },
