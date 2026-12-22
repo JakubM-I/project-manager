@@ -125,6 +125,8 @@ interface TestClient {
   close(): Promise<void>;
   /** How many directory-list requests the server sent this session. */
   rootRequests(): number;
+  /** The handshake answer, which carries the server's own instructions. */
+  initializeResult(): Record<string, unknown>;
 }
 
 /** The roots this fake host declares: one `file:` URI per directory. */
@@ -211,7 +213,7 @@ async function connect(options: {
         .catch(reject);
     });
 
-  await send({
+  const initialized = await send({
     jsonrpc: '2.0',
     id: nextId++,
     method: 'initialize',
@@ -237,6 +239,7 @@ async function connect(options: {
         authInfo,
       ),
     rootRequests: () => rootRequestCount,
+    initializeResult: () => resultOf(initialized),
     close: async () => {
       await clientSide.close();
       await server.close();
@@ -441,6 +444,20 @@ describe('MCP read server', () => {
         }),
       );
       expect(unaccented).toMatchObject({ outcome: 'ok', matches: [], totalMatches: 0 });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('publishes the read-only instructions without the write and content guidance', async () => {
+    const client = await connect();
+    try {
+      const instructions = String(client.initializeResult()['instructions'] ?? '');
+      expect(instructions).toContain('wyłącznie odczyt rejestru projektów');
+      // A read-only build advertises no content rules for an operation it does
+      // not publish.
+      expect(instructions).not.toContain('append_history_entry');
+      expect(instructions).not.toContain('currentState');
     } finally {
       await client.close();
     }

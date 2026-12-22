@@ -24,15 +24,17 @@ import {
   type ProjectSummaryView,
   type ProjectView,
 } from './project.js';
-import { emptyStepSummary, summarizeSteps, type ProjectStepSummary } from './step.js';
+import { emptyStepSummary, summarizeSteps, type ProjectStepSnapshot, type ProjectStepSummary } from './step.js';
 import { matchProjects, type ProjectSearchResult, type SearchableProject } from './search.js';
 import { readHistory } from './history-repository.js';
 import {
   initializeStepOrder,
+  insertInitialSteps,
   readStepSummaries,
   readStepSummary,
   readStepVersion,
   readSteps,
+  type InitialStep,
 } from './step-repository.js';
 
 /**
@@ -106,6 +108,25 @@ export interface CreateProjectRecordOptions {
    * no links, which is exactly what a create without the field always stored.
    */
   readonly links?: readonly ProjectLink[];
+  /**
+   * The plan the new card starts with.
+   *
+   * It is stored in the card's own plan column and keeps the plan field at
+   * version 0, the same state an initial current state or link list has: no
+   * field command has written it, and the stored creation author and time
+   * describe it.
+   */
+  readonly plan?: string | null;
+  /**
+   * The ordered milestones the new card starts with.
+   *
+   * They are written in the same transaction as the card, with new stable ids,
+   * positions in the given order, version 0 and the stored creation author and
+   * time. A done milestone also records that author and time as its confirmed
+   * execution, so the state is part of the accepted create rather than a later
+   * completion command. Absent means the card starts with no steps.
+   */
+  readonly steps?: readonly InitialStep[];
 }
 
 /** What one create command produced, in the terms the route answers with. */
@@ -118,12 +139,15 @@ export type CreateProjectOutcome =
  * The immutable answer one create command stored.
  *
  * It describes the card exactly as the create call produced it: the original
- * links are part of it, so a replay repeats the first answer even after the
- * section was edited later.
+ * plan, links and steps are part of it, so a replay repeats the first answer
+ * even after those were edited later.
  */
 export interface StoredCreateSnapshot extends Omit<ProjectView, 'steps'> {
+  readonly plan: string | null;
   readonly links: readonly ProjectLink[];
   readonly steps: ProjectView['steps'];
+  /** The milestones the create wrote, in the order it wrote them. */
+  readonly stepList: readonly ProjectStepSnapshot[];
 }
 
 /**
@@ -427,7 +451,9 @@ function readSnapshot(snapshot: string): Omit<ProjectView, 'steps'> {
  * Older snapshots have no step summary: a create always starts with an empty
  * plan, so the missing summary is the empty one rather than a later card read.
  * Older snapshots also have no link list, which is the same immutable fact: that
- * create stored no links, whatever the section holds now.
+ * create stored no links, whatever the section holds now. A snapshot written
+ * before plans and initial steps existed has no plan and no step list either,
+ * which describes exactly that create: a card with no plan and no steps.
  */
 function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
   const stored = readSnapshot(snapshot);
@@ -437,8 +463,10 @@ function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
       ? (parsed as Record<string, unknown>)['steps']
       : undefined;
   const links = storedCreateLinks(parsed);
+  const plan = storedCreatePlan(parsed);
+  const stepList = storedCreateStepList(parsed);
   if (rawSteps === undefined) {
-    return { ...stored, links, steps: emptyStepSummary() };
+    return { ...stored, plan, links, steps: emptyStepSummary(), stepList };
   }
   if (typeof rawSteps !== 'object' || rawSteps === null || Array.isArray(rawSteps)) {
     throw new Error('The stored create result does not match the project shape.');
@@ -458,6 +486,7 @@ function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
   }
   return {
     ...stored,
+    plan,
     links,
     steps: {
       total: steps['total'],
@@ -470,7 +499,64 @@ function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
               text: (nextStep as Record<string, unknown>)['text'] as string,
             },
     },
+    stepList,
   };
+}
+
+/**
+ * The plan one stored create wrote.
+ *
+ * A snapshot written before the plan existed has no key, which is read as the
+ * `null` plan that create stored. A key of the wrong shape is a register this
+ * module did not write, and that fails instead of answering an invented plan.
+ */
+function storedCreatePlan(parsed: unknown): string | null {
+  const raw =
+    typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)['plan']
+      : undefined;
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (typeof raw !== 'string') {
+    throw new Error('The stored create result does not match the project shape.');
+  }
+  return raw;
+}
+
+/**
+ * The milestones one stored create wrote, in the order it wrote them.
+ *
+ * A snapshot written before initial steps existed has no key, which is read as
+ * the empty list that create stored. A key of the wrong shape, or an entry this
+ * build cannot read, is a register this module did not write and fails instead
+ * of answering an invented step list.
+ */
+function storedCreateStepList(parsed: unknown): readonly ProjectStepSnapshot[] {
+  const raw =
+    typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)['stepList']
+      : undefined;
+  if (raw === undefined) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error('The stored create result does not match the project shape.');
+  }
+  return raw.map((entry) => {
+    if (typeof entry !== 'object' || entry === null) {
+      throw new Error('The stored create result does not match the project shape.');
+    }
+    const step = entry as Record<string, unknown>;
+    if (
+      typeof step['id'] !== 'string' ||
+      typeof step['text'] !== 'string' ||
+      (step['state'] !== 'open' && step['state'] !== 'done')
+    ) {
+      throw new Error('The stored create result does not match the project shape.');
+    }
+    return { id: step['id'], text: step['text'], state: step['state'] };
+  });
 }
 
 /**
@@ -814,6 +900,8 @@ export class ProjectRepository {
         ? null
         : { id: sourceProjectId, name: this.findProject(sourceProjectId)?.name ?? '' };
     const links = options?.links ?? [];
+    const plan = options?.plan ?? null;
+    const initialSteps = options?.steps ?? [];
     const project: Omit<ProjectView, 'steps'> = {
       id,
       name: input.name,
@@ -835,7 +923,7 @@ export class ProjectRepository {
         project.status,
         project.description,
         project.currentState,
-        null,
+        plan,
         null,
         project.createdAt,
         project.createdBy,
@@ -848,9 +936,15 @@ export class ProjectRepository {
     // written here rather than as a later field command: the section stays at
     // version 0 and the stored create author and time describe it.
     this.insertLinks(id, links);
-    // A new project has no steps and no order change, which is the same stored
-    // state the migration writes for every project that existed before it.
+    // The initial milestones are part of the same accepted create: each one gets
+    // its own stable id and position, starts at version 0 and names the stored
+    // creation author and time. A done milestone also records that author and
+    // time as the confirmed execution the owner accepted with the card.
+    const stepList = insertInitialSteps(this.database, id, initialSteps, createdAt, author, ownerId);
+    // A new project's order starts at version 0, which is the same stored state
+    // the migration writes for every project that existed before it.
     initializeStepOrder(this.database, id);
+    const summary = stepList.length === 0 ? emptyStepSummary() : summarizeSteps(stepList);
     this.database
       .prepare(INSERT_CREATE_COMMAND_SQL)
       .run(
@@ -859,11 +953,11 @@ export class ProjectRepository {
         idempotencyKey,
         fingerprint,
         id,
-        JSON.stringify({ ...project, links, steps: emptyStepSummary() }),
+        JSON.stringify({ ...project, plan, links, steps: summary, stepList }),
         createdAt,
       );
 
-    return { result: 'created', project: { ...project, steps: emptyStepSummary() } };
+    return { result: 'created', project: { ...project, steps: summary } };
   }
 
   /**

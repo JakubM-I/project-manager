@@ -358,6 +358,161 @@ describe('create replay', () => {
   });
 });
 
+describe('initial plan and milestones', () => {
+  const AUTHOR = { type: 'agent' as const, id: 'agent-token', name: 'Codex', source: 'mcp' as const };
+
+  function createWithPlan(
+    key: string,
+    plan: string | null,
+    steps: readonly { text: string; state: 'open' | 'done' }[],
+    nowMs = NOW,
+  ) {
+    const outcome = repository.createProject(
+      OWNER,
+      key,
+      'd'.repeat(64),
+      { name: 'Projekt z planem', status: 'active', description: null, currentState: 'Etap 1' },
+      nowMs,
+      { author: AUTHOR, plan, steps },
+    );
+    if (outcome.result === 'conflict') {
+      throw new Error('the create command was refused');
+    }
+    return outcome.project.id;
+  }
+
+  it('stores the plan at version 0 and writes the milestones in order with their states', () => {
+    const id = createWithPlan('plan-1', 'Etap 1\nEtap 2', [
+      { text: 'Kamień pierwszy', state: 'done' },
+      { text: 'Kamień drugi', state: 'done' },
+      { text: 'Kamień trzeci', state: 'open' },
+      { text: 'Kamień czwarty', state: 'open' },
+    ]);
+    const card = repository.findCard(id);
+    expect(card?.plan).toBe('Etap 1\nEtap 2');
+    // The plan is initial card data, not a field command: it keeps version 0.
+    expect(card?.versions.plan).toEqual({
+      version: 0,
+      updatedAt: null,
+      updatedBy: null,
+      updatedByType: null,
+      updatedByName: null,
+    });
+    expect(card?.steps).toEqual({
+      total: 4,
+      done: 2,
+      nextStep: { id: card?.stepList[2]?.id ?? '', text: 'Kamień trzeci' },
+    });
+    expect(card?.stepList.map((step) => [step.text, step.state, step.version])).toEqual([
+      ['Kamień pierwszy', 'done', 0],
+      ['Kamień drugi', 'done', 0],
+      ['Kamień trzeci', 'open', 0],
+      ['Kamień czwarty', 'open', 0],
+    ]);
+    // Positions are the accepted order, so the card and the list agree.
+    expect(
+      (database
+        .prepare('SELECT position FROM project_step WHERE project_id = ? ORDER BY position ASC')
+        .all(id) as { position: number }[]).map((row) => row.position),
+    ).toEqual([0, 1, 2, 3]);
+    // A done milestone names the create's author and time as its execution; an
+    // open one claims none.
+    expect(card?.stepList[0]).toMatchObject({
+      createdAt: new Date(NOW).toISOString(),
+      createdBy: AUTHOR.id,
+      doneAt: new Date(NOW).toISOString(),
+      doneBy: AUTHOR.id,
+      doneByType: 'agent',
+      doneByName: 'Codex',
+    });
+    expect(card?.stepList[2]).toMatchObject({
+      doneAt: null,
+      doneBy: null,
+      doneByType: null,
+      doneByName: null,
+    });
+    // The order version stays at its initial state: no reorder has happened.
+    expect(card?.stepOrder).toEqual({ version: 0, updatedAt: null, updatedBy: null });
+    // The list read derives the same progress and next step.
+    expect(repository.listProjects().find((project) => project.id === id)?.steps).toEqual(card?.steps);
+  });
+
+  it('keeps the original plan and step list in the stored result after later changes', () => {
+    const id = createWithPlan('plan-2', 'Plan pierwotny', [
+      { text: 'Pierwszy', state: 'done' },
+      { text: 'Drugi', state: 'open' },
+    ]);
+    const stored = repository.findCreateCommand(OWNER, 'plan-2');
+    expect(stored?.snapshot.plan).toBe('Plan pierwotny');
+    expect(stored?.snapshot.stepList).toEqual([
+      { id: expect.any(String), text: 'Pierwszy', state: 'done' },
+      { id: expect.any(String), text: 'Drugi', state: 'open' },
+    ]);
+    expect(stored?.snapshot.steps).toEqual({ total: 2, done: 1, nextStep: { id: expect.any(String), text: 'Drugi' } });
+
+    const planEdit = readFieldCommand('plan', { value: 'Plan zmieniony', expectedVersion: 0 });
+    if (planEdit === undefined) {
+      throw new Error('the plan edit was rejected');
+    }
+    repository.applyFieldCommand(OWNER, 'plan-2-edit', fingerprintFieldCommand(id, planEdit), id, planEdit, NOW + 1000);
+
+    const replay = repository.createProject(
+      OWNER,
+      'plan-2',
+      'd'.repeat(64),
+      { name: 'Projekt z planem', status: 'active', description: null, currentState: 'Etap 1' },
+      NOW + 2000,
+      { author: AUTHOR, plan: 'Plan pierwotny', steps: [{ text: 'Pierwszy', state: 'done' }, { text: 'Drugi', state: 'open' }] },
+    );
+    expect(replay.result).toBe('replayed');
+    expect(repository.findCreateCommand(OWNER, 'plan-2')?.snapshot.plan).toBe('Plan pierwotny');
+    // The current card keeps the later edit.
+    expect(repository.findCard(id)?.plan).toBe('Plan zmieniony');
+  });
+
+  it('accepts a card with no plan and no steps, and every step done or every step open', () => {
+    const empty = createWithPlan('plan-empty', null, []);
+    const emptyCard = repository.findCard(empty);
+    expect(emptyCard?.plan).toBeNull();
+    expect(emptyCard?.stepList).toEqual([]);
+    expect(emptyCard?.steps).toEqual({ total: 0, done: 0, nextStep: null });
+
+    const allDone = createWithPlan('plan-all-done', null, [
+      { text: 'A', state: 'done' },
+      { text: 'B', state: 'done' },
+    ]);
+    expect(repository.findCard(allDone)?.steps).toEqual({ total: 2, done: 2, nextStep: null });
+
+    const allOpen = createWithPlan('plan-all-open', null, [
+      { text: 'A', state: 'open' },
+      { text: 'B', state: 'open' },
+    ]);
+    expect(repository.findCard(allOpen)?.steps).toEqual({
+      total: 2,
+      done: 0,
+      nextStep: { id: expect.any(String), text: 'A' },
+    });
+  });
+
+  it('leaves no card, step or register row when the create is refused', () => {
+    // A create refused under an already used key writes nothing at all.
+    const first = createWithPlan('plan-refuse', 'Plan', [{ text: 'Krok', state: 'open' }]);
+    expect(repository.findCard(first)?.stepList).toHaveLength(1);
+    const refused = repository.createProject(
+      OWNER,
+      'plan-refuse',
+      'e'.repeat(64),
+      { name: 'Projekt z planem', status: 'active', description: null, currentState: 'Etap 1' },
+      NOW + 1000,
+      { author: AUTHOR, plan: 'Inny plan', steps: [{ text: 'Inny krok', state: 'open' }] },
+    );
+    expect(refused.result).toBe('conflict');
+    expect((database.prepare('SELECT COUNT(*) AS count FROM projects').get() as { count: number }).count).toBe(1);
+    expect((database.prepare('SELECT COUNT(*) AS count FROM project_step').get() as { count: number }).count).toBe(1);
+    expect(repository.findCard(first)?.plan).toBe('Plan');
+  });
+});
+
 describe('link commands', () => {
   function createWithLinks(links: readonly { label: string; url: string }[]): string {
     const outcome = repository.createProject(

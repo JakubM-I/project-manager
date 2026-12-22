@@ -7,6 +7,8 @@ import {
   type ProjectStatus,
 } from './project.js';
 import { readProjectLink } from './field-request.js';
+import { isStepState, type StepState } from './step.js';
+import { readStepTextValue } from './step-request.js';
 
 /**
  * The normal form of one create command.
@@ -187,6 +189,28 @@ export interface McpCreateProjectInput extends CreateProjectInput {
    * proposal instead of being dropped.
    */
   readonly links: readonly ProjectLink[];
+  /**
+   * The optional plan the new card starts with.
+   *
+   * It follows the shared optional-text rules of the plan field, so a proposal
+   * that names one stores exactly the text the panel's plan editor would store,
+   * and an absent, null or blank plan is the same card with no plan.
+   */
+  readonly plan: string | null;
+  /**
+   * The ordered milestones the new card starts with.
+   *
+   * One entry is one milestone with the state the owner confirmed. An absent
+   * list and an empty list are the same card with no steps, and a list that
+   * holds any malformed entry refuses the whole proposal instead of dropping it.
+   */
+  readonly steps: readonly CreateProjectStep[];
+}
+
+/** One milestone a create stores: its text and the state it starts in. */
+export interface CreateProjectStep {
+  readonly text: string;
+  readonly state: StepState;
 }
 
 export type McpCreateProjectRead =
@@ -202,8 +226,13 @@ const MCP_ACCEPTED_FIELDS = new Set([
   'sourceProjectId',
   'consideredCandidateIds',
   'links',
+  'plan',
+  'steps',
   'idempotencyKey',
 ]);
+
+/** Keys one proposed step accepts; anything else is a malformed proposal. */
+const ACCEPTED_STEP_KEYS = new Set(['text', 'state']);
 
 function isMcpCreateKind(value: unknown): value is McpCreateKind {
   return typeof value === 'string' && (MCP_CREATE_KINDS as readonly string[]).includes(value);
@@ -266,6 +295,76 @@ function readInitialLinks(value: unknown): readonly ProjectLink[] | typeof INVAL
     links.push(link);
   }
   return links;
+}
+
+/**
+ * Reads the optional plan of a create proposal.
+ *
+ * The declared schema types the field as `string | null`, so an explicit `null`
+ * is a value a client may legitimately send, and it means exactly what omitting
+ * the field means: the card starts with no plan. The shared optional-text reader
+ * answers `null` only for a missing field, which is why the explicit null is
+ * settled here before that rule is applied to everything else. A blank text is
+ * the same absence, and any other type, malformed Unicode or over-long text is
+ * still refused by the shared rule.
+ */
+function readOptionalPlan(value: unknown): string | null | typeof INVALID {
+  if (value === null) {
+    return null;
+  }
+  return readOptionalText(value);
+}
+
+/**
+ * Reads one proposed milestone.
+ *
+ * The text follows the shared step rule, so a milestone the create stores is
+ * exactly one the step list could hold. The state is one of the two stored
+ * values and nothing else; a missing, unknown or differently spelled state is a
+ * malformed proposal rather than an invented `open`.
+ */
+function readCreateStep(value: unknown): CreateProjectStep | typeof INVALID {
+  if (!isPlainObject(value)) {
+    return INVALID;
+  }
+  if (Object.keys(value).some((key) => !ACCEPTED_STEP_KEYS.has(key))) {
+    return INVALID;
+  }
+  const text = readStepTextValue(value['text']);
+  if (text === undefined) {
+    return INVALID;
+  }
+  if (!isStepState(value['state'])) {
+    return INVALID;
+  }
+  return { text, state: value['state'] };
+}
+
+/**
+ * Reads the optional ordered list of milestones of a new card.
+ *
+ * An absent list and an empty list are the same proposal. Every present entry
+ * must be a valid milestone and the order is kept exactly as written: it is the
+ * order the card will show, the order the next step is derived from and the
+ * order the create fingerprint names. A malformed entry refuses the whole
+ * proposal, because dropping it would store a card the owner never saw.
+ */
+function readInitialSteps(value: unknown): readonly CreateProjectStep[] | typeof INVALID {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return INVALID;
+  }
+  const steps: CreateProjectStep[] = [];
+  for (const entry of value) {
+    const step = readCreateStep(entry);
+    if (step === INVALID) {
+      return INVALID;
+    }
+    steps.push(step);
+  }
+  return steps;
 }
 
 /**
@@ -381,6 +480,21 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
     };
   }
 
+  const plan = readOptionalPlan(body['plan']);
+  if (plan === INVALID) {
+    return { ok: false, gap: 'invalid_input', detail: 'plan must match the shared optional-text rules' };
+  }
+
+  const steps = readInitialSteps(body['steps']);
+  if (steps === INVALID) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail:
+        'steps must be a list of milestones, each with a non-empty text within the shared step limit and a state of "open" or "done"',
+    };
+  }
+
   return {
     ok: true,
     input: {
@@ -392,6 +506,8 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
       sourceProjectId,
       consideredCandidateIds,
       links,
+      plan,
+      steps,
     },
   };
 }
@@ -403,9 +519,11 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
  * version still matches. The MCP digest names the kind, the source and the
  * agreed candidate set as well as the shared create fields.
  *
- * The initial links are appended in their exact order when the proposal carries
- * any. A proposal without links keeps the digest it had before links existed, so
- * an older request stored under a key still replays under that same key.
+ * The initial links, plan and steps are appended in their exact order when the
+ * proposal carries any. A proposal without links keeps the digest it had before
+ * links existed, and a proposal without a plan or steps keeps the digest it had
+ * before those fields existed, so an older request stored under a key still
+ * replays under that same key.
  */
 export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): string {
   const canonical = JSON.stringify([
@@ -419,6 +537,10 @@ export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): 
     ...(input.links.length === 0
       ? []
       : [input.links.map((link) => [link.label, link.url] as const)]),
+    ...(input.plan === null ? [] : [['plan', input.plan] as const]),
+    ...(input.steps.length === 0
+      ? []
+      : [['steps', input.steps.map((step) => [step.text, step.state] as const)] as const]),
   ]);
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

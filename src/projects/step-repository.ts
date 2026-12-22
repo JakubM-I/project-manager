@@ -5,6 +5,7 @@ import {
   initialStepVersion,
   summarizeSteps,
   type ProjectStepCommandEffect,
+  type ProjectStepSnapshot,
   type ProjectStepSummary,
   type ProjectStepVersion,
   type ProjectStepView,
@@ -94,6 +95,21 @@ const INSERT_STEP_SQL = `
     (id, project_id, position, text, state, version, created_at, created_by,
      updated_at, updated_by, done_at, done_by)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+/**
+ * One milestone a create writes before any step command exists.
+ *
+ * The initial insert names every column a done step needs, including the stored
+ * author type and client name, so a milestone the owner accepted as done carries
+ * the same confirmed-execution metadata a later completion would have written.
+ */
+const INSERT_INITIAL_STEP_SQL = `
+  INSERT INTO project_step
+    (id, project_id, position, text, state, version, created_at, created_by,
+     updated_at, updated_by, updated_by_type, updated_by_name,
+     done_at, done_by, done_by_type, done_by_name)
+  VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?)
 `;
 
 const UPDATE_STEP_TEXT_SQL = `
@@ -349,6 +365,70 @@ export function initializeStepOrder(database: SqliteDatabase, projectId: string)
 export function readStepSummary(database: SqliteDatabase, projectId: string): ProjectStepSummary {
   const steps = readSteps(database, projectId);
   return steps.length === 0 ? emptyStepSummary() : summarizeSteps(steps);
+}
+
+/**
+ * One milestone a create writes together with its card.
+ *
+ * It names only what the accepted proposal said — the text and the state — and
+ * leaves the id, the position, the version and the metadata to the insert, which
+ * is the only place those are produced.
+ */
+export interface InitialStep {
+  readonly text: string;
+  readonly state: StepState;
+}
+
+/**
+ * Writes the milestones of a new card inside the create's own transaction.
+ *
+ * Each one gets a new stable id and its position from the list order, starts at
+ * version 0 with no later change, and records the stored creation author and
+ * time. A done milestone also records that author and time as the confirmed
+ * execution: the state was part of the accepted create, so no separate completion
+ * command is needed and the step never claims an execution it does not have.
+ *
+ * The caller runs this inside the create transaction, so a failure anywhere
+ * leaves neither the card nor a single milestone behind. The stored rows are read
+ * back through the same reader the card uses, which is what the create stores in
+ * its immutable result.
+ */
+export function insertInitialSteps(
+  database: SqliteDatabase,
+  projectId: string,
+  steps: readonly InitialStep[],
+  createdAt: string,
+  author: HistoryActor | undefined,
+  fallbackAuthorId: string,
+): ProjectStepSnapshot[] {
+  if (steps.length === 0) {
+    return [];
+  }
+  const createdBy = author?.id ?? fallbackAuthorId;
+  const createdByType = author?.type ?? (createdBy === 'owner' ? 'owner' : null);
+  const createdByName = author?.type === 'agent' ? author.name : null;
+  const insert = database.prepare(INSERT_INITIAL_STEP_SQL);
+  steps.forEach((step, position) => {
+    const done = step.state === 'done';
+    insert.run(
+      randomUUID(),
+      projectId,
+      position,
+      step.text,
+      step.state,
+      createdAt,
+      createdBy,
+      done ? createdAt : null,
+      done ? createdBy : null,
+      done ? createdByType : null,
+      done ? createdByName : null,
+    );
+  });
+  return readSteps(database, projectId).map((step) => ({
+    id: step.id,
+    text: step.text,
+    state: step.state,
+  }));
 }
 
 /**

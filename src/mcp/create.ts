@@ -3,6 +3,7 @@ import type { SqliteDatabase } from '../db/database.js';
 import {
   fingerprintMcpCreateProjectInput,
   readMcpCreateProjectInput,
+  type CreateProjectStep,
   type McpCreateKind,
   type McpCreateProjectInput,
 } from '../projects/create-request.js';
@@ -49,6 +50,10 @@ export interface CreateForm {
   readonly distinct: boolean;
   /** The exact ordered links the new card will start with. */
   readonly links: readonly ProjectLink[];
+  /** The exact plan the new card will start with, or `null` when it has none. */
+  readonly plan: string | null;
+  /** Every milestone the new card will start with, in the order it will show. */
+  readonly steps: readonly CreateProjectStep[];
 }
 
 export type CreateAnswer =
@@ -161,6 +166,15 @@ function decisionPayload(
     // The links are part of the proposal in their exact order: a form that
     // showed one list can never create a card with another.
     links: create.input.links.map((link) => [link.label, link.url] as const),
+    // The plan and the milestones are part of the same decision. A proposal
+    // without them keeps the payload it had before they existed, so an older
+    // stored confirmation still matches the request that opened it.
+    ...(create.input.plan === null ? {} : { plan: create.input.plan }),
+    ...(create.input.steps.length === 0
+      ? {}
+      : {
+          steps: create.input.steps.map((step) => [step.text, step.state] as const),
+        }),
   };
 }
 
@@ -180,6 +194,8 @@ function formOf(
     consideredCandidates: candidates,
     distinct: candidates.length > 0,
     links: [...create.input.links],
+    plan: create.input.plan,
+    steps: create.input.steps.map((step) => ({ text: step.text, state: step.state })),
   };
 }
 
@@ -545,7 +561,13 @@ function commitConfirmed(
       fingerprintMcpCreateProjectInput(create.input),
       create.input,
       nowMs,
-      { author: actorOf(live), sourceProjectId: create.input.sourceProjectId, links: create.input.links },
+      {
+        author: actorOf(live),
+        sourceProjectId: create.input.sourceProjectId,
+        links: create.input.links,
+        plan: create.input.plan,
+        steps: create.input.steps,
+      },
     );
     if (written.result === 'conflict') {
       closeConfirmation(deps, confirmation, 'invalid', nowMs);
