@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-13
+updated: 2026-12-20
 sources:
   - https://www.magicpath.ai/files/481890422722015232
 related:
@@ -200,7 +200,7 @@ Primary Actions:
 - Oznaczenie kroku jako wykonanego lub ponowne otwarcie, dodanie kroku, zmiana kolejności (przeciąganie albo „Przenieś wyżej/niżej” w menu kroku), edycja treści kroku (menu kroku → „Edytuj treść”, edycja w wierszu).
 - Zmiana nazwy (ikona obok tytułu). Pusta nazwa blokuje zapis z komunikatem przy polu (F-001). Konflikt jest obsługiwany jak przy innych polach (AC-012).
 - Edycja bieżącego stanu, opisu, planu, szczegółów i linków. Linki dodaje się i usuwa w trybie edycji sekcji (etykieta + adres).
-- Dodanie wpisu do historii, korekta wpisu.
+- Dodanie wpisu do historii, korekta wpisu i usunięcie pojedynczego wpisu przez właściciela.
 - Zmiana statusu, skopiowanie ID, przejście do projektu źródłowego.
 
 Visible Information:
@@ -221,6 +221,8 @@ States:
 Interaction Notes:
 
 - Zaznaczenie kroku przelicza „Następny krok” po potwierdzeniu zapisu. Zmiana jest ogłaszana w regionie `aria-live`.
+- Bieżący stan, opis i plan zachowują odstępy między akapitami i podział na linie, także na telefonie. Agent dostarcza czytelną treść w zwykłym tekście.
+- Usuwanie wpisu (rozszerzenie S-003, 2026-12-20) jest dostępne w prawym górnym rogu wiersza historii jako ikona kosza obok ołówka z dostępną nazwą „Usuń wpis”. Właściciel widzi potwierdzenie z treścią konkretnego wpisu, akcjami „Anuluj” i „Usuń wpis”. Po anulowaniu fokus wraca do wiersza, po udanym zapisie do kolejnego dostępnego wpisu lub pola dodawania. Błąd pozostawia wpis i czytelny komunikat.
 - Korekta wpisu otwiera edycję w miejscu. Po zapisie wpis dostaje oznaczenie „Skorygowano”, a pierwotną treść można rozwinąć.
 - Zmiana statusu przez odznakę otwiera menu z czterema statusami.
 - Kopiowanie ID pokazuje krótkie potwierdzenie „Skopiowano”.

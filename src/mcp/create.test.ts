@@ -10,7 +10,7 @@ import { fingerprintFieldCommand, readFieldCommand } from '../projects/field-req
 import { ProjectHistoryRepository } from '../projects/history-repository.js';
 import { initialCurrentStateMeta } from '../projects/project.js';
 import { ProjectRepository } from '../projects/repository.js';
-import { fingerprintAddStep, readAddStepCommand } from '../projects/step-request.js';
+import { fingerprintAddStep, fingerprintStepState, readAddStepCommand, readStepStateCommand } from '../projects/step-request.js';
 import { ProjectStepRepository } from '../projects/step-repository.js';
 import { OwnerApprovalRepository } from './approvals.js';
 import { DirectoryBindingRepository } from './bindings.js';
@@ -400,6 +400,208 @@ describe('MCP create', () => {
     expect(JSON.parse((accepted as { content: { text: string }[] }).content[0]?.text ?? '{}').outcome).toBe(
       'created',
     );
+    expect(projectCount()).toBe(1);
+  });
+
+  it('shows the exact plan and every milestone with its state on the owner form', async () => {
+    const client = issueClient();
+    const codec = createRequestStateCodec<PendingDecisionState>({
+      key: Buffer.alloc(32, 13),
+      ttlSeconds: 600,
+      bind: () => '',
+    });
+    const ctx = {
+      sessionId: 'session-1',
+      mcpReq: {
+        id: 1,
+        method: 'tools/call',
+        signal: new AbortController().signal,
+        requestState: <T,>() => undefined as T | undefined,
+        inputResponses: {},
+        send: (() => Promise.resolve({})) as unknown as ServerContext['mcpReq']['send'],
+        notify: () => Promise.resolve(),
+        log: () => Promise.resolve(),
+        elicitInput: () => Promise.reject(new Error('not used')),
+        requestSampling: () => Promise.reject(new Error('not used')),
+      },
+      http: { authInfo: { token: '', clientId: '', scopes: [] } },
+    } as ServerContext;
+
+    const started = (await handleCreateTool({
+      deps,
+      client,
+      rawArguments: {
+        idempotencyKey: 'form-plan-1',
+        name: 'Kurs',
+        kind: 'ongoing',
+        status: 'active',
+        currentState: 'Etap: 2 z 8 modułów gotowe.',
+        plan: '1. Moduły 1–2\n2. Moduły 3–8',
+        steps: [
+          { text: 'Moduły 1–2', state: 'done' },
+          { text: 'Moduły 3–4', state: 'open' },
+        ],
+      },
+      ctx,
+      capabilities: { elicitation: {} },
+      requestStateCodec: codec,
+    })) as { inputRequests?: Record<string, { params?: { message?: string } }> };
+    const message = started.inputRequests?.[CREATE_CONFIRMATION_KEY]?.params?.message ?? '';
+    expect(message).toContain('Plan nowej karty:');
+    expect(message).toContain('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(message).toContain('Kroki nowej karty:');
+    expect(message).toContain('1. Wykonany — Moduły 1–2');
+    expect(message).toContain('2. Otwarty — Moduły 3–4');
+    // The state text reaches the owner with its own line breaks.
+    expect(message).toContain('Bieżący stan: „Etap: 2 z 8 modułów gotowe.”');
+    expect(projectCount()).toBe(0);
+  });
+
+  it('accepts an explicit null plan, shows no plan on the form and stores the agreed links and steps', () => {
+    const client = issueClient();
+    const create = parse({
+      idempotencyKey: 'null-plan-1',
+      name: 'Kurs',
+      kind: 'ongoing',
+      status: 'active',
+      currentState: 'Etap: 2 z 8 modułów gotowe.',
+      plan: null,
+      links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }],
+      steps: [
+        { text: 'Moduły 1–2', state: 'done' },
+        { text: 'Moduły 3–8', state: 'open' },
+      ],
+    });
+    const pending = beginCreate(deps, client, create);
+    expect(pending.outcome).toBe('confirmation_required');
+    if (pending.outcome !== 'confirmation_required') {
+      return;
+    }
+    // The form says the card has no plan, and still shows the agreed rest.
+    expect(pending.form.plan).toBeNull();
+    expect(pending.form.links).toEqual([{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }]);
+    expect(pending.form.steps).toEqual([
+      { text: 'Moduły 1–2', state: 'done' },
+      { text: 'Moduły 3–8', state: 'open' },
+    ]);
+
+    const created = resumeCreate(deps, client, create, pending.confirmationId, 'accepted');
+    expect(created.outcome).toBe('created');
+    if (created.outcome !== 'created') {
+      return;
+    }
+    const card = projects.findCard(created.projectId);
+    expect(card?.plan).toBeNull();
+    expect(card?.versions.plan.version).toBe(0);
+    expect(card?.details.links).toEqual([{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }]);
+    expect(card?.steps).toEqual({
+      total: 2,
+      done: 1,
+      nextStep: { id: card?.stepList[1]?.id ?? '', text: 'Moduły 3–8' },
+    });
+    expect(created.snapshot).toMatchObject({ plan: null, steps: { total: 2, done: 1 } });
+
+    // The equivalent forms replay the same stored effect and create no second card.
+    for (const equivalent of [
+      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
+      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', plan: '  ', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
+    ]) {
+      const replay = beginCreate(deps, client, parse(equivalent));
+      expect(replay.outcome).toBe('replayed');
+      if (replay.outcome !== 'replayed') {
+        return;
+      }
+      expect(replay.projectId).toBe(created.projectId);
+      expect(replay.snapshot).toEqual(created.snapshot);
+    }
+    expect(projectCount()).toBe(1);
+
+    // A real plan under the same key is a different proposal.
+    expect(
+      beginCreate(
+        deps,
+        client,
+        parse({
+          idempotencyKey: 'null-plan-1',
+          name: 'Kurs',
+          kind: 'ongoing',
+          status: 'active',
+          currentState: 'Etap: 2 z 8 modułów gotowe.',
+          plan: 'Etap 1',
+          links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }],
+          steps: [
+            { text: 'Moduły 1–2', state: 'done' },
+            { text: 'Moduły 3–8', state: 'open' },
+          ],
+        }),
+      ).outcome,
+    ).toBe('idempotency_conflict');
+    expect(projectCount()).toBe(1);
+  });
+
+  it('resumes a form opened with an explicit null plan using an equivalent omitted plan', () => {
+    const client = issueClient();
+    const opened = parse({
+      idempotencyKey: 'null-resume-1',
+      name: 'Kurs',
+      kind: 'ongoing',
+      status: 'active',
+      currentState: 'Etap: 2 z 8 modułów gotowe.',
+      plan: null,
+      steps: [
+        { text: 'Moduły 1–2', state: 'done' },
+        { text: 'Moduły 3–8', state: 'open' },
+      ],
+    });
+    const pending = beginCreate(deps, client, opened);
+    if (pending.outcome !== 'confirmation_required') {
+      throw new Error('the create did not ask for a form');
+    }
+    // The resume names the same proposal in another equivalent form.
+    const resumed = parse({
+      idempotencyKey: 'null-resume-1',
+      name: 'Kurs',
+      kind: 'ongoing',
+      status: 'active',
+      currentState: 'Etap: 2 z 8 modułów gotowe.',
+      steps: [
+        { text: 'Moduły 1–2', state: 'done' },
+        { text: 'Moduły 3–8', state: 'open' },
+      ],
+    });
+    const created = resumeCreate(deps, client, resumed, pending.confirmationId, 'accepted');
+    expect(created.outcome).toBe('created');
+    if (created.outcome !== 'created') {
+      return;
+    }
+    expect(projectCount()).toBe(1);
+    expect(projects.findCard(created.projectId)?.plan).toBeNull();
+    expect(projects.findCard(created.projectId)?.steps).toMatchObject({ total: 2, done: 1 });
+
+    // A plan that was not on the form cannot be accepted through it.
+    const second = parse({
+      idempotencyKey: 'null-resume-2',
+      name: 'Inny kurs',
+      kind: 'ongoing',
+      status: 'active',
+      currentState: 'Etap: 1 z 4.',
+      plan: null,
+    });
+    const openedWithoutPlan = beginCreate(deps, client, second);
+    if (openedWithoutPlan.outcome !== 'confirmation_required') {
+      throw new Error('the create did not ask for a form');
+    }
+    const withPlan = parse({
+      idempotencyKey: 'null-resume-2',
+      name: 'Inny kurs',
+      kind: 'ongoing',
+      status: 'active',
+      currentState: 'Etap: 1 z 4.',
+      plan: 'Etap 1\nEtap 2',
+    });
+    expect(
+      resumeCreate(deps, client, withPlan, openedWithoutPlan.confirmationId, 'accepted'),
+    ).toMatchObject({ outcome: 'invalid_confirmation' });
     expect(projectCount()).toBe(1);
   });
 
@@ -849,5 +1051,153 @@ describe('MCP create', () => {
       updatedByType: updated?.versions.currentState.updatedByType,
       updatedByName: updated?.versions.currentState.updatedByName,
     });
+  });
+
+  it('shows the exact plan and every milestone on the form and stores them with one acceptance', () => {
+    const client = issueClient();
+    const create = parse({
+      idempotencyKey: 'plan-steps-1',
+      name: 'Kurs',
+      kind: 'ongoing',
+      status: 'active',
+      currentState: 'Etap: 2 z 8 modułów gotowe.',
+      description: 'Materiały kursu.\n\nPlatforma czytelnika.',
+      plan: '1. Moduły 1–2\n2. Moduły 3–8',
+      steps: [
+        { text: 'Moduły 1–2', state: 'done' },
+        { text: 'Platforma czytelnika', state: 'done' },
+        { text: 'Moduły 3–4', state: 'open' },
+        { text: 'Moduły 5–8', state: 'open' },
+      ],
+      links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }],
+    });
+    const pending = beginCreate(deps, client, create);
+    expect(pending.outcome).toBe('confirmation_required');
+    if (pending.outcome !== 'confirmation_required') {
+      return;
+    }
+    // The form names exactly the accepted content, in the accepted order.
+    expect(pending.form.plan).toBe('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(pending.form.steps).toEqual([
+      { text: 'Moduły 1–2', state: 'done' },
+      { text: 'Platforma czytelnika', state: 'done' },
+      { text: 'Moduły 3–4', state: 'open' },
+      { text: 'Moduły 5–8', state: 'open' },
+    ]);
+    expect(pending.form.links).toEqual([{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }]);
+
+    const created = resumeCreate(deps, client, create, pending.confirmationId, 'accepted');
+    expect(created.outcome).toBe('created');
+    if (created.outcome !== 'created') {
+      return;
+    }
+    const card = projects.findCard(created.projectId);
+    expect(card?.plan).toBe('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(card?.versions.plan.version).toBe(0);
+    expect(card?.steps).toEqual({
+      total: 4,
+      done: 2,
+      nextStep: { id: card?.stepList[2]?.id ?? '', text: 'Moduły 3–4' },
+    });
+    expect(created.currentCard.plan).toBe('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(created.currentCard.steps).toEqual(card?.steps);
+    expect(created.snapshot).toMatchObject({
+      plan: '1. Moduły 1–2\n2. Moduły 3–8',
+      steps: { total: 4, done: 2, nextStep: { text: 'Moduły 3–4' } },
+      stepList: [
+        { text: 'Moduły 1–2', state: 'done' },
+        { text: 'Platforma czytelnika', state: 'done' },
+        { text: 'Moduły 3–4', state: 'open' },
+        { text: 'Moduły 5–8', state: 'open' },
+      ],
+    });
+
+    // Completing the third milestone makes the fourth the next step.
+    const third = card?.stepList[2];
+    if (third === undefined) {
+      throw new Error('the third step was not stored');
+    }
+    const stepRepo = new ProjectStepRepository(database);
+    const done = readStepStateCommand({ state: 'done', expectedVersion: third.version });
+    if (done === undefined) {
+      throw new Error('the state command was rejected');
+    }
+    expect(
+      stepRepo.setStepState(
+        client.tokenId,
+        'plan-steps-1-third',
+        fingerprintStepState(created.projectId, third.id, done),
+        created.projectId,
+        third.id,
+        done,
+        clock,
+      ).result,
+    ).toBe('applied');
+    expect(projects.findCard(created.projectId)?.steps).toMatchObject({
+      total: 4,
+      done: 3,
+      nextStep: { text: 'Moduły 5–8' },
+    });
+    // The stored create result still describes the accepted step list.
+    expect(projects.findCreateCommand(client.tokenId, 'plan-steps-1')?.snapshot.stepList).toEqual(
+      (created.snapshot as { stepList: unknown }).stepList,
+    );
+  });
+
+  it('creates nothing when the plan or a milestone is malformed, and replays the original list unchanged', () => {
+    const client = issueClient();
+    for (const broken of [
+      { steps: [{ text: 'Krok' }] },
+      { steps: [{ text: 'Krok', state: 'done', extra: 1 }] },
+      { steps: [{ text: '   ', state: 'open' }] },
+      { plan: 5 },
+    ]) {
+      expect(
+        readCreateRequest({ idempotencyKey: 'broken-1', name: 'Zły', kind: 'idea', ...broken }),
+      ).toMatchObject({ outcome: 'invalid_input' });
+    }
+    expect(projectCount()).toBe(0);
+
+    const create = parse({
+      idempotencyKey: 'plan-replay-1',
+      name: 'Kurs',
+      kind: 'idea',
+      plan: 'Etap A\nEtap B',
+      steps: [
+        { text: 'A', state: 'open' },
+        { text: 'B', state: 'open' },
+      ],
+    });
+    const pending = beginCreate(deps, client, create);
+    if (pending.outcome !== 'confirmation_required') {
+      throw new Error('the create did not ask for a form');
+    }
+    const first = resumeCreate(deps, client, create, pending.confirmationId, 'accepted');
+    if (first.outcome !== 'created') {
+      throw new Error('the create was not stored');
+    }
+    const replay = beginCreate(deps, client, create);
+    expect(replay.outcome).toBe('replayed');
+    if (replay.outcome !== 'replayed') {
+      return;
+    }
+    expect(replay.snapshot).toEqual(first.snapshot);
+    expect(projectCount()).toBe(1);
+
+    // The same key with another plan, another state or another order conflicts.
+    for (const changed of [
+      { plan: 'Inny plan', steps: [{ text: 'A', state: 'open' }, { text: 'B', state: 'open' }] },
+      { plan: 'Etap A\nEtap B', steps: [{ text: 'A', state: 'done' }, { text: 'B', state: 'open' }] },
+      { plan: 'Etap A\nEtap B', steps: [{ text: 'B', state: 'open' }, { text: 'A', state: 'open' }] },
+    ]) {
+      expect(
+        beginCreate(
+          deps,
+          client,
+          parse({ idempotencyKey: 'plan-replay-1', name: 'Kurs', kind: 'idea', ...changed }),
+        ).outcome,
+      ).toBe('idempotency_conflict');
+    }
+    expect(projectCount()).toBe(1);
   });
 });

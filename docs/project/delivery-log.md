@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-20
+updated: 2026-12-22
 related:
   - docs/project/implementation-plan.md
 ---
@@ -651,3 +651,81 @@ M-004-TASK-001, M-004-TASK-002, M-004-TASK-003 and M-004-TASK-004 are accepted. 
 ### M-004 completion after owner-approved extension
 
 M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is complete, and DL-041–047 correction/acceptance implications are resolved by DL-048. Production rollout and M-005 remain subsequent work; checkpoint on `dev`.
+
+
+## DL-049 - M-005-TASK-001 / revision 1
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-21
+- Verification evidence: typecheck/build, 368/368 testów w 27 plikach; niezależna próba HTTP MCP 2025/2026, 10/12 scenariuszy, dwa niezaliczenia jednej usterki `plan:null`. Pełny plan, 2/4 kroków, autor i wersje, zmiana następnego kroku, trzy datowane wpisy i replay, odmowy, wygaśnięcie, zmieniona propozycja, późny rollback, snapshot/odciski starszych żądań i integralność SQLite zaliczone. Panel Chrome 1440/390 px i lista zweryfikowane. Dowody `.local-data/verification/m005-task001-r1/`. [Wynik i korekty](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md#verification-result--m-005-task-001--revision-1).
+- Delivery decision: R1-A — przyjąć jawne `plan:null` jako równoważne brakowi/pustemu przy zachowaniu starszych odcisków; R1-B — doprecyzować nowo potwierdzone rezultaty w zwykłych późniejszych wpisach. Brak akceptacji do czasu poprawki.
+- Deviations: lokalna izolowana baza; sandbox pierwszej próby HTTP nie pozwalał nasłuchiwać, pełny zestaw powtórzono z dostępem localhost. Natywny Codex na izolowanej Zimie czeka na poprawkę; produkcji nie zmieniano. Cursor dodał także testy kontraktu jako dodatkowy materiał pomocniczy.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. M-005-TASK-002 i kolejne integracje czekają na odbiór pierwszej poprawki.
+- Next action: właściciel zatwierdza R1-A i R1-B; `cc-task-spec` przygotowuje rewizję 2, po której wraca `cc-task-verify`.
+
+
+## DL-050 - M-005-TASK-001 / revision 2 — approved correction
+
+- Milestone: M-005
+- Outcome: changes-required (DL-049); revised contract ready-for-cursor
+- Date: 2026-12-21
+- Verification evidence: findings and limitations from DL-049. No new implementation attempt verified.
+- Delivery decision: owner approved R1-A and R1-B. [Revision 2](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md#revision-2-correction--opcjonalny-plan-i-zasada-kolejnych-wpisów-historii) narrows the correction to optional plan normalization and the subsequent history-entry guidance, preserving full A–B.
+- Deviations: none; uncommitted revision 1 is the implementation baseline.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress; local correction and native isolated Zima acceptance are pending before M-005-TASK-002.
+- Next action: Cursor implements revision 2; Codex resumes `cc-task-verify`.
+
+
+## DL-051 - M-005-TASK-001 / revision 2 — local checks
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-21
+- Verification evidence: typecheck/build, 371/371 tests in 27 files; independent local HTTP/SQLite and Chrome probe 14/14. R1-A explicit null/absent/blank including cross-resume and replay, R1-B guidance in both transports, old snapshots, mixed step states, content, history, atomic rollback, expiry/refusal, panel/list, SQLite integrity and FK verified. [Result](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md#verification-result--m-005-task-001--revision-2--local-checks). Evidence `.local-data/verification/m005-task001-r2/`.
+- Delivery decision: both approved corrections passed locally; no further product correction. A-2 requires native Codex registration on isolated Zima.
+- Deviations: SSH to Zima disallowed by host authentication; production health 200. Separate test package prepared and copied to `/DATA/DockerProjects/project-manager-registration-r2-test/` with verified SHA-256 (`82386e2b10d2875240d8034079de58910e6355c04361000323428d43c4ecc78b`), synthetic repository and test prompt ready. Production untouched.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress, M-005-TASK-001 awaiting isolated native acceptance. M-005-TASK-002 and later client configurations await acceptance and rollout.
+- Next action: owner launches the prepared isolated Zima package; Codex resumes `cc-task-verify` after `Registration R2 test ready`.
+
+
+## DL-052 - M-005-TASK-001 / revision 2 — resumed Zima setup
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-22
+- Verification evidence: noninteractive SSH to Zima succeeds as dedicated `agent` account. SHA-256 of the existing isolated R2 package verified on Zima. Docker socket `root:docker` denies this account; `sudo -n -l` requires a password. Test HTTPS 3102 is still unavailable. No new application test or production write.
+- Delivery decision: DL-051 local evidence remains valid. Agent SSH is operational; isolated container startup requires a privileged owner action. Prepared an administrative terminal command that verifies the package in a root-controlled directory, starts only the test containers, and makes the disposable test token available to `agent` with mode 0600. Waiting for owner authentication. No change to agent privileges requested or applied.
+- Deviations: intermittent SSH pre-auth connection rejection from Zima; isolated test pending.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress. A-2 remains pending; no Cursor correction.
+- Next action: owner completes one-time administrative SSH/sudo for the isolated startup; Codex resumes native verification after health and token readiness.
+
+
+## DL-053 - M-005-TASK-001 / revision 2 — native Zima acceptance evidence
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-22
+- Verification evidence: initial test image failed to start because archive contained 168 AppleDouble `._*` metadata entries. Codex regenerated a deterministic package with 168 actual members and 0 metadata entries, exactly 10 migration files, verified checksum `3555aa9401685980605cfc53b868b9a88f0a290ea49690ad1c9bb891217a8c26` on Zima. Separate clean image and SQLite healthy on 3102; production 3100 healthy. Native Codex CLI 0.179.0 with isolated `pm_registration_r2` created Course Outline Lab R2 from real synthetic README/plan/status/three dated Git commits, correct 2/4 milestone states and next, repo link, structured current state, three individual dated entries and author. Independent append replay returned `replayed`; history remained exactly 3. Short two-sentence description was one paragraph; native separate Workshop Review Studio R2 comprehensive description probe produced four paragraphs, all four milestones open and correct link/state. Control unchanged. Chrome desktop/mobile panel on test Zima verified, screenshots and synthetic card evidence `.local-data/verification/m005-task001-r2/`. Local DL-051 371/371 tests and 14/14 scenarios remain valid.
+- Delivery decision: A-2 demonstrated on native client using two representative fixtures; all requested application behaviors passed. No implementation correction. Final isolated database integrity/ledger, disposable token revocation and container shutdown awaiting owner administration.
+- Deviations: initial archive packaging defect corrected by Codex (application unchanged); only isolated test containers. SSH `agent` working but unavailable for privileged Docker operations. Native CLI used runtime-only MCP config; no global configuration modified.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress, M-005-TASK-001 pending final cleanup evidence before accepted checkpoint and production rollout. No changes to production during tests.
+- Next action: owner executes `sudo sh /DATA/agent-ssh-home/finish-registration-test.sh` in Zima console, then Codex independently retrieves ledger and verifies endpoint shutdown, completes acceptance and checkpoint.
+
+
+## DL-054 - M-005-TASK-001 / revision 2 — final acceptance
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-22
+- Verification evidence: DL-051, DL-053, 371/371 automated tests in 27 files, 14/14 independent local scenarios including both transports, R1-A/R1-B, and native Codex CLI registration with three distinct dated entries, 2/4 milestone states, plan/link/current state, separate long-description fixture with four paragraphs, replay, actual Zima panel desktop/mobile. Final independently retrieved ledger: 3 projects, 10 steps, 4 entries, 3 create commands, 4 history commands, 2 accepted/consumed create and 3 accepted/consumed write decisions; SQLite integrity OK and zero FK errors. Control unchanged. Disposable token revoked and copies removed; test 3102 no longer listening, production 3100 healthy. [Final acceptance](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md#verification-result--m-005-task-001--revision-2--final-acceptance).
+- Delivery decision: full A–B and both approved corrections satisfied. M-005-TASK-001 accepted. DL-049–053 resolved.
+- Deviations: initial packaging defect (AppleDouble metadata) corrected with clean isolated archive; first native fixture's concise two-sentence description followed up with a longer fixture covering four paragraphs. No product source changes after R2. Failed test instance already stopped; no production writes during acceptance. Evidence `.local-data/verification/m005-task001-r2/` ignored by Git.
+- Downstream implications: applied
+- Impact and action: M-005 remains in-progress. Roll out the accepted shared MCP extension on production Zima with verified backup before further client integration; M-005-TASK-002 remains planned.
+- Next action: production rollout; `cc-task-spec` prepares M-005-TASK-002 for owner-only history deletion after checkpoint.

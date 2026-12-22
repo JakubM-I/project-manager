@@ -87,6 +87,18 @@ function readStepText(value: unknown): string | typeof INVALID {
 }
 
 /**
+ * One step's text under the shared rules, or `undefined` when it breaks them.
+ *
+ * The create proposal and the add command both read a milestone through this
+ * function, so a step the card accepts from the owner is exactly the step a
+ * create may store, with the same trimming, code-point count and Unicode rule.
+ */
+export function readStepTextValue(value: unknown): string | undefined {
+  const text = readStepText(value);
+  return text === INVALID ? undefined : text;
+}
+
+/**
  * Reads the expected version a draft was based on.
  *
  * A version is a whole number from zero upwards; zero means no command has

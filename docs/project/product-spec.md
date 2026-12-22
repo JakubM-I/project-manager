@@ -70,6 +70,8 @@ Każdy powiązany katalog wskazuje jedną kartę. Właściciel może jawnie powi
 
 Po pierwszej próbie produkcyjnego tworzenia właściciel zatwierdził rozszerzenie V1 o linki. Agent może dołączyć linki do propozycji nowej karty (np. repozytorium), dodawać kolejne podczas pracy nad zweryfikowanym projektem i na polecenie właściciela aktualizować lub usuwać zapisane odnośniki. Obowiązują zasady statusu, potwierdzeń i konfliktów z F-005.
 
+Po rejestracji istniejącego projektu `python-sdk` właściciel rozszerzył wymagania dotyczące jakości karty (2026-12-20). Opis ma być podzielony na akapity, bieżący stan ma być krótki i uporządkowany, a kolejne prace mają wynikać z planu i kroków. Przy rejestracji agent korzysta z istniejącego planu wdrożeniowego, uzupełnia plan i listę głównych kamieni milowych wraz z potwierdzonym stanem wykonania, dodaje adres repozytorium do linków oraz odtwarza historię jako odrębne wpisy o istotnych zdarzeniach. Właściciel może usunąć pojedynczy wpis historii w panelu. Usuwanie historii przez MCP jest niedostępne.
+
 ## Product Lifecycle
 
 Wersja pierwsza używa statusów **Planowany**, **W realizacji**, **Wstrzymany** i **Zakończony**. Właściciel może dodać projekt na etapie odpowiadającym faktycznemu stanowi, wstrzymać go i wrócić do niego później. Projekty zakończone pozostają dostępne do odczytu z listy. Zapis kolejnego kroku lub postępu może mieć miejsce bez zmiany statusu całego projektu.

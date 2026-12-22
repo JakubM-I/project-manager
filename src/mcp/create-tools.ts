@@ -9,6 +9,7 @@ import {
   type ServerContext,
 } from '@modelcontextprotocol/server';
 import type { ProjectStatus } from '../projects/project.js';
+import type { StepState } from '../projects/step.js';
 import {
   beginCreate,
   closeMismatchedCreateConfirmation,
@@ -86,6 +87,16 @@ function kindLabel(kind: CreateForm['kind']): string {
   return kind === 'idea' ? 'nowy pomysł' : 'już prowadzony projekt';
 }
 
+/** The two step states in the words the owner uses on the card. */
+const STEP_STATE_LABELS: Record<StepState, string> = {
+  open: 'Otwarty',
+  done: 'Wykonany',
+};
+
+function stepLabel(state: StepState): string {
+  return STEP_STATE_LABELS[state];
+}
+
 function confirmationMessage(form: CreateForm): string {
   const lines: string[] = [
     form.distinct
@@ -121,6 +132,26 @@ function confirmationMessage(form: CreateForm): string {
     });
   } else {
     lines.push('Linki nowej karty: brak.');
+  }
+
+  // The plan is shown as the stored text, so its line breaks reach the owner the
+  // same way the card will show them.
+  if (form.plan !== null) {
+    lines.push('Plan nowej karty:');
+    lines.push(form.plan);
+  } else {
+    lines.push('Plan nowej karty: brak.');
+  }
+
+  // Every milestone is shown in the order the card will keep, with its state
+  // spelled out, so an accepted form always describes the exact step list.
+  if (form.steps.length > 0) {
+    lines.push('Kroki nowej karty:');
+    form.steps.forEach((step, position) => {
+      lines.push(`${position + 1}. ${stepLabel(step.state)} — ${step.text}`);
+    });
+  } else {
+    lines.push('Kroki nowej karty: brak.');
   }
 
   lines.push('Nowa karta nie istnieje jeszcze i nie ma własnego ID.');

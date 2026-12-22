@@ -83,6 +83,20 @@ export interface ProjectStepView {
 }
 
 /**
+ * One step as a create recorded it.
+ *
+ * It names exactly what the create wrote — the stable id, the text and the
+ * state — and nothing a later command produced. The create's stored result keeps
+ * this list, so a replay repeats the steps the owner accepted even after the
+ * card's steps were edited, reordered or completed since.
+ */
+export interface ProjectStepSnapshot {
+  readonly id: string;
+  readonly text: string;
+  readonly state: StepState;
+}
+
+/**
  * What one confirmed step command produced, in the terms the register stores.
  *
  * This is the durable result of the command itself, not a later read of the
