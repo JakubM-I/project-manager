@@ -28,8 +28,8 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Deploy accepted M-005-TASK-001 extension on production Zima; continue `cc-task-spec` for M-005-TASK-002 ([DL-054](delivery-log.md#dl-054---m-005-task-001--revision-2--final-acceptance)).
-- Blockers: None for next task specification; production rollout of accepted registration extension is pending. Off-device backup deferred by owner until an external drive is installed.
+- Next action: Production M-005-TASK-001 extension deployed and verified ([Zima rollout](zima-production.md#aktualizacja-jakości-rejestracji-przez-mcp--2026-12-22)); continue `cc-task-spec` for M-005-TASK-002.
+- Blockers: None for next task specification. Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
 
@@ -41,7 +41,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-005-TASK-001](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md) | 2026-12-22 | M-005-TASK-001 revision 2 accepted (DL-054); production rollout and M-005-TASK-002 next. |
+| Task Specification / Delivery | in-progress | [M-005-TASK-001](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md) | 2026-12-22 | M-005-TASK-001 accepted (DL-054) and deployed on production Zima; M-005-TASK-002 next. |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -54,6 +54,7 @@ related:
 
 ## Recent Updates
 
+- 2026-12-22 - Deployed accepted 75deb4e to production Zima, preserving SQLite 010 and existing projects/token; verified post-update backup, MCP contract and local helper.
 - 2026-12-22 - Accepted M-005-TASK-001 revision 2 after local and native Zima verification, independently verified ledger, disposable token revocation, and isolated test shutdown (DL-054).
 - 2026-12-22 - Native isolated Zima registration and longer description verified across two synthetic repositories; final integrity and test cleanup pending (DL-053).
 - 2026-12-22 - Verified dedicated agent SSH access and the R2 package checksum on Zima. Docker startup needs owner authentication (DL-052).
@@ -63,4 +64,3 @@ related:
 - 2026-12-20 - Owner requested structured agent content, separate history records, repository links, initial milestone plan/steps and owner-only entry deletion after first production registration. M-005 task register started.
 - 2026-12-20 - Finished production link rollout, post-update backup OK, native Codex Desktop exposes all eleven MCP tools, mount layout verified.
 - 2026-12-20 - Updated production Zima to ea5f4e4 (schema 010), preserved two projects and existing token, verified all eleven MCP tools and updated local helper.
-- 2026-12-20 - Accepted M-004-TASK-005 revision 4 after 381 local tests and native Zima create, bind, link add/edit/remove, refusal, expiry, retry and cleanup; M-004 complete.
