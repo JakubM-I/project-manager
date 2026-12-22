@@ -27,6 +27,7 @@ import {
   GET_WRITE_CHALLENGE_TOOL_NAME,
   SET_PROJECT_STATUS_TOOL_NAME,
   UPDATE_CURRENT_STATE_TOOL_NAME,
+  UPDATE_PROJECT_CONTEXT_TOOL_NAME,
   handleWriteTool,
   type PendingWriteState,
 } from './write-tools.js';
@@ -115,6 +116,7 @@ export const PROJECT_CONTENT_GUIDANCE: readonly string[] = [
   'append_history_entry: jedna operacja tworzy jeden samodzielny wpis o istotnym wyniku, decyzji, blokadzie albo spójnym etapie prac. Odtwarzając istniejącą historię, rozdziel istotne wydarzenia i podaj ich rzeczywistą datę lub zakres dat w treści, jeśli są znane; dopisuj od najstarszego do najnowszego, odczytuj zapisane wpisy i kontynuuj tylko brakujące. Użyj odrębnych kluczy ponowienia dla różnych wpisów i tego samego klucza przy ponowieniu tego samego wpisu; czas utworzenia wpisu pozostaje rzeczywistym czasem rejestracji. Nie agreguj wielu odległych etapów w jeden wpis.',
   'Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu; nie powtarza całej dotychczasowej historii ani nie przenosi do wpisu planowanych prac.',
   'Utworzenie, powiązanie katalogu i późniejsze dopisanie historii mają dotychczasowe granice zgody: bez właściwego powiązania użyj trybu propose, a utworzenie karty nie nadaje automatycznie prawa do dalszych zapisów. Po przerwanej rejestracji użyj istniejącego ID i sprawdź aktualny stan karty przed uzupełnieniem brakujących wpisów.',
+  'Po wyraźnym zleceniu aktualizacji istniejącego projektu najpierw ustal i odczytaj dokładne ID karty, obejrzyj repozytorium lub README, plan wdrożenia i status, porównaj źródła z kartą i zaproponuj tylko potrzebne zmiany. Dłuższy opis rozbij na akapity. Plan i kroki opisują główne kamienie milowe; done wymaga udokumentowanego wykonania. Jeżeli krok już istnieje, użyj jego ID i dotychczasowego complete_project_step, gdy potwierdzone wykonanie uzasadnia tę zmianę. Przy braku wiarygodnego źródła zachowaj dotychczasowe dane. Bieżący stan, adres repozytorium i brakujące zdarzenia historii uzupełnij istniejącymi narzędziami. Chronioną propozycję opisu, planu lub brakujących kroków przygotuj przez update_project_context w ramach jawnego polecenia; każda taka propozycja wymaga zatwierdzenia. Rozpoznanie karty nie uruchamia automatycznej migracji treści ani tworzenia duplikatu. Zbędny wpis historii usuwa właściciel w osobnym przebiegu panelu.',
 ];
 
 /**
@@ -509,14 +511,14 @@ export function createProjectManagerMcpServer(options: {
           : 'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
         'Użyj search_projects, żeby odnaleźć projekt po fragmencie nazwy (wielkość liter nie ma znaczenia, a znaki diakrytyczne muszą się zgadzać),',
         'a potem read_project_card z dokładnym ID — także długim i bez zmian — żeby odczytać jego status, bieżący stan, opis, plan,',
-        'szczegóły i linki, kroki z wersjami, następny krok, historię oraz wersje bieżącego stanu i statusu.',
+        'szczegóły i linki, kroki z wersjami, następny krok, historię oraz wersje bieżącego stanu, statusu, opisu, planu i kolejności kroków.',
         'Wynik wyszukiwania z wieloma dopasowaniami nie wskazuje projektu samodzielnie.',
         'Gdy katalog roboczy ma powiązanie zatwierdzone przez właściciela, get_context_challenge wskazuje wyzwanie dla projektu,',
         'a read_project_context przyjmuje poświadczenie podpisane lokalnie przez urządzenie właściciela dla tego wyzwania.',
         'Zweryfikowany wynik oznacza powiązanie katalogu (verificationMethod local_directory), nie tożsamość rozmowy.',
         'Bez takiego poświadczenia projekt nadal da się odczytać po ID przez read_project_card, ale nie jest to zweryfikowane powiązanie.',
         writesEnabled
-          ? 'Zapis w powiązanym katalogu: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state, complete_project_step albo change_project_link. Zmiana statusu i każdy zapis w projekcie wstrzymanym lub zakończonym wymagają formularza MCP. change_project_link zmienia lub usuwa istniejący link tylko po formularzu i jawnym poleceniu właściciela; dodanie poprawnego linku w zweryfikowanym projekcie planowanym lub w realizacji jest samodzielne. Tryb propose prosi właściciela o wskazanie karty i konkretnej zmiany bez tworzenia powiązania.'
+          ? 'Zapis w powiązanym katalogu: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state, complete_project_step albo change_project_link. Zmiana statusu, update_project_context i każdy zapis w projekcie wstrzymanym lub zakończonym wymagają formularza MCP. change_project_link zmienia lub usuwa istniejący link tylko po formularzu i jawnym poleceniu właściciela; dodanie poprawnego linku w zweryfikowanym projekcie planowanym lub w realizacji jest samodzielne. Tryb propose prosi właściciela o wskazanie karty i konkretnej zmiany bez tworzenia powiązania.'
           : '',
         writesEnabled
           ? 'Kartę twórz tylko na wyraźne polecenie właściciela. Najpierw wyszukaj istniejące tematy przez search_projects. create_project wymaga klucza ponowienia, nazwy i kind: idea albo ongoing. Pomysł bez statusu dostaje planned; prowadzony projekt wymaga jawnego statusu i niepustego bieżącego stanu. Opcjonalne sourceProjectId to dokładne ID istniejącej karty. Opcjonalne links to uporządkowana lista etykiet i bezwzględnych adresów http lub https, zapisywana razem z kartą; linki źródła nie są kopiowane automatycznie. Przy możliwym duplikacie narzędzie zwraca kandydatów i nie pokazuje formularza; świadome utworzenie odrębnej karty wymaga consideredCandidateIds z tej listy. Każde utworzenie wymaga formularza MCP z jednym polem decision. Wynik podaje nowe ID i mówi, że powiązanie katalogu jest osobnym etapem: dopiero na jawne polecenie użyj lokalnego request-bind z tym ID. Po nieudanym powiązaniu karta zostaje, a ponowienie dotyczy tylko powiązania. Nie zakładaj projektu przy wyszukaniu, odczycie, wyzwaniu ani nieznanym markerze. Nie podawaj ścieżki ani ID katalogu jako autoryzacji.'
@@ -552,7 +554,7 @@ export function createProjectManagerMcpServer(options: {
     {
       title: 'Odczytaj kartę projektu',
       description:
-        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, datą i autorem. `versions.details` to wersja sekcji „Szczegóły i linki” wymagana przy zmianie linku, a `detailsMeta` podaje autora i czas tej sekcji. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem.',
+        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, datą i autorem. `versions.currentState` i `versions.status` są wymagane przy zapisie stanu i statusu, `versions.details` przy zmianie linku, a `versions.description`, `versions.plan` i `versions.stepOrder` przy update_project_context. `detailsMeta` podaje autora i czas sekcji „Szczegóły i linki”. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem.',
       inputSchema: fromJsonSchema(READ_INPUT_SCHEMA),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -621,7 +623,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Poproś o wyzwanie zapisu',
         description:
-          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, update_current_state, complete_step, set_project_status, change_project_link. Wyzwanie odczytu nie autoryzuje zapisu.',
+          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, update_current_state, complete_step, set_project_status, change_project_link, update_project_context. Wyzwanie odczytu nie autoryzuje zapisu.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {
@@ -638,6 +640,7 @@ export function createProjectManagerMcpServer(options: {
                 'complete_step',
                 'set_project_status',
                 'change_project_link',
+                'update_project_context',
               ],
               description: 'Cel zapisu, który lokalny pomocnik podpisze.',
             },
@@ -809,6 +812,69 @@ export function createProjectManagerMcpServer(options: {
             mode: { type: 'string', enum: ['bound', 'propose'] },
           },
           required: ['projectId', 'idempotencyKey', 'action', 'expectedVersion'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: UPDATE_PROJECT_CONTEXT_TOOL_NAME,
+        operation: 'update_project_context',
+        title: 'Uzupełnij opis, plan i kroki karty',
+        description:
+          'Na wyraźne polecenie aktualizuje opis i plan istniejącej karty oraz dopisuje brakujące kamienie milowe. Każda z części description, plan i appendSteps jest opcjonalna, ale co najmniej jedna musi być przekazana. Wymaga dokładnego projectId, idempotencyKey oraz wersji każdej wskazanej części z odczytu karty: versions.description, versions.plan i versions.stepOrder. value: null albo pusty tekst świadomie czyści pole. appendSteps dopisuje uporządkowane kroki open albo done na końcu obecnej listy i nie zmienia istniejących kroków. Każda propozycja wymaga formularza MCP, także w projekcie planowanym lub w realizacji. Tryb bound wymaga świeżego poświadczenia celu update_project_context; propose nie tworzy powiązania. Nieaktualna wersja to version_conflict, powtórzony tekst kroku to step_conflict, a propozycja bez zmian to no_change. Istniejący krok wykonaj przez complete_project_step. Nie zmienia nazwy, statusu, bieżącego stanu, historii, szczegółów ani linków.',
+        schema: {
+          type: 'object',
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 1 },
+            description: {
+              type: 'object',
+              description:
+                'Opcjonalna zmiana opisu. value to pełny nowy tekst; null albo pusty tekst czyści pole. expectedVersion to versions.description z odczytu karty. Dłuższy opis rozbij na krótkie akapity pustą linią.',
+              properties: {
+                value: { type: ['string', 'null'] },
+                expectedVersion: { type: 'integer', minimum: 0 },
+              },
+              required: ['value', 'expectedVersion'],
+              additionalProperties: false,
+            },
+            plan: {
+              type: 'object',
+              description:
+                'Opcjonalna zmiana planu. value to skrót głównych etapów; null albo pusty tekst czyści pole. expectedVersion to versions.plan z odczytu karty. Pomiń, gdy nie ma wiarygodnego źródła.',
+              properties: {
+                value: { type: ['string', 'null'] },
+                expectedVersion: { type: 'integer', minimum: 0 },
+              },
+              required: ['value', 'expectedVersion'],
+              additionalProperties: false,
+            },
+            appendSteps: {
+              type: 'object',
+              description:
+                'Opcjonalne dopisanie brakujących kamieni milowych na końcu obecnej listy. expectedOrderVersion to versions.stepOrder. steps ma co najmniej jedną pozycję z text i state open albo done; done tylko przy udokumentowanym wykonaniu. Nie powtarzaj tekstu istniejącego kroku.',
+              properties: {
+                expectedOrderVersion: { type: 'integer', minimum: 0 },
+                steps: {
+                  type: 'array',
+                  minItems: 1,
+                  items: {
+                    type: 'object',
+                    properties: {
+                      text: { type: 'string', minLength: 1 },
+                      state: { type: 'string', enum: ['open', 'done'] },
+                    },
+                    required: ['text', 'state'],
+                    additionalProperties: false,
+                  },
+                },
+              },
+              required: ['expectedOrderVersion', 'steps'],
+              additionalProperties: false,
+            },
+            attestation: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['bound', 'propose'] },
+          },
+          required: ['projectId', 'idempotencyKey'],
           additionalProperties: false,
         },
       },

@@ -4,7 +4,7 @@ version: 1
 status: ready-for-implementation-planning
 stage: architecture
 created: 2026-12-12
-updated: 2026-12-20
+updated: 2026-12-22
 sources:
   - docs/project/functional-spec.md
   - docs/project/design-source/
@@ -145,6 +145,12 @@ flowchart LR
 - Reguły jakości treści są wspólne dla klientów i znajdują się w instrukcjach MCP oraz opisach narzędzi `create_project`, `append_history_entry` i `update_current_state`. Istniejące tekstowe pola przechowują nowe linie; panel zachowuje je w widoku. Używać czytelnych akapitów i krótkich list w zwykłym tekście.
 - Opcjonalne `plan` i `steps` przy tworzeniu należą do normalizowanego payloadu, natywnego formularza i atomowej transakcji tworzenia. Wykorzystują dotychczasowe tabele pól i kroków, wersje początkowe, autora z uwierzytelnionego klienta i rzeczywisty czas zapisu. Stan początkowy wykonanych kroków opisuje potwierdzone wykonanie, a metadane czasu dotyczą rejestracji. Zachować odciski żądań bez nowych pól oraz niezmienny snapshot przy ponowieniu. W istniejącej karcie agent nadal korzysta tylko z uzgodnionych operacji. Historyczne zdarzenia dopisuje pojedynczo, zachowując ich daty w treści i rzeczywisty czas rejestracji w metadanych.
 - Usuwanie wpisu historii stanowi odrębną chronioną komendę panelu z dokładnym ID wpisu i oczekiwaną wersją. Wymaga sesji właściciela i dotychczasowych kontroli mutacji, transakcji, ochrony przed konfliktem oraz idempotencji. Usunięcie logiczne zachowuje zapis decyzji i możliwość bezpiecznej odpowiedzi na ponowienie dawnego polecenia. Wspólne projekcje historii i aktywności pomijają usunięty wpis i jego korekty. Usunięty wpis nie jest dostępny do ponownej korekty; ponowienie starego polecenia nie wskrzesza wpisu. Nie udostępnia się operacji usuwania historii przez MCP.
+
+### Uzupełnianie istniejącej karty przez MCP — 2026-12-22
+
+- AC-025 wprowadza `update_project_context` jako odrębną chronioną komendę do opcjonalnej zmiany `description` i `plan` oraz dołączenia uporządkowanych brakujących kroków `open`/`done`. Wzorzec formularza i autoryzacji jest wspólny z uzgodnionymi zapisami M-004; każda propozycja wymaga decyzji właściciela, niezależnie od statusu i trybu. `bound` używa nowego, odrębnego celu poświadczenia `update_project_context`, który musi być dostępny również w helperze; `propose` nie ustanawia powiązania. Odczyty MCP udostępniają dodatkowe wersje `description`, `plan` i `stepOrder` obok wcześniejszych danych.
+- Użyć istniejącej walidacji tekstu i kroków, `project_field_version`, `project_step`, `project_step_order` oraz rejestru `project_field_command` pod odrębną nazwą operacji z własnym typowanym snapshotem całej aktualizacji. Schema 010 już dopuszcza nowe nazwy operacji. Modyfikacja wielu pól, dopisanie kroków, rejestr wyniku i użycie potwierdzenia stanowią jedną transakcję; konflikt choćby jednego pola lub kolejności wstrzymuje całość. Zmiana tekstu podnosi odpowiednią wersję pola tylko gdy wartość się zmieniła. Dopisanie grupy kroków zwiększa wersję kolejności raz, nowe kroki otrzymują stabilne ID, wersję 0 i metadane rzeczywistego autora oraz czasu. Wykonane kroki zapisują metadane rejestracji wykonania. Istniejące kroki są zachowane.
+- Odcisk propozycji obejmuje klienta, dokładne ID, operację, jawne pola, wartości, wersje i kolejność nowych kroków. Natywny formularz ujawnia wartości obecne i proponowane oraz nowe kamienie ze stanami. Wynik replay opiera się na utrwalonym efekcie, aktualna karta jest osobnym odczytem. Duplikat pozycji/konflikt wersji lub brak efektu jest rozróżnialny i nie tworzy zapisu sukcesu. Zachować bezpieczeństwo i zgodność zapisów sprzed rozszerzenia. Nie zmieniać panelu ani zasad jego zapisów.
 
 ## Authentication, Authorization, And Security
 

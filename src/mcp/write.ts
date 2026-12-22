@@ -2,6 +2,15 @@ import { createHash } from 'node:crypto';
 import type { SqliteDatabase } from '../db/database.js';
 import { canonicalPayload } from './approvals.js';
 import {
+  contextProposalHasNoChange,
+  contextVersionConflict,
+  findStepConflicts,
+  fingerprintUpdateProjectContext,
+  readUpdateProjectContextCommand,
+  type StepConflict,
+  type UpdateProjectContextCommand,
+} from '../projects/context-request.js';
+import {
   fieldCommandOperation,
   fingerprintFieldCommand,
   readFieldCommand,
@@ -24,6 +33,7 @@ import type { ProjectCardView, ProjectDetails, ProjectLink, ProjectStatus } from
 import type { ProjectRepository } from '../projects/repository.js';
 import { fingerprintStepState, readStepStateCommand } from '../projects/step-request.js';
 import type { ProjectStepRepository } from '../projects/step-repository.js';
+import type { ProjectStepView } from '../projects/step.js';
 import { decodeAttestation, verifyAttestationSignature } from './attestation.js';
 import type { DirectoryBindingRepository } from './bindings.js';
 import type { BindingChallengeRepository } from './challenges.js';
@@ -42,6 +52,7 @@ export const WRITE_OPERATIONS = [
   'complete_step',
   'set_project_status',
   'change_project_link',
+  'update_project_context',
 ] as const;
 
 export type WriteOperation = (typeof WRITE_OPERATIONS)[number];
@@ -95,6 +106,14 @@ export type NormalizedWrite =
       readonly projectId: string;
       readonly idempotencyKey: string;
       readonly command: LinkCommand;
+      readonly mode: WriteMode;
+      readonly attestation: string | undefined;
+    }
+  | {
+      readonly operation: 'update_project_context';
+      readonly projectId: string;
+      readonly idempotencyKey: string;
+      readonly command: UpdateProjectContextCommand;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     };
@@ -203,7 +222,26 @@ export type WriteAnswer =
       readonly links: readonly ProjectLink[];
     }
   | { readonly outcome: 'unauthorized'; readonly detail: string }
-  | { readonly outcome: 'unavailable'; readonly detail: string };
+  | { readonly outcome: 'unavailable'; readonly detail: string }
+  /**
+   * The named description, plan or step order is no longer the version the
+   * proposal presented. Nothing was written.
+   */
+  | {
+      readonly outcome: 'no_change';
+      readonly detail: string;
+      readonly currentCard: McpProjectCardAnswer;
+    }
+  /**
+   * A proposed milestone repeats an existing step or another proposed step.
+   * Nothing was written.
+   */
+  | {
+      readonly outcome: 'step_conflict';
+      readonly detail: string;
+      readonly conflicts: readonly StepConflict[];
+      readonly stepList: readonly ProjectStepView[];
+    };
 
 /** Everything the owner is shown, and everything the decision is bound to. */
 export interface WriteForm {
@@ -223,6 +261,24 @@ export interface WriteForm {
   readonly linkTarget: LinkTarget | null;
   /** The exact stored link list at the time of the form. */
   readonly linkList: readonly ProjectLink[];
+  /** The context parts the owner is asked to decide; `null` for every other operation. */
+  readonly context: {
+    readonly description: {
+      readonly current: string | null;
+      readonly proposed: string | null;
+      readonly expectedVersion: number;
+    } | null;
+    readonly plan: {
+      readonly current: string | null;
+      readonly proposed: string | null;
+      readonly expectedVersion: number;
+    } | null;
+    readonly appendSteps: {
+      readonly expectedOrderVersion: number;
+      readonly currentCount: number;
+      readonly steps: readonly { readonly text: string; readonly state: 'open' | 'done' }[];
+    } | null;
+  } | null;
 }
 
 /** The verified authorization one bound form reserved for itself. */
@@ -291,6 +347,8 @@ function fingerprintOf(write: NormalizedWrite): string {
       });
     case 'change_project_link':
       return fingerprintLinkCommand(write.projectId, write.command);
+    case 'update_project_context':
+      return fingerprintUpdateProjectContext(write.projectId, write.command);
   }
 }
 
@@ -347,6 +405,25 @@ function decisionPayload(
             ? null
             : [write.command.link.label, write.command.link.url],
       };
+    case 'update_project_context':
+      return {
+        ...base,
+        description:
+          write.command.description === undefined
+            ? null
+            : [write.command.description.value, write.command.description.expectedVersion],
+        plan:
+          write.command.plan === undefined
+            ? null
+            : [write.command.plan.value, write.command.plan.expectedVersion],
+        appendSteps:
+          write.command.appendSteps === undefined
+            ? null
+            : [
+                write.command.appendSteps.expectedOrderVersion,
+                write.command.appendSteps.steps.map((step) => [step.text, step.state]),
+              ],
+      };
   }
 }
 
@@ -392,7 +469,11 @@ function cardOf(projects: ProjectRepository, projectId: string): McpProjectCardA
  * to a paused or done card need the form as well.
  */
 function needsConfirmation(write: NormalizedWrite, status: ProjectStatus): boolean {
-  if (write.mode === 'propose' || write.operation === 'set_project_status') {
+  if (
+    write.mode === 'propose' ||
+    write.operation === 'set_project_status' ||
+    write.operation === 'update_project_context'
+  ) {
     return true;
   }
   if (write.operation === 'change_project_link') {
@@ -421,6 +502,8 @@ function existingCommand(
       return deps.projects.findFieldCommand(client.tokenId, fieldCommandOperation('status'), write.idempotencyKey);
     case 'change_project_link':
       return deps.projects.findLinkCommand(client.tokenId, write.idempotencyKey);
+    case 'update_project_context':
+      return deps.projects.findContextCommand(client.tokenId, write.idempotencyKey);
   }
 }
 
@@ -503,6 +586,62 @@ function applyWrite(
       projectId: write.projectId,
       effect: outcome.effect,
       currentCard,
+      author: actor,
+    };
+  }
+
+  if (write.operation === 'update_project_context') {
+    const outcome = deps.projects.applyContextCommand(
+      client.tokenId,
+      write.idempotencyKey,
+      fingerprint,
+      write.projectId,
+      write.command,
+      nowMs,
+      actor,
+    );
+    if (outcome.result === 'idempotency_conflict') {
+      return { outcome: 'idempotency_conflict', detail: 'this key already names a different context update' };
+    }
+    if (outcome.result === 'not_found') {
+      return { outcome: 'not_found', detail: `no project has the id "${write.projectId}"` };
+    }
+    if (outcome.result === 'version_conflict') {
+      return {
+        outcome: 'version_conflict',
+        detail:
+          'a named description, plan or step order changed after the presented version; refresh the card before writing again',
+        current: outcome.current,
+      };
+    }
+    if (outcome.result === 'step_conflict') {
+      return {
+        outcome: 'step_conflict',
+        detail:
+          'a proposed milestone repeats an existing step or another proposed step; refresh the card and use the existing step id when the work is already listed',
+        conflicts: outcome.conflicts,
+        stepList: outcome.stepList,
+      };
+    }
+    if (outcome.result === 'no_change') {
+      return {
+        outcome: 'no_change',
+        detail: 'the proposal matches the current card; nothing was written',
+        currentCard: projectCardAnswer(outcome.card),
+      };
+    }
+    if (outcome.result === 'unreadable_register') {
+      return {
+        outcome: 'unavailable',
+        detail: 'the stored result of this context update cannot be read; nothing was answered from it',
+      };
+    }
+    return {
+      outcome: outcome.result,
+      operation: write.operation,
+      projectId: write.projectId,
+      effect: outcome.effect,
+      currentCard: projectCardAnswer(outcome.card),
       author: actor,
     };
   }
@@ -871,6 +1010,7 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
   let linkAction: LinkAction | null = null;
   let linkTarget: LinkTarget | null = null;
   let linkList: readonly ProjectLink[] = [];
+  let context: WriteForm['context'] = null;
   if (write.operation === 'append_history') {
     proposedValue = write.text;
   } else if (write.operation === 'update_current_state') {
@@ -892,6 +1032,42 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
     currentValue = command.action === 'add' ? null : command.target;
     proposedValue = command.action === 'remove' ? null : command.link;
     expectedVersion = command.expectedVersion;
+  } else if (write.operation === 'update_project_context') {
+    const descriptionChanged =
+      write.command.description !== undefined && write.command.description.value !== card.description;
+    const planChanged = write.command.plan !== undefined && write.command.plan.value !== card.plan;
+    context = {
+      description:
+        write.command.description === undefined || !descriptionChanged
+          ? null
+          : {
+              current: card.description,
+              proposed: write.command.description.value,
+              expectedVersion: write.command.description.expectedVersion,
+            },
+      plan:
+        write.command.plan === undefined || !planChanged
+          ? null
+          : {
+              current: card.plan,
+              proposed: write.command.plan.value,
+              expectedVersion: write.command.plan.expectedVersion,
+            },
+      appendSteps:
+        write.command.appendSteps === undefined
+          ? null
+          : {
+              expectedOrderVersion: write.command.appendSteps.expectedOrderVersion,
+              currentCount: card.stepList.length,
+              steps: write.command.appendSteps.steps,
+            },
+    };
+    currentValue = {
+      description: card.description,
+      plan: card.plan,
+      stepCount: card.stepList.length,
+    };
+    proposedValue = context;
   } else {
     currentValue = card.status;
     proposedValue = write.status;
@@ -911,6 +1087,7 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
     linkAction,
     linkTarget,
     linkList,
+    context,
   };
 }
 
@@ -1063,6 +1240,33 @@ export function readWriteRequest(operation: WriteOperation, raw: unknown): Norma
     }
     return { operation, projectId, idempotencyKey, stepId, expectedVersion: command.expectedVersion, mode, attestation };
   }
+  if (operation === 'update_project_context') {
+    const accepted = new Set([
+      'projectId',
+      'idempotencyKey',
+      'mode',
+      'attestation',
+      'description',
+      'plan',
+      'appendSteps',
+    ]);
+    if (Object.keys(raw).some((key) => !accepted.has(key))) {
+      return { outcome: 'invalid_input', detail: 'the context update contains an unknown field' };
+    }
+    const command = readUpdateProjectContextCommand({
+      ...(raw['description'] !== undefined && { description: raw['description'] }),
+      ...(raw['plan'] !== undefined && { plan: raw['plan'] }),
+      ...(raw['appendSteps'] !== undefined && { appendSteps: raw['appendSteps'] }),
+    });
+    if (command === undefined) {
+      return {
+        outcome: 'invalid_input',
+        detail:
+          'at least one of description, plan or appendSteps is required; each present part must name every key, follow the shared text and step rules, and appendSteps.steps must hold at least one milestone',
+      };
+    }
+    return { operation, projectId, idempotencyKey, command, mode, attestation };
+  }
   if (operation === 'change_project_link') {
     const command = readLinkCommand({
       action: raw['action'],
@@ -1148,7 +1352,7 @@ function openConfirmation(
     // The card is read again inside this transaction, so a change that landed
     // between the first read and this form is answered here instead of being
     // reserved for a proposal the owner can no longer accept.
-    const prechecked = linkPrecheck(write, card);
+    const prechecked = writePrecheck(write, card);
     if (prechecked !== undefined) {
       return prechecked;
     }
@@ -1255,6 +1459,53 @@ function linkPrecheck(write: NormalizedWrite, card: ProjectCardView): WriteAnswe
 }
 
 /**
+ * The named context parts as the write is about to present them, or the reason
+ * it cannot.
+ *
+ * A stale version of any named field or of the step order is answered first.
+ * Duplicate milestones are answered next. A proposal that would change nothing
+ * is a no-op. None of these answers opens a form or writes a register row.
+ */
+function contextPrecheck(write: NormalizedWrite, card: ProjectCardView): WriteAnswer | undefined {
+  if (write.operation !== 'update_project_context') {
+    return undefined;
+  }
+  const stale = contextVersionConflict(card, write.command);
+  if (stale !== undefined) {
+    return {
+      outcome: 'version_conflict',
+      detail:
+        'a named description, plan or step order changed after the presented version; refresh the card before writing again',
+      current: stale,
+    };
+  }
+  if (write.command.appendSteps !== undefined) {
+    const conflicts = findStepConflicts(card.stepList, write.command.appendSteps.steps);
+    if (conflicts.length > 0) {
+      return {
+        outcome: 'step_conflict',
+        detail:
+          'a proposed milestone repeats an existing step or another proposed step; refresh the card and use the existing step id when the work is already listed',
+        conflicts,
+        stepList: card.stepList,
+      };
+    }
+  }
+  if (contextProposalHasNoChange(card, write.command)) {
+    return {
+      outcome: 'no_change',
+      detail: 'the proposal matches the current card; nothing was written',
+      currentCard: projectCardAnswer(card),
+    };
+  }
+  return undefined;
+}
+
+function writePrecheck(write: NormalizedWrite, card: ProjectCardView): WriteAnswer | undefined {
+  return linkPrecheck(write, card) ?? contextPrecheck(write, card);
+}
+
+/**
  * Starts one write: replay, refuse an unbound automatic write, apply an allowed
  * automatic write, or open a confirmation without changing the project.
  */
@@ -1292,7 +1543,7 @@ export function beginWrite(
   // A stale version, an exact pair that is already present, an address stored
   // under another label and a target that no longer matches are answered only
   // once the authorization is settled, and always before a form is opened.
-  const prechecked = linkPrecheck(write, card);
+  const prechecked = writePrecheck(write, card);
   if (prechecked !== undefined) {
     return prechecked;
   }
@@ -1361,7 +1612,7 @@ function commitAutomatic(
     }
     // The version and the list are re-checked inside the transaction that
     // writes, so a concurrent edit can never be overwritten by this command.
-    const prechecked = linkPrecheck(write, card);
+    const prechecked = writePrecheck(write, card);
     if (prechecked !== undefined) {
       return prechecked;
     }

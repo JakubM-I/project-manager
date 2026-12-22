@@ -26,6 +26,7 @@ export const UPDATE_CURRENT_STATE_TOOL_NAME = 'update_current_state';
 export const COMPLETE_STEP_TOOL_NAME = 'complete_project_step';
 export const SET_PROJECT_STATUS_TOOL_NAME = 'set_project_status';
 export const CHANGE_PROJECT_LINK_TOOL_NAME = 'change_project_link';
+export const UPDATE_PROJECT_CONTEXT_TOOL_NAME = 'update_project_context';
 
 export const WRITE_CONFIRMATION_KEY = 'confirmProjectWrite';
 
@@ -68,7 +69,8 @@ function toolResult(answer: WriteAnswer): CallToolResult {
     answer.outcome !== 'applied' &&
     answer.outcome !== 'replayed' &&
     answer.outcome !== 'confirmation_required' &&
-    answer.outcome !== 'already_present';
+    answer.outcome !== 'already_present' &&
+    answer.outcome !== 'no_change';
   return {
     ...(isError && { isError: true }),
     content: [{ type: 'text', text: JSON.stringify(answer, null, 2) }],
@@ -89,7 +91,13 @@ const OPERATION_LABELS: Record<WriteOperation, string> = {
   complete_step: 'Oznacz krok jako wykonany',
   set_project_status: 'Zmień status projektu',
   change_project_link: 'Zmień linki projektu',
+  update_project_context: 'Uzupełnij opis, plan i kroki karty',
 };
+
+const STEP_STATE_LABELS = {
+  open: 'Otwarty',
+  done: 'Wykonany',
+} as const;
 
 /** The action of a link form in the words the owner uses. */
 const LINK_ACTION_LABELS: Record<LinkAction, string> = {
@@ -159,6 +167,27 @@ function confirmationMessage(form: WriteForm): string {
   } else if (form.operation === 'complete_step') {
     lines.push(`Krok: ${stepText(form.currentValue)}.`);
     lines.push('Proponowana zmiana: oznacz ten krok jako wykonany.');
+  } else if (form.operation === 'update_project_context') {
+    const context = form.context;
+    if (context?.description !== null && context?.description !== undefined) {
+      lines.push(`Opis teraz: ${quoted(context.description.current)}.`);
+      lines.push(`Proponowany opis: ${quoted(context.description.proposed)}.`);
+      lines.push(`Wymagana wersja opisu: ${context.description.expectedVersion}.`);
+    }
+    if (context?.plan !== null && context?.plan !== undefined) {
+      lines.push(`Plan teraz: ${quoted(context.plan.current)}.`);
+      lines.push(`Proponowany plan: ${quoted(context.plan.proposed)}.`);
+      lines.push(`Wymagana wersja planu: ${context.plan.expectedVersion}.`);
+    }
+    if (context?.appendSteps !== null && context?.appendSteps !== undefined) {
+      lines.push('Dodawane kroki:');
+      context.appendSteps.steps.forEach((step, offset) => {
+        const number = context.appendSteps!.currentCount + offset + 1;
+        lines.push(`${number}. ${STEP_STATE_LABELS[step.state]} — ${step.text}`);
+      });
+      lines.push(`Wymagana wersja kolejności kroków: ${context.appendSteps.expectedOrderVersion}.`);
+    }
+    lines.push('Nazwa, status, bieżący stan, historia, szczegóły, linki i istniejące kroki pozostają bez zmian.');
   } else if (form.operation === 'change_project_link') {
     const action = form.linkAction;
     lines.push(`Akcja: ${action === null ? 'zmiana linków' : LINK_ACTION_LABELS[action]}.`);
@@ -361,6 +390,7 @@ export async function handleWriteTool(options: {
       linkAction: null,
       linkTarget: null,
       linkList: [],
+      context: null,
     };
     const decision = readDecision(options.ctx, scope);
     return toolResult(

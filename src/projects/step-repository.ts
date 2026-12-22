@@ -432,6 +432,64 @@ export function insertInitialSteps(
 }
 
 /**
+ * Appends an accepted group of milestones to an existing card.
+ *
+ * Each new step gets a stable id, the next position after the current list,
+ * version 0 and the stored author and time. A done milestone also records that
+ * author and time as its confirmed execution. Existing steps keep their id,
+ * text, position, state, version and metadata. The order version advances once
+ * for the whole group. The caller runs this inside the update transaction.
+ */
+export function appendAcceptedSteps(
+  database: SqliteDatabase,
+  projectId: string,
+  steps: readonly InitialStep[],
+  createdAt: string,
+  author: HistoryActor,
+): { readonly appended: ProjectStepView[]; readonly orderVersion: ProjectStepVersion } {
+  if (steps.length === 0) {
+    return { appended: [], orderVersion: readStepVersion(database, projectId) };
+  }
+
+  const positions = database.prepare(SELECT_STEP_POSITIONS_SQL).all(projectId) as {
+    id: string;
+    position: number;
+  }[];
+  const start =
+    positions.length === 0 ? 0 : (positions[positions.length - 1] as { position: number }).position + 1;
+  const insert = database.prepare(INSERT_INITIAL_STEP_SQL);
+  steps.forEach((step, offset) => {
+    const done = step.state === 'done';
+    insert.run(
+      randomUUID(),
+      projectId,
+      start + offset,
+      step.text,
+      step.state,
+      createdAt,
+      author.id,
+      done ? createdAt : null,
+      done ? author.id : null,
+      done ? author.type : null,
+      done ? (author.type === 'agent' ? author.name : null) : null,
+    );
+  });
+
+  const current = readStepVersion(database, projectId);
+  const orderVersion: ProjectStepVersion = {
+    version: current.version + 1,
+    updatedAt: createdAt,
+    updatedBy: author.id,
+  };
+  database
+    .prepare(UPSERT_STEP_ORDER_SQL)
+    .run(projectId, orderVersion.version, orderVersion.updatedAt, orderVersion.updatedBy);
+
+  const stored = readSteps(database, projectId);
+  return { appended: stored.slice(stored.length - steps.length), orderVersion };
+}
+
+/**
  * Reads and writes the steps of one project.
  *
  * Reads only ever select. Every command — its decision, the row it changes, the

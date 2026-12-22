@@ -729,3 +729,16 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: applied
 - Impact and action: M-005 remains in-progress. Roll out the accepted shared MCP extension on production Zima with verified backup before further client integration; M-005-TASK-002 remains planned.
 - Next action: production rollout; `cc-task-spec` prepares M-005-TASK-002 for owner-only history deletion after checkpoint.
+
+
+## DL-055 - M-005-TASK-006 / revision 1 — final acceptance
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-22
+- Verification evidence: typecheck/build, 378/378 tests in 29 files; 13/13 independent local scenario groups, both MCP transports, all statuses and modes, real helper, exact proposal confirmation, no-op/duplicates/conflicts, tamper, rollback on step insertion and decision consumption, immutable replay, panel/list/dashboard and previous schema 010 database from baseline 91334bb with preserved fingerprints and replay effects. Native Codex CLI on isolated Zima updated one existing card from its README/plan/status, 2/4 steps and third step next; previous ID/state/history/link/control card retained, corresponding panel verified at desktop/mobile sizes. Final ledger: two projects, six steps, two history entries, two create commands, one context command, one accepted and consumed context decision, integrity OK and zero FK errors. [Result](../tasks/M-005-agent-integration/M-005-TASK-006-existing-project-context.md#verification-result--m-005-task-006--revision-1). Evidence `.local-data/verification/m005-task006-r1/`.
+- Delivery decision: AC-025 A–C satisfied. M-005-TASK-006 accepted.
+- Deviations: SSH key required owner unlocking; isolated Docker launch and shutdown required owner administrative access. Test used system-trusted CA, disposable credential revoked and isolated server stopped; production health HTTP 200. No production project writes.
+- Downstream implications: applied
+- Impact and action: M-005 remains in-progress. Roll out accepted context update on production Zima with verified backup and updated helper before M-005-TASK-002. Existing-card content can be corrected after owner-only history deletion is accepted.
+- Next action: production rollout; `cc-task-spec` for M-005-TASK-002 after checkpoint.
