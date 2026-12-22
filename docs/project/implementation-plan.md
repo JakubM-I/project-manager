@@ -158,13 +158,13 @@ Task Delivery Register:
 
 **Cel.** Dopracować dane zapisywane przez agentów po pierwszej produkcyjnej rejestracji projektu i potwierdzić działanie jednej aplikacji z trzema wskazanymi klientami.
 
-**Zakres i wynik.** Na podstawie uwag właściciela z 2026-12-20 najpierw ujednolicić zasady tworzenia i aktualizowania karty przez MCP, rozszerzyć tworzenie o początkowy plan i kroki oraz dodać usuwanie pojedynczego wpisu historii w panelu. Następnie osobne lokalne konfiguracje Claude Code i Cursor z własnymi poświadczeniami do tego samego MCP na Zimie. Właściciel wykonuje AC-014 z Codexem na realnym projekcie. Ewidencja odróżnia wyniki poszczególnych klientów od ogólnych testów serwera.
+**Zakres i wynik.** Na podstawie uwag właściciela z 2026-12-20 najpierw ujednolicić zasady tworzenia i aktualizowania karty przez MCP, rozszerzyć tworzenie o początkowy plan i kroki, umożliwić agentowi zatwierdzane uzupełnienie opisu, planu i brakujących kroków już istniejącej karty (doprecyzowanie 2026-12-22) oraz dodać usuwanie pojedynczego wpisu historii w panelu. Następnie osobne lokalne konfiguracje Claude Code i Cursor z własnymi poświadczeniami do tego samego MCP na Zimie. Właściciel wykonuje AC-014 z Codexem na realnym projekcie. Ewidencja odróżnia wyniki poszczególnych klientów od ogólnych testów serwera.
 
 **Zależności i przygotowanie.** M-003 i M-004 są zaakceptowane. M-006 i M-007 wykonano wcześniej na podstawie decyzji właściciela; działa produkcyjny serwer Zima z MCP i zweryfikowaną kopią (zob. [wdrożenie](zima-production.md)). Nowe zmiany przechodzą odbiór lokalny oraz izolowaną próbę na Zimie, potem aktualizację produkcyjną po sprawdzonej kopii. Konfiguracje klientów wykorzystują docelowe HTTPS i oddzielne poświadczenia. Próby zapisu i odmowy na projekcie testowym są oddzielone od rzeczywistej karty.
 
-**Ślad wymagań.** AC-006–AC-014, AC-020–AC-024, F-003–F-005 w tym rozszerzenie z 2026-12-20, S-003, Flow-002–Flow-004, ADR-003–ADR-005.
+**Ślad wymagań.** AC-006–AC-014, AC-020–AC-025, F-003–F-005 w tym rozszerzenia z 2026-12-20 i 2026-12-22, S-003, Flow-002–Flow-004, ADR-003–ADR-005.
 
-**Weryfikacja.** Sprawdzić jakość karty rejestrowanej na podstawie istniejącego repozytorium i planu, oddzielne wpisy historii, plan i stan kamieni milowych oraz usuwanie wpisów wyłącznie w panelu. Codex notuje dla każdego klienta wersję, rozpoznany transport, odczyt, uprawniony zapis, ponowienie i ochronę przy odmowie lub braku obsługi potwierdzeń. Właściciel wybiera i powiązuje rzeczywisty katalog, uruchamia świeżą sesję Codexa, sprawdza aktualny stan, następny krok i samodzielny zapis postępu w kolejnych rozmowach. Rzeczywista rejestracja `python-sdk` dostarcza uwag do odbioru; ponowna próba następuje po poprawkach bez tworzenia duplikatu tej karty.
+**Weryfikacja.** Sprawdzić jakość karty rejestrowanej na podstawie istniejącego repozytorium i planu, oddzielne wpisy historii, plan i stan kamieni milowych, zatwierdzone uzupełnienie istniejącej karty oraz usuwanie wpisów wyłącznie w panelu. Codex notuje dla każdego klienta wersję, rozpoznany transport, odczyt, uprawniony zapis, ponowienie i ochronę przy odmowie lub braku obsługi potwierdzeń. Właściciel wybiera i powiązuje rzeczywisty katalog, uruchamia świeżą sesję Codexa, sprawdza aktualny stan, następny krok i samodzielny zapis postępu w kolejnych rozmowach. Rzeczywista rejestracja `python-sdk` dostarcza uwag do odbioru; ponowna próba następuje po poprawkach bez tworzenia duplikatu tej karty.
 
 **Ścieżka w przypadku problemu kompatybilności.** Gdy klient nie zaliczy próby, Codex ustala przyczynę i przedstawia zakres działania, brakujące funkcje oraz ewentualną potrzebę adaptera. Operacje zależne od niezweryfikowanej możliwości klienta pozostają wyłączone. AC-014, bezpieczeństwo danych, dostęp i potwierdzanie zapisów są wymagane.
 
@@ -172,7 +172,8 @@ Task Delivery Register:
 
 - Delivery status: in-progress
 - [M-005-TASK-001](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md) — wspólne instrukcje treści i uzupełnianie planu/kroków przy rejestracji; depends on: M-004-TASK-005; status: accepted
-- M-005-TASK-002 — usuwanie pojedynczego wpisu historii z panelu właściciela; depends on: M-005-TASK-001; status: planned
+- [M-005-TASK-006](../tasks/M-005-agent-integration/M-005-TASK-006-existing-project-context.md) — aktualizacja opisu, planu i dodawanie brakujących kroków do istniejącej karty przez MCP (AC-025); depends on: M-005-TASK-001; status: accepted
+- M-005-TASK-002 — usuwanie pojedynczego wpisu historii z panelu właściciela; depends on: M-005-TASK-006; status: planned
 - M-005-TASK-003 — konfiguracja i odbiór Claude Code na docelowym MCP; depends on: M-005-TASK-002; status: planned
 - M-005-TASK-004 — konfiguracja i odbiór Cursor na docelowym MCP; depends on: M-005-TASK-002; status: planned
 - M-005-TASK-005 — rzeczywisty projekt i świeże sesje Codexa, końcowy odbiór; depends on: M-005-TASK-003, M-005-TASK-004; status: planned

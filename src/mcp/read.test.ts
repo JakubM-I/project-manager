@@ -152,6 +152,9 @@ describe('MCP project read', () => {
         currentState: card.versions.currentState.version,
         status: card.versions.status.version,
         details: card.versions.details.version,
+        description: card.versions.description.version,
+        plan: card.versions.plan.version,
+        stepOrder: card.stepOrder.version,
       },
       currentStateMeta: {
         version: card.versions.currentState.version,
@@ -185,12 +188,15 @@ describe('MCP project read', () => {
       source: 'panel',
       lastCorrection: { version: 2, author: { type: 'owner', id: OWNER } },
     });
-    // The write tools need the versions of the fields they may change. The
-    // order version stays a panel concern: completing a step names the step id.
+    // The write tools need the versions of the fields they may change,
+    // including description, plan and the step order for a context update.
     expect(answer.versions).toEqual({
       currentState: card.versions.currentState.version,
       status: card.versions.status.version,
       details: card.versions.details.version,
+      description: card.versions.description.version,
+      plan: card.versions.plan.version,
+      stepOrder: card.stepOrder.version,
     });
     expect(answer.stepList.every((step) => typeof step.version === 'number')).toBe(true);
     expect(answer).not.toHaveProperty('stepOrder');

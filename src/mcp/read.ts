@@ -11,11 +11,9 @@ import type { ProjectStepSummary, ProjectStepView } from '../projects/step.js';
 /**
  * The card as one MCP read answers with it.
  *
- * It is the owner's context, not the editing machinery: the card's field
- * versions and its order version exist so an editor can detect a conflict, and
- * no reader of the agent channel acts on them. Everything the owner reads on
- * the card is here, in the same shape the panel received it, so the two
- * channels cannot describe a project differently.
+ * Everything the owner reads on the card is here, in the same shape the panel
+ * received it, so the two channels cannot describe a project differently. The
+ * versions a later write must present sit beside those values.
  */
 export interface McpProjectCardAnswer {
   readonly id: string;
@@ -56,6 +54,9 @@ export interface McpProjectCardAnswer {
     readonly currentState: number;
     readonly status: number;
     readonly details: number;
+    readonly description: number;
+    readonly plan: number;
+    readonly stepOrder: number;
   };
   /**
    * Author and time of the current state as the card shows them.
@@ -136,6 +137,9 @@ export function projectCardAnswer(card: ProjectCardView): McpProjectCardAnswer {
       currentState: card.versions.currentState.version,
       status: card.versions.status.version,
       details: card.versions.details.version,
+      description: card.versions.description.version,
+      plan: card.versions.plan.version,
+      stepOrder: card.stepOrder.version,
     },
     currentStateMeta: currentStateMetaOf(card),
     detailsMeta: detailsMetaOf(card),

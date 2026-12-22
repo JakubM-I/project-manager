@@ -1,6 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { SqliteDatabase } from '../db/database.js';
 import type { CreateProjectInput } from './create-request.js';
+import {
+  UPDATE_PROJECT_CONTEXT_OPERATION,
+  contextProposalHasNoChange,
+  contextVersionConflict,
+  findStepConflicts,
+  textPartChanges,
+  type ContextVersionConflict,
+  type StepConflict,
+  type UpdateProjectContextCommand,
+} from './context-request.js';
 import type { ProjectFieldCommand } from './field-request.js';
 import type { HistoryActor } from './history.js';
 import { fieldCommandOperation } from './field-request.js';
@@ -24,10 +34,18 @@ import {
   type ProjectSummaryView,
   type ProjectView,
 } from './project.js';
-import { emptyStepSummary, summarizeSteps, type ProjectStepSnapshot, type ProjectStepSummary } from './step.js';
+import {
+  emptyStepSummary,
+  summarizeSteps,
+  type ProjectStepSnapshot,
+  type ProjectStepSummary,
+  type ProjectStepVersion,
+  type ProjectStepView,
+} from './step.js';
 import { matchProjects, type ProjectSearchResult, type SearchableProject } from './search.js';
 import { readHistory } from './history-repository.js';
 import {
+  appendAcceptedSteps,
   initializeStepOrder,
   insertInitialSteps,
   readStepSummaries,
@@ -53,6 +71,8 @@ export const CREATE_PROJECT_OPERATION = 'create_project';
  * whole section, even when both use the same key spelling.
  */
 export const LINK_COMMAND_OPERATION = 'change_project_link';
+
+export { UPDATE_PROJECT_CONTEXT_OPERATION };
 
 interface ProjectRow {
   id: string;
@@ -173,6 +193,37 @@ export type FieldCommandOutcome =
     }
   | { readonly result: 'idempotency_conflict' }
   | { readonly result: 'not_found' };
+
+/** The immutable effect one accepted context update stored. */
+export interface ContextUpdateEffect {
+  readonly projectId: string;
+  readonly description?: { readonly value: string | null; readonly version: ProjectFieldVersion };
+  readonly plan?: { readonly value: string | null; readonly version: ProjectFieldVersion };
+  readonly appendedSteps?: readonly ProjectStepView[];
+  readonly stepOrder?: ProjectStepVersion;
+  readonly steps?: ProjectStepSummary;
+}
+
+/** What one context-update command produced. */
+export type ContextUpdateOutcome =
+  | {
+      readonly result: 'applied' | 'replayed';
+      readonly card: ProjectCardView;
+      readonly effect: ContextUpdateEffect;
+    }
+  | {
+      readonly result: 'version_conflict';
+      readonly current: ContextVersionConflict;
+    }
+  | {
+      readonly result: 'step_conflict';
+      readonly conflicts: readonly StepConflict[];
+      readonly stepList: readonly ProjectStepView[];
+    }
+  | { readonly result: 'no_change'; readonly card: ProjectCardView }
+  | { readonly result: 'idempotency_conflict' }
+  | { readonly result: 'not_found' }
+  | { readonly result: 'unreadable_register' };
 
 /**
  * What one link command produced.
@@ -645,6 +696,108 @@ function isDetailsValue(value: unknown): value is ProjectDetails {
   return isStoredValue('details', value);
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStepViewSnapshot(value: unknown): value is ProjectStepView {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    typeof value['id'] === 'string' &&
+    value['id'].length > 0 &&
+    typeof value['text'] === 'string' &&
+    (value['state'] === 'open' || value['state'] === 'done') &&
+    typeof value['version'] === 'number' &&
+    typeof value['createdAt'] === 'string' &&
+    typeof value['createdBy'] === 'string'
+  );
+}
+
+function isStepOrderSnapshot(value: unknown): value is ProjectStepVersion {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    typeof value['version'] === 'number' &&
+    Number.isSafeInteger(value['version']) &&
+    value['version'] >= 0 &&
+    optionalString(value['updatedAt']) &&
+    optionalString(value['updatedBy'])
+  );
+}
+
+function isStepSummarySnapshot(value: unknown): value is ProjectStepSummary {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const next = value['nextStep'];
+  return (
+    typeof value['total'] === 'number' &&
+    typeof value['done'] === 'number' &&
+    (next === null ||
+      (isPlainObject(next) && typeof next['id'] === 'string' && typeof next['text'] === 'string'))
+  );
+}
+
+/**
+ * Reads back the result stored with a context-update command.
+ *
+ * A shape that does not match means the register cannot answer this command,
+ * and that must fail instead of reconstructing a success from the card as it
+ * stands now. Older field snapshots keep their own reader.
+ */
+function readContextSnapshot(snapshot: string): ContextUpdateEffect {
+  const parsed: unknown = JSON.parse(snapshot);
+  if (!isPlainObject(parsed) || typeof parsed['projectId'] !== 'string') {
+    throw new Error('The stored context result is not an object.');
+  }
+  const effect: {
+    projectId: string;
+    description?: { value: string | null; version: ProjectFieldVersion };
+    plan?: { value: string | null; version: ProjectFieldVersion };
+    appendedSteps?: ProjectStepView[];
+    stepOrder?: ProjectStepVersion;
+    steps?: ProjectStepSummary;
+  } = { projectId: parsed['projectId'] };
+
+  if (parsed['description'] !== undefined) {
+    const part = parsed['description'];
+    if (!isPlainObject(part) || !optionalString(part['value']) || !isFieldVersion(part['version'])) {
+      throw new Error('The stored context result carries a description of the wrong shape.');
+    }
+    effect.description = { value: part['value'] as string | null, version: part['version'] };
+  }
+  if (parsed['plan'] !== undefined) {
+    const part = parsed['plan'];
+    if (!isPlainObject(part) || !optionalString(part['value']) || !isFieldVersion(part['version'])) {
+      throw new Error('The stored context result carries a plan of the wrong shape.');
+    }
+    effect.plan = { value: part['value'] as string | null, version: part['version'] };
+  }
+  if (parsed['appendedSteps'] !== undefined) {
+    const steps = parsed['appendedSteps'];
+    if (!Array.isArray(steps) || !steps.every(isStepViewSnapshot)) {
+      throw new Error('The stored context result carries steps of the wrong shape.');
+    }
+    effect.appendedSteps = steps;
+  }
+  if (parsed['stepOrder'] !== undefined) {
+    if (!isStepOrderSnapshot(parsed['stepOrder'])) {
+      throw new Error('The stored context result carries an order version of the wrong shape.');
+    }
+    effect.stepOrder = parsed['stepOrder'];
+  }
+  if (parsed['steps'] !== undefined) {
+    if (!isStepSummarySnapshot(parsed['steps'])) {
+      throw new Error('The stored context result carries a summary of the wrong shape.');
+    }
+    effect.steps = parsed['steps'];
+  }
+  return effect;
+}
+
 /** The current value of one field, in the shape the field writes. */
 function fieldValueOf(row: ProjectRow, field: ProjectField, links: readonly ProjectLink[]): ProjectFieldValue {
   switch (field) {
@@ -1081,6 +1234,183 @@ export class ProjectRepository {
       }
 
       return { result: 'applied', card, field: command.field, value, version };
+    });
+
+    return apply.immediate();
+  }
+
+  /** The stored fingerprint of one context-update command, or `undefined` when the key is unused. */
+  findContextCommand(
+    ownerId: string,
+    idempotencyKey: string,
+  ): { readonly fingerprint: string } | undefined {
+    const existing = this.database
+      .prepare(SELECT_FIELD_COMMAND_SQL)
+      .get(ownerId, UPDATE_PROJECT_CONTEXT_OPERATION, idempotencyKey) as FieldCommandRow | undefined;
+    return existing === undefined ? undefined : { fingerprint: existing.request_fingerprint };
+  }
+
+  /**
+   * Applies one accepted context update once per key.
+   *
+   * Description, plan and appended milestones share one transaction with the
+   * stored effect. A stale version of any named part, a duplicate milestone or
+   * a proposal that would change nothing writes nothing. A replay answers the
+   * stored effect, never a later edit of the same card.
+   */
+  applyContextCommand(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    command: UpdateProjectContextCommand,
+    nowMs: number,
+    actor?: HistoryActor,
+  ): ContextUpdateOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
+
+    const apply = this.database.transaction((): ContextUpdateOutcome => {
+      const existing = this.database
+        .prepare(SELECT_FIELD_COMMAND_SQL)
+        .get(ownerId, UPDATE_PROJECT_CONTEXT_OPERATION, idempotencyKey) as FieldCommandRow | undefined;
+
+      if (existing !== undefined) {
+        if (existing.request_fingerprint !== fingerprint) {
+          return { result: 'idempotency_conflict' };
+        }
+        let stored: ContextUpdateEffect;
+        try {
+          stored = readContextSnapshot(existing.result_snapshot);
+        } catch {
+          return { result: 'unreadable_register' };
+        }
+        const card = this.findCard(stored.projectId);
+        if (card === undefined) {
+          return { result: 'not_found' };
+        }
+        return { result: 'replayed', card, effect: stored };
+      }
+
+      const card = this.findCard(projectId);
+      if (card === undefined) {
+        return { result: 'not_found' };
+      }
+
+      const stale = contextVersionConflict(card, command);
+      if (stale !== undefined) {
+        return { result: 'version_conflict', current: stale };
+      }
+
+      if (command.appendSteps !== undefined) {
+        const conflicts = findStepConflicts(card.stepList, command.appendSteps.steps);
+        if (conflicts.length > 0) {
+          return { result: 'step_conflict', conflicts, stepList: card.stepList };
+        }
+      }
+
+      if (contextProposalHasNoChange(card, command)) {
+        return { result: 'no_change', card };
+      }
+
+      const updatedAt = new Date(nowMs).toISOString();
+      const effect: {
+        projectId: string;
+        description?: { value: string | null; version: ProjectFieldVersion };
+        plan?: { value: string | null; version: ProjectFieldVersion };
+        appendedSteps?: readonly ProjectStepView[];
+        stepOrder?: ProjectStepVersion;
+        steps?: ProjectStepSummary;
+      } = { projectId };
+
+      if (textPartChanges(card.description, command.description) && command.description !== undefined) {
+        const current = card.versions.description;
+        const version: ProjectFieldVersion = {
+          version: current.version + 1,
+          updatedAt,
+          updatedBy: writer.id,
+          updatedByType: writer.type,
+          updatedByName: writer.name,
+        };
+        this.writeFieldValue(
+          projectId,
+          { field: 'description', expectedVersion: command.description.expectedVersion, text: command.description.value },
+          command.description.value,
+        );
+        this.database
+          .prepare(INSERT_FIELD_VERSION_SQL)
+          .run(
+            projectId,
+            FIELD_STORAGE_NAMES.description,
+            version.version,
+            version.updatedAt,
+            version.updatedBy,
+            version.updatedByType,
+            version.updatedByName,
+          );
+        effect.description = { value: command.description.value, version };
+      }
+
+      if (textPartChanges(card.plan, command.plan) && command.plan !== undefined) {
+        const current = card.versions.plan;
+        const version: ProjectFieldVersion = {
+          version: current.version + 1,
+          updatedAt,
+          updatedBy: writer.id,
+          updatedByType: writer.type,
+          updatedByName: writer.name,
+        };
+        this.writeFieldValue(
+          projectId,
+          { field: 'plan', expectedVersion: command.plan.expectedVersion, text: command.plan.value },
+          command.plan.value,
+        );
+        this.database
+          .prepare(INSERT_FIELD_VERSION_SQL)
+          .run(
+            projectId,
+            FIELD_STORAGE_NAMES.plan,
+            version.version,
+            version.updatedAt,
+            version.updatedBy,
+            version.updatedByType,
+            version.updatedByName,
+          );
+        effect.plan = { value: command.plan.value, version };
+      }
+
+      if (command.appendSteps !== undefined) {
+        const appended = appendAcceptedSteps(
+          this.database,
+          projectId,
+          command.appendSteps.steps,
+          updatedAt,
+          writer,
+        );
+        effect.appendedSteps = appended.appended;
+        effect.stepOrder = appended.orderVersion;
+      }
+
+      const written = this.findCard(projectId);
+      if (written === undefined) {
+        throw new Error('The project disappeared inside its own write transaction.');
+      }
+      if (command.appendSteps !== undefined) {
+        effect.steps = written.steps;
+      }
+
+      this.database
+        .prepare(INSERT_FIELD_COMMAND_SQL)
+        .run(
+          ownerId,
+          UPDATE_PROJECT_CONTEXT_OPERATION,
+          idempotencyKey,
+          projectId,
+          fingerprint,
+          JSON.stringify(effect),
+          updatedAt,
+        );
+
+      return { result: 'applied', card: written, effect };
     });
 
     return apply.immediate();

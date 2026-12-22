@@ -46,7 +46,8 @@ export type PendingDecisionState =
         | 'update_current_state'
         | 'complete_step'
         | 'set_project_status'
-        | 'change_project_link';
+        | 'change_project_link'
+        | 'update_project_context';
       readonly expiresAtMs: number;
     };
 
