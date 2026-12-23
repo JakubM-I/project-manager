@@ -28,8 +28,8 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Production rollout of accepted [M-005-TASK-002 revision 4](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-result--m-005-task-002--revision-4--final-acceptance) on Zima with verified backup and migration 011; then `cc-task-spec` for M-005-TASK-003.
-- Blockers: None for next production rollout; isolated native acceptance complete. Off-device backup deferred by owner until an external drive is installed.
+- Next action: Production [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) deployed on Zima (commit `539f52b`, SQLite 011, verified backup). Continue `cc-task-spec` for M-005-TASK-003.
+- Blockers: None for next task specification. Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
 
@@ -41,7 +41,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) | 2026-12-24 | Revision 4 accepted (DL-066); production rollout with migration 011 and M-005-TASK-003 next. |
+| Task Specification / Delivery | in-progress | [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) | 2026-12-24 | Revision 4 accepted (DL-066) and deployed on production Zima; schema 011 with verified backup. M-005-TASK-003 next. |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -54,6 +54,7 @@ related:
 
 ## Recent Updates
 
+- 2026-12-24 - Deployed accepted 539f52b to production Zima, migrated SQLite 010→011 with all 20 legacy tables, 5 projects and 3 tokens preserved; verified post-update backup, protected owner deletion and 12-tool MCP contract.
 - 2026-12-24 - Accepted M-005-TASK-002 revision 4 after local/mobile and isolated Zima tests, restart/replay, integrity and cleanup (DL-066).
 - 2026-12-23 - Independent native MCP replay still passes; corrected Codex finalization script to parse empty 204 and verified standalone (DL-065).
 - 2026-12-23 - M-005-TASK-002 native isolated Zima application scenarios passed; final restart/ledger/cleanup pending (DL-064).
@@ -63,4 +64,3 @@ related:
 - 2026-12-23 - Verified M-005-TASK-002 revision 3; prior R2-B scenarios pass, transition-window R3-B correction needed (DL-060).
 - 2026-12-23 - Owner approved R2-B; prepared M-005-TASK-002 revision 3 for Cursor (DL-059).
 - 2026-12-23 - Verified M-005-TASK-002 revision 2; R1-A data isolation passes, obsolete 401 responses require R2-B (DL-058).
-- 2026-12-23 - Owner approved R1-A; prepared M-005-TASK-002 revision 2 for Cursor (DL-057).
