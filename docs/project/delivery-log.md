@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-22
+updated: 2026-12-24
 related:
   - docs/project/implementation-plan.md
 ---
@@ -742,3 +742,135 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: applied
 - Impact and action: M-005 remains in-progress. Roll out accepted context update on production Zima with verified backup and updated helper before M-005-TASK-002. Existing-card content can be corrected after owner-only history deletion is accepted.
 - Next action: production rollout; `cc-task-spec` for M-005-TASK-002 after checkpoint.
+
+## DL-056 - M-005-TASK-002 / revision 1
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-23
+- Verification evidence: typecheck/build, 385/385 tests in 29 files, 11/12 independent HTTP/SQLite/MCP/Chrome scenario groups. Migration from 010 (`2c69b7f`), original records/snapshots/active bindings and replay after reopening SQLite preserved; both MCP transports, 12 tools, all statuses, guards, conflicts, rollback, activity projections, local retry, focus, delayed same-card responses, both themes at four widths and zero history-section axe violations verified. Cross-project delayed deletion response fails reproducibly. Evidence `.local-data/verification/m005-task002-r1/`; [result and R1-A](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-result--m-005-task-002--revision-1).
+- Delivery decision: R1-A requires old async history/card responses to remain scoped to their initiating project. After navigating to the source card and releasing a held deletion response, the derived card's remaining history appears in the source URL despite separate correct DB records. B.4/C not satisfied. No acceptance or checkpoint.
+- Deviations: verification ran on synthetic local data; first sandboxed run could not bind loopback, full authorized rerun passed. Two initial independent-probe harness issues (MCP metadata and editor locator) corrected before final result. Native mobile Safari and isolated Zima acceptance deferred until local correction passes. No production changes.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress; production rollout and separate Claude Code/Cursor integration await correction and acceptance.
+- Next action: owner approves R1-A, then `cc-task-spec` prepares revision 2 for Cursor.
+
+## DL-057 - M-005-TASK-002 / revision 2 — approved correction
+
+- Milestone: M-005
+- Outcome: changes-required (DL-056); revised contract ready-for-cursor
+- Date: 2026-12-23
+- Verification evidence: findings and limitations from DL-056; no new implementation attempt verified.
+- Delivery decision: owner approved R1-A. [Revision 2](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#revision-2-correction--izolacja-odpowiedzi-między-kartami-projektów) defines R2-A.1–3 for project-specific response handling during card navigation, with original A–C preserved.
+- Deviations: none; uncommitted revision 1 remains the implementation baseline.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress; local correction, isolated Zima acceptance and production rollout precede M-005-TASK-003 and M-005-TASK-004.
+- Next action: Cursor implements revision 2; Codex resumes `cc-task-verify`.
+
+## DL-058 - M-005-TASK-002 / revision 2
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-23
+- Verification evidence: typecheck/build, 385/385 tests in 29 files, 15/18 independent scenario groups, all 12 revision-1 groups passed. Original R1-A held deletion after source navigation fixed; A→B→A delayed success/conflict/404/401, two reordered card reads, same-card delayed merges and actual active-card 401 handling passed. Repeat 010→011 migration, snapshot/replay/restart, both MCP transports and 12-tool contract, rollback, integrity/FK, four widths/two themes and axe passed. Three stale read/field/step 401 scenarios failed, with active owner session HTTP 200. Evidence `.local-data/verification/m005-task002-r2/`; [result and R2-B](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-result--m-005-task-002--revision-2).
+- Delivery decision: R1-A data contamination fixed. R2-A.2 remains incomplete since the prior card's late auth failure opens login on the currently valid card even after unmount/navigation. R2-B is required within original scope. No checkpoint.
+- Deviations: synthetic local data; stale 401 injected at browser delivery to exercise the exact obsolete-response contract. Native mobile Safari and isolated Zima acceptance deferred until local criteria pass. No changes to production.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress. R2-B correction, local and isolated Zima acceptance, and production rollout precede M-005-TASK-003/004.
+- Next action: owner approves R2-B, then `cc-task-spec` prepares revision 3 for Cursor.
+
+## DL-059 - M-005-TASK-002 / revision 3 — approved correction
+
+- Milestone: M-005
+- Outcome: changes-required (DL-058); revised contract ready-for-cursor
+- Date: 2026-12-23
+- Verification evidence: findings and limitations from DL-058; no new implementation attempt verified.
+- Delivery decision: owner approved R2-B. [Revision 3](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#revision-3-correction--izolacja-spóźnionych-odpowiedzi-401) defines R3-A.1–3, completing R2-A.2 for stale card-originated 401 and legitimate current login handling. Original A–C and R2-A.1–3 preserved.
+- Deviations: none; uncommitted revision 2 remains the implementation baseline.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress; local correction, isolated Zima acceptance and production rollout precede M-005-TASK-003 and M-005-TASK-004.
+- Next action: Cursor implements revision 3; Codex resumes `cc-task-verify`.
+
+## DL-060 - M-005-TASK-002 / revision 3
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-23
+- Verification evidence: typecheck/build, 385/385 tests in 29 files, 30/31 main local scenario groups, all 18 previous groups passed. Current 401 login/return works for all card read/write categories, old responses after destination render ignored. Repeat 010→011 migration, snapshot/replay/restart, both MCP transports and 12-tool contract, rollback/integrity/FK, four widths/two themes and axe passed. Focused Dashboard trials: after-commit 3/3 passed, address-change-before-commit 3/3 failed; six equivalent field/step/status/history writes failed in the same window. In all failure records actual session still HTTP 200. Evidence `.local-data/verification/m005-task002-r3/`; [result and R3-B](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-result--m-005-task-002--revision-3).
+- Delivery decision: prior R2-B post-destination failures resolved. R3-A.1 remains incomplete in the browser route-change window before React cleanup/render; R3-B requires the existing guard to recognize that boundary synchronously. No checkpoint.
+- Deviations: synthetic local data; timing explicitly controlled by intercepted obsolete 401 responses. Native mobile Safari and isolated Zima acceptance deferred until local criteria pass. Available simulator discovered; preliminary agent SSH check reset before authentication. No production changes.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress; local correction, isolated Zima acceptance and rollout precede M-005-TASK-003/004.
+- Next action: owner approves R3-B; `cc-task-spec` prepares revision 4 for Cursor.
+
+## DL-061 - M-005-TASK-002 / revision 4 — approved correction
+
+- Milestone: M-005
+- Outcome: changes-required (DL-060); revised contract ready-for-cursor
+- Date: 2026-12-23
+- Verification evidence: findings and limitations from DL-060; no new implementation attempt verified.
+- Delivery decision: owner approved R3-B and requested more precise instructions. [Revision 4](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#revision-4-correction--synchroniczna-granica-nawigacji-przed-renderem) requires a shared synchronous actual-route check, captured opening and attempt checks, and an explicit matrix across navigation timing, all card response paths and legitimate login. All prior criteria preserved.
+- Deviations: none; uncommitted revision 3 remains the implementation baseline.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress; local correction, isolated Zima acceptance and rollout precede M-005-TASK-003 and M-005-TASK-004.
+- Next action: Cursor implements revision 4; Codex resumes `cc-task-verify`.
+
+## DL-062 - M-005-TASK-002 / revision 4 — local and mobile verification
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-23
+- Verification evidence: typecheck/build, 385/385 tests in 29 files, 34/34 independent HTTP/SQLite/MCP/Chrome scenario groups, all prior regressions and complete timing matrix pass. Dashboard pre-render 3/3 and post-render 3/3, six source-card writes pre-render, list boundary and active 401 genuine login/return all pass. Migration 010→011, snapshots/replay/restart, bindings, activity, both MCP transports/12 tools, rollback, integrity/FK, four widths/two themes and axe passed. Actual iPhone Safari on iOS 27.1 simulator, 11/11 assertions, 2 logical deletions, re-add and integrity OK. [Result](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-result--m-005-task-002--revision-4--local-acceptance); evidence `.local-data/verification/m005-task002-r4/`.
+- Delivery decision: all local and native mobile criteria including R3-B satisfied; no code correction remains. Isolated native Zima acceptance awaits SSH access. Prepared source-only package, 11 migrations, including scripts for owner administration and ledger/restart/cleanup. Package not uploaded or run.
+- Deviations: first mobile synthetic harness needed a render wait and was corrected, then passed without changing application code. `zima-agent` SSH returns `Permission denied (publickey,password)` and keychain-only attempt requires passphrase. Owner explicitly asked to unlock key on Mac. No production changes.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress. Same revision 4 isolated native Zima acceptance and checkpoint precede production rollout and M-005-TASK-003/004.
+- Next action: owner runs `ssh-add ~/.ssh/zima-agent_ed25519` and confirms, then Codex uploads and coordinates isolated test launch, native panel/MCP checks, restart/ledger/replay and test credential/container cleanup. No new Cursor revision.
+
+## DL-063 - M-005-TASK-002 / revision 4 — Zima preparation resumed
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-23
+- Verification evidence: SSH authentication restored after owner unlocked keys; production HTTPS health 200; test port 3102 initially closed. Uploaded isolated package and scripts to `/DATA/agent-ssh-home/`, remote SHA-256 matched `56626c087396464b1a919cea7a7976ab9115d5c5466fade881e4ffd2a09c5938`. Evidence `.local-data/verification/m005-task002-r4/zima-preparation.json` and [continuation](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-continuation--zima-preparation-dl-063).
+- Delivery decision: DL-062 SSH blocker resolved. Startup of the dedicated isolated instance still requires owner administrator authentication. Local and mobile acceptance remain valid; no code changes.
+- Deviations: one transient SSH pre-auth reset recovered; both agent and `adminkm` lack Docker socket permission and passwordless sudo. No production changes.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress pending isolated native Zima acceptance and test cleanup.
+- Next action: owner executes `sudo sh /DATA/agent-ssh-home/start-history-r4.sh`; Codex completes native isolated verification, restart and cleanup. No new Cursor revision.
+
+## DL-064 - M-005-TASK-002 / revision 4 — native isolated Zima application verification
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-23
+- Verification evidence: both test and production health 200; valid isolated HTTPS test and temporary token. Native browser owner deleted an owner, twice-corrected and MCP-agent entry; mobile-width fixture deletion passed. `tools/list` 12 tools, old append replay immutable and current context excludes target. Owner card/list/dashboard and control card preservation verified; actual 1440/390 rendering checked. [Result](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-continuation--zima-native-acceptance-dl-064); evidence `.local-data/verification/m005-task002-r4/remote-result.json` and Zima screenshots.
+- Delivery decision: isolated Zima application scenarios passed, complementing DL-062 local and mobile result. Final restart/ledger and disposal of disposable token/containers require owner admin. No Cursor correction.
+- Deviations: synthetic data only, temporary Zima test credential, no production changes; owner login test session closed.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress pending final integrity and cleanup; native test still isolated on port 3102.
+- Next action: owner runs `sudo sh /DATA/agent-ssh-home/finish-history-r4.sh`; Codex retrieves ledger, verifies cleanup, removes local token and completes checkpoint. No new revision.
+
+## DL-065 - M-005-TASK-002 / revision 4 — finalization test-script correction
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-23
+- Verification evidence: after first owner finish run, native isolated HTTP still 200, token remained, ledger not exported. Independent three-card MCP read and immutable append replay passed again (`remote-post-restart.json`). Codex script's unchecked `JSON.parse` on empty logout 204 corrected. Matching standalone SQLite/HTTP harness `finish-harness.mjs` passed four replays, integrity/FK and real logout 204; uploaded v2 script with matching SHA-256. [Continuation](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-continuation--finalization-script-correction-dl-065).
+- Delivery decision: administrative test harness correction only. Application scenarios all passed; final native ledger and cleanup still pending owner admin. No Cursor revision.
+- Deviations: script v1 did not handle successful empty 204; v2 validated locally before upload. Production healthy and untouched.
+- Downstream implications: pending
+- Impact and action: M-005 remains in-progress pending final test cleanup and acceptance checkpoint.
+- Next action: owner runs `sudo sh /DATA/agent-ssh-home/finish-history-r4-v2.sh`; Codex retrieves ledger, verifies token/container cleanup and accepts same revision 4.
+
+## DL-066 - M-005-TASK-002 / revision 4 — final acceptance
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-24
+- Verification evidence: DL-062 local 385/385 automated tests in 29 files, typecheck/build, 34/34 independent scenarios, R4-A timing matrix, both MCP transports and 12 tools, 010→011 migration, rollback, replay, four widths/two themes, accessibility and native mobile Safari 11/11. DL-064–065 isolated Zima HTTPS panel and MCP, three test-card deletions plus one mobile-width card deletion, lists/dashboard/read/replay and control preservation. Final independently retrieved ledger: schema 011, 3 cards, 7 retained history entries, 2 corrections, 4 logical deletions and 4 delete commands, all 4 replays after restart, expected remaining histories and unchanged control, integrity `ok`, zero foreign-key errors. Test owner logout 204, test token revoked and copies removed, port 3102 stopped, production 3100 HTTP 200. Evidence `.local-data/verification/m005-task002-r4/native-ledger.json`; [final result](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-result--m-005-task-002--revision-4--final-acceptance).
+- Delivery decision: all A–C and R2-A/R3-A/R4-A criteria satisfied. M-005-TASK-002 accepted. DL-056–065 resolved. No further Cursor correction.
+- Deviations: owner unlocked SSH and performed isolated Docker administration; Codex corrected the acceptance-only finalization script for empty 204, validated and reran it successfully. Production data and service untouched during acceptance.
+- Downstream implications: applied
+- Impact and action: M-005 remains in-progress. Deploy accepted owner history deletion to production Zima with verified pre-migration snapshot, migration 011 and post-update snapshot before M-005-TASK-003/004. The owner may correct the real project history after rollout.
+- Next action: accepted checkpoint on dev; production rollout with owner, then `cc-task-spec` for M-005-TASK-003.

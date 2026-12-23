@@ -43,7 +43,7 @@ import {
   type ProjectStepView,
 } from './step.js';
 import { matchProjects, type ProjectSearchResult, type SearchableProject } from './search.js';
-import { readHistory } from './history-repository.js';
+import { readDeletedHistoryEntryIds, readHistory } from './history-repository.js';
 import {
   appendAcceptedSteps,
   initializeStepOrder,
@@ -948,6 +948,7 @@ export class ProjectRepository {
       stepList,
       stepOrder: readStepVersion(this.database, id),
       history: readHistory(this.database, id),
+      deletedHistoryEntryIds: readDeletedHistoryEntryIds(this.database, id),
     };
   }
 

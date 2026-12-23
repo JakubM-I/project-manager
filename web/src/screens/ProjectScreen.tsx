@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronLeft, Copy, GitBranch, RefreshCw } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { getProjectCard, initialCurrentStateMeta, initialDetailsMeta, isUnauthorized, type ProjectCardView } from '../api';
 import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
 import { HistoryFailureBanner, HistorySection } from '../components/HistorySection';
@@ -8,6 +8,7 @@ import { NextStepPanel } from '../components/NextStepPanel';
 import { Notice } from '../components/Notice';
 import { StoredAuthorTag } from '../components/StoredAuthorTag';
 import { StepList } from '../components/StepList';
+import { isCardOpeningCurrent } from '../components/cardOpening';
 import { useCardEditing } from '../components/useCardEditing';
 import { useHistoryEditing } from '../components/useHistoryEditing';
 import { useStepEditing } from '../components/useStepEditing';
@@ -16,10 +17,10 @@ import { cardLinkState, cardPath, returnTarget, useCardSource } from '../navigat
 import { useCurrentPath, useSession } from '../session';
 
 type CardState =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly card: ProjectCardView }
-  | { readonly kind: 'missing' }
-  | { readonly kind: 'error' };
+  | { readonly kind: 'loading'; readonly projectId: string | undefined }
+  | { readonly kind: 'ready'; readonly projectId: string; readonly card: ProjectCardView }
+  | { readonly kind: 'missing'; readonly projectId: string | undefined }
+  | { readonly kind: 'error'; readonly projectId: string };
 
 function CardSkeleton() {
   return (
@@ -105,35 +106,105 @@ function CopyIdButton({ id }: { id: string }) {
  */
 export function ProjectScreen() {
   const { projectId } = useParams<{ projectId: string }>();
+  const location = useLocation();
   const session = useSession();
   const returnTo = useCurrentPath();
   const cardSource = useCardSource();
   const back = returnTarget(cardSource);
-  const [state, setState] = useState<CardState>({ kind: 'loading' });
+  const [state, setState] = useState<CardState>({ kind: 'loading', projectId });
+  const routeProjectIdRef = useRef(projectId);
+  const loadAttemptRef = useRef(0);
+  const openingRef = useRef({ projectId, generation: 1 });
+  const mountedRef = useRef(true);
+  routeProjectIdRef.current = projectId;
+  if (openingRef.current.projectId !== projectId) {
+    openingRef.current = {
+      projectId,
+      generation: openingRef.current.generation + 1,
+    };
+  }
+  const openingGeneration = openingRef.current.generation;
+
+  const stillThisLoad = useCallback(
+    (attempt: number, requestedId: string, generation: number, initiatingPathname: string): boolean =>
+      isCardOpeningCurrent({
+        openingActive:
+          mountedRef.current &&
+          routeProjectIdRef.current === requestedId &&
+          openingRef.current.generation === generation &&
+          openingRef.current.projectId === requestedId,
+        attemptCurrent: loadAttemptRef.current === attempt,
+        initiatingPathname,
+      }),
+    [],
+  );
 
   const load = useCallback((): void => {
-    if (projectId === undefined) {
-      setState({ kind: 'missing' });
+    const requestedId = projectId;
+    const generation = openingRef.current.generation;
+    const initiatingPathname = location.pathname;
+    const attempt = loadAttemptRef.current + 1;
+    loadAttemptRef.current = attempt;
+    if (requestedId === undefined) {
+      setState({ kind: 'missing', projectId: undefined });
       return;
     }
-    setState({ kind: 'loading' });
+    setState({ kind: 'loading', projectId: requestedId });
     void (async () => {
       try {
-        const card = await getProjectCard(projectId);
-        setState(card === null ? { kind: 'missing' } : { kind: 'ready', card });
+        const card = await getProjectCard(requestedId);
+        if (!stillThisLoad(attempt, requestedId, generation, initiatingPathname)) {
+          return;
+        }
+        if (card === null) {
+          setState({ kind: 'missing', projectId: requestedId });
+          return;
+        }
+        if (card.id !== requestedId) {
+          setState({ kind: 'error', projectId: requestedId });
+          return;
+        }
+        setState({ kind: 'ready', projectId: requestedId, card });
       } catch (error) {
+        if (!stillThisLoad(attempt, requestedId, generation, initiatingPathname)) {
+          return;
+        }
         if (isUnauthorized(error)) {
           session.requireLogin(returnTo);
           return;
         }
-        setState({ kind: 'error' });
+        setState({ kind: 'error', projectId: requestedId });
       }
     })();
-  }, [projectId, returnTo, session]);
+  }, [location.pathname, projectId, returnTo, session, stillThisLoad]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadAttemptRef.current += 1;
+      openingRef.current = {
+        projectId: openingRef.current.projectId,
+        generation: openingRef.current.generation + 1,
+      };
+    };
+  }, []);
 
   useEffect(() => {
     load();
+    return () => {
+      loadAttemptRef.current += 1;
+    };
   }, [load]);
+
+  // The route id is the open card. A previous project's ready, missing or error
+  // state must not remain visible under the new address while the next read runs.
+  const view: CardState =
+    projectId === undefined
+      ? { kind: 'missing', projectId: undefined }
+      : state.projectId !== projectId || (state.kind === 'ready' && state.card.id !== projectId)
+        ? { kind: 'loading', projectId }
+        : state;
 
   return (
     <>
@@ -142,7 +213,7 @@ export function ProjectScreen() {
         {back.label}
       </Link>
 
-      {state.kind === 'loading' && (
+      {view.kind === 'loading' && (
         <>
           <p className="pm-sr-only" role="status">
             Wczytywanie karty projektu…
@@ -151,7 +222,7 @@ export function ProjectScreen() {
         </>
       )}
 
-      {state.kind === 'error' && (
+      {view.kind === 'error' && (
         <Notice
           tone="error"
           title="Nie udało się wczytać karty projektu"
@@ -166,7 +237,7 @@ export function ProjectScreen() {
         </Notice>
       )}
 
-      {state.kind === 'missing' && (
+      {view.kind === 'missing' && (
         <Notice
           tone="empty"
           title="Nie znaleziono projektu"
@@ -180,15 +251,37 @@ export function ProjectScreen() {
         </Notice>
       )}
 
-      {state.kind === 'ready' && (
+      {view.kind === 'ready' && (
         <ProjectCard
-          card={state.card}
+          key={`${projectId}:${openingGeneration}`}
+          card={view.card}
           projectId={projectId}
-          updateCard={(updater) =>
-            setState((current) =>
-              current.kind === 'ready' ? { kind: 'ready', card: updater(current.card) } : current,
-            )
-          }
+          updateCard={(updater) => {
+            const openingProjectId = projectId;
+            const initiatingPathname = location.pathname;
+            setState((current) => {
+              if (
+                !isCardOpeningCurrent({
+                  openingActive:
+                    mountedRef.current &&
+                    openingGeneration === openingRef.current.generation &&
+                    openingProjectId === openingRef.current.projectId,
+                  attemptCurrent: true,
+                  initiatingPathname,
+                }) ||
+                current.kind !== 'ready' ||
+                current.projectId !== openingProjectId ||
+                current.card.id !== openingProjectId
+              ) {
+                return current;
+              }
+              const next = updater(current.card);
+              if (openingProjectId === undefined || next.id !== openingProjectId) {
+                return current;
+              }
+              return { kind: 'ready', projectId: openingProjectId, card: next };
+            });
+          }}
         />
       )}
     </>

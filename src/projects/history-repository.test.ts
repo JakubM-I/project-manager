@@ -9,10 +9,16 @@ import type { HistoryActor } from './history.js';
 import {
   fingerprintAddHistoryEntry,
   fingerprintCorrectHistoryEntry,
+  fingerprintDeleteHistoryEntry,
   readAddHistoryCommand,
   readCorrectHistoryCommand,
+  readDeleteHistoryCommand,
 } from './history-request.js';
-import { ProjectHistoryRepository, type HistoryCommandOutcome } from './history-repository.js';
+import {
+  ProjectHistoryRepository,
+  type HistoryCommandOutcome,
+  type HistoryDeletionOutcome,
+} from './history-repository.js';
 import { ProjectRepository } from './repository.js';
 
 let directory: string;
@@ -107,6 +113,28 @@ function correctEntry(
     entryId,
     command,
     actor,
+    nowMs,
+  );
+}
+
+function deleteEntry(
+  projectId: string,
+  entryId: string,
+  key: string,
+  expectedVersion: number,
+  nowMs = NOW,
+): HistoryDeletionOutcome {
+  const command = readDeleteHistoryCommand({ expectedVersion });
+  if (command === undefined) {
+    throw new Error('the deletion command was rejected');
+  }
+  return history.deleteEntry(
+    OWNER,
+    key,
+    fingerprintDeleteHistoryEntry(projectId, entryId, command),
+    projectId,
+    entryId,
+    command,
     nowMs,
   );
 }
@@ -441,5 +469,161 @@ describe('history command results', () => {
     ).toBe('applied');
     expect(projects.findCard(id)?.status).toBe('paused');
     expect(projects.findCard(id)?.history.map((entry) => entry.text)).toEqual(['Wpis']);
+  });
+});
+
+describe('history deletion', () => {
+  it('hides a deleted entry and its corrections from current reads, including after restart', () => {
+    const id = createProject();
+    const added = addEntry(id, 'add-1', 'Pierwotny wpis', AGENT_ACTOR);
+    if (added.result !== 'applied') {
+      throw new Error('the entry was refused');
+    }
+    correctEntry(id, added.effect.id, 'correct-1', 'Skorygowany wpis', 1, PANEL_ACTOR, NOW + 1000);
+    const other = addEntry(id, 'add-2', 'Zostaje', PANEL_ACTOR, NOW + 2000);
+    if (other.result !== 'applied') {
+      throw new Error('the second entry was refused');
+    }
+
+    const deleted = deleteEntry(id, added.effect.id, 'delete-1', 2, NOW + 3000);
+    expect(deleted.result).toBe('applied');
+    if (deleted.result !== 'applied') {
+      return;
+    }
+    expect(deleted.effect).toEqual({
+      entryId: added.effect.id,
+      version: 2,
+      deletedAt: '2026-12-14T09:00:03.000Z',
+      deletedBy: OWNER,
+    });
+
+    const card = projects.findCard(id);
+    expect(card?.history.map((entry) => entry.text)).toEqual(['Zostaje']);
+    expect(card?.deletedHistoryEntryIds).toEqual([added.effect.id]);
+    expect(history.listEntries(id).map((entry) => entry.id)).toEqual([other.effect.id]);
+    expect(projects.listProjects()[0]?.lastChange?.text).toBe('Zostaje');
+
+    const stored = database
+      .prepare('SELECT text, version, original_text FROM project_history_entry WHERE id = ?')
+      .get(added.effect.id);
+    expect(stored).toEqual({ text: 'Skorygowany wpis', version: 2, original_text: 'Pierwotny wpis' });
+    expect(
+      database.prepare('SELECT COUNT(*) AS count FROM project_history_correction WHERE entry_id = ?').get(
+        added.effect.id,
+      ),
+    ).toEqual({ count: 1 });
+
+    closeAndReopen();
+    expect(projects.findCard(id)?.history.map((entry) => entry.text)).toEqual(['Zostaje']);
+    expect(projects.findCard(id)?.deletedHistoryEntryIds).toEqual([added.effect.id]);
+  });
+
+  it('replays the first deletion and refuses a changed command under the same key', () => {
+    const id = createProject();
+    const added = addEntry(id, 'add-1', 'Wpis');
+    if (added.result !== 'applied') {
+      throw new Error('the entry was refused');
+    }
+    const first = deleteEntry(id, added.effect.id, 'delete-1', 1, NOW + 1000);
+    const replay = deleteEntry(id, added.effect.id, 'delete-1', 1, NOW + 5000);
+    expect(first.result).toBe('applied');
+    expect(replay.result).toBe('replayed');
+    if (first.result !== 'applied' || replay.result !== 'replayed') {
+      return;
+    }
+    expect(replay.effect).toEqual(first.effect);
+    expect(
+      database.prepare('SELECT COUNT(*) AS count FROM project_history_deletion').get(),
+    ).toEqual({ count: 1 });
+
+    expect(deleteEntry(id, added.effect.id, 'delete-1', 2, NOW + 6000)).toEqual({
+      result: 'idempotency_conflict',
+    });
+  });
+
+  it('keeps a historical add or correct replay after the entry is deleted', () => {
+    const id = createProject();
+    const added = addEntry(id, 'add-1', 'Pierwotny wpis');
+    if (added.result !== 'applied') {
+      throw new Error('the entry was refused');
+    }
+    const corrected = correctEntry(id, added.effect.id, 'correct-1', 'Skorygowany wpis', 1);
+    if (corrected.result !== 'applied') {
+      throw new Error('the correction was refused');
+    }
+    deleteEntry(id, added.effect.id, 'delete-1', 2, NOW + 2000);
+
+    const addReplay = addEntry(id, 'add-1', 'Pierwotny wpis', PANEL_ACTOR, NOW + 3000);
+    expect(addReplay.result).toBe('replayed');
+    if (addReplay.result !== 'replayed') {
+      return;
+    }
+    expect(addReplay.effect).toEqual(added.effect);
+    expect(projects.findCard(id)?.history).toEqual([]);
+
+    const correctReplay = correctEntry(
+      id,
+      added.effect.id,
+      'correct-1',
+      'Skorygowany wpis',
+      1,
+      PANEL_ACTOR,
+      NOW + 4000,
+    );
+    expect(correctReplay.result).toBe('replayed');
+    if (correctReplay.result !== 'replayed') {
+      return;
+    }
+    expect(correctReplay.effect).toEqual(corrected.effect);
+    expect(projects.findCard(id)?.history).toEqual([]);
+  });
+
+  it('refuses a new correction of a deleted entry and a stale deletion of a visible one', () => {
+    const id = createProject();
+    const added = addEntry(id, 'add-1', 'Pierwotny wpis');
+    if (added.result !== 'applied') {
+      throw new Error('the entry was refused');
+    }
+    correctEntry(id, added.effect.id, 'correct-1', 'Nowsza treść', 1, PANEL_ACTOR, NOW + 1000);
+
+    const stale = deleteEntry(id, added.effect.id, 'delete-stale', 1, NOW + 2000);
+    expect(stale.result).toBe('version_conflict');
+    if (stale.result !== 'version_conflict') {
+      return;
+    }
+    expect(stale.current).toMatchObject({ id: added.effect.id, text: 'Nowsza treść', version: 2 });
+    expect(projects.findCard(id)?.history).toHaveLength(1);
+
+    deleteEntry(id, added.effect.id, 'delete-1', 2, NOW + 3000);
+    expect(correctEntry(id, added.effect.id, 'correct-2', 'Po usunięciu', 2)).toEqual({
+      result: 'entry_not_found',
+    });
+    expect(deleteEntry(id, added.effect.id, 'delete-2', 2, NOW + 4000)).toEqual({
+      result: 'entry_not_found',
+    });
+  });
+
+  it('does not leak another project deletion ids and allows a new entry of the same text', () => {
+    const id = createProject();
+    const other = createProject('Inny');
+    const added = addEntry(id, 'add-1', 'Ta sama treść');
+    const foreign = addEntry(other, 'add-other', 'Obcy wpis');
+    if (added.result !== 'applied' || foreign.result !== 'applied') {
+      throw new Error('the entries were refused');
+    }
+    deleteEntry(other, foreign.effect.id, 'delete-other', 1, NOW + 1000);
+    expect(projects.findCard(id)?.deletedHistoryEntryIds).toEqual([]);
+    expect(deleteEntry(id, foreign.effect.id, 'delete-foreign', 1)).toEqual({
+      result: 'entry_not_found',
+    });
+
+    deleteEntry(id, added.effect.id, 'delete-1', 1, NOW + 2000);
+    const again = addEntry(id, 'add-2', 'Ta sama treść', PANEL_ACTOR, NOW + 3000);
+    expect(again.result).toBe('applied');
+    if (again.result !== 'applied') {
+      return;
+    }
+    expect(again.effect.id).not.toBe(added.effect.id);
+    expect(projects.findCard(id)?.history.map((entry) => entry.text)).toEqual(['Ta sama treść']);
   });
 });

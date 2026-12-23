@@ -4,7 +4,7 @@ version: 1
 status: ready-for-task-specification
 stage: implementation-plan
 created: 2026-12-12
-updated: 2026-12-22
+updated: 2026-12-24
 sources:
   - docs/project/functional-spec.md
   - docs/project/asset-manifest.md
@@ -173,7 +173,7 @@ Task Delivery Register:
 - Delivery status: in-progress
 - [M-005-TASK-001](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md) — wspólne instrukcje treści i uzupełnianie planu/kroków przy rejestracji; depends on: M-004-TASK-005; status: accepted
 - [M-005-TASK-006](../tasks/M-005-agent-integration/M-005-TASK-006-existing-project-context.md) — aktualizacja opisu, planu i dodawanie brakujących kroków do istniejącej karty przez MCP (AC-025); depends on: M-005-TASK-001; status: accepted
-- M-005-TASK-002 — usuwanie pojedynczego wpisu historii z panelu właściciela; depends on: M-005-TASK-006; status: planned
+- [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) — usuwanie pojedynczego wpisu historii z panelu właściciela; depends on: M-005-TASK-006; status: accepted
 - M-005-TASK-003 — konfiguracja i odbiór Claude Code na docelowym MCP; depends on: M-005-TASK-002; status: planned
 - M-005-TASK-004 — konfiguracja i odbiór Cursor na docelowym MCP; depends on: M-005-TASK-002; status: planned
 - M-005-TASK-005 — rzeczywisty projekt i świeże sesje Codexa, końcowy odbiór; depends on: M-005-TASK-003, M-005-TASK-004; status: planned

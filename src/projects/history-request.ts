@@ -16,6 +16,7 @@ import { HISTORY_TEXT_MAX_CHARACTERS } from './history.js';
 /** Body fields one history write accepts; anything else is a malformed request. */
 const ACCEPTED_ADD_KEYS = new Set(['text']);
 const ACCEPTED_CORRECT_KEYS = new Set(['text', 'expectedVersion']);
+const ACCEPTED_DELETE_KEYS = new Set(['expectedVersion']);
 
 /** Marks a field that is present but breaks its rule. Absent fields use `null`. */
 const INVALID = Symbol('invalid');
@@ -26,6 +27,7 @@ const ENTRY_ID_MAX_CHARACTERS = 200;
 /** The operation names the idempotency register stores per history command. */
 export const ADD_HISTORY_ENTRY_OPERATION = 'add_project_history_entry';
 export const CORRECT_HISTORY_ENTRY_OPERATION = 'correct_project_history_entry';
+export const DELETE_HISTORY_ENTRY_OPERATION = 'delete_project_history_entry';
 
 /** A new entry's text, already trimmed. */
 export type AddHistoryCommand = { readonly text: string };
@@ -33,6 +35,11 @@ export type AddHistoryCommand = { readonly text: string };
 /** A correction of one entry, based on the version it was read from. */
 export interface CorrectHistoryCommand {
   readonly text: string;
+  readonly expectedVersion: number;
+}
+
+/** A deletion of one entry, based on the version it was read from. */
+export interface DeleteHistoryCommand {
   readonly expectedVersion: number;
 }
 
@@ -126,6 +133,24 @@ export function readCorrectHistoryCommand(body: unknown): CorrectHistoryCommand 
   return text === INVALID ? undefined : { text, expectedVersion };
 }
 
+/**
+ * Validates one deletion body.
+ *
+ * The command names only the version the owner was shown. Extra keys, a missing
+ * version and a defaulted value are all refused, so a retry cannot silently
+ * target a newer correction.
+ */
+export function readDeleteHistoryCommand(body: unknown): DeleteHistoryCommand | undefined {
+  if (!isPlainObject(body)) {
+    return undefined;
+  }
+  if (Object.keys(body).some((key) => !ACCEPTED_DELETE_KEYS.has(key))) {
+    return undefined;
+  }
+  const expectedVersion = readExpectedVersion(body['expectedVersion']);
+  return expectedVersion === INVALID ? undefined : { expectedVersion };
+}
+
 /** Stable digest of the normalized add command. */
 export function fingerprintAddHistoryEntry(projectId: string, command: AddHistoryCommand): string {
   return digest([projectId, command.text]);
@@ -138,6 +163,15 @@ export function fingerprintCorrectHistoryEntry(
   command: CorrectHistoryCommand,
 ): string {
   return digest([projectId, entryId, command.expectedVersion, command.text]);
+}
+
+/** Stable digest of the normalized deletion command. */
+export function fingerprintDeleteHistoryEntry(
+  projectId: string,
+  entryId: string,
+  command: DeleteHistoryCommand,
+): string {
+  return digest([projectId, entryId, command.expectedVersion]);
 }
 
 /**

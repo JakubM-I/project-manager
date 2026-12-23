@@ -2,12 +2,18 @@ import express from 'express';
 import { guardHost, guardMutation, readOwner, requireOwnerSession } from '../auth/guard.js';
 import type { OwnerRepository } from '../auth/sessions.js';
 import type { HistoryActor, HistoryAuthor } from './history.js';
-import type { ProjectHistoryRepository, HistoryCommandOutcome } from './history-repository.js';
+import type {
+  HistoryCommandOutcome,
+  HistoryDeletionOutcome,
+  ProjectHistoryRepository,
+} from './history-repository.js';
 import {
   fingerprintAddHistoryEntry,
   fingerprintCorrectHistoryEntry,
+  fingerprintDeleteHistoryEntry,
   readAddHistoryCommand,
   readCorrectHistoryCommand,
+  readDeleteHistoryCommand,
   readEntryId,
 } from './history-request.js';
 import type { ProjectRepository } from './repository.js';
@@ -15,9 +21,9 @@ import type { ProjectRepository } from './repository.js';
 import { IDEMPOTENCY_KEY_HEADER } from './routes.js';
 
 /**
- * The history routes: one protected read of the history and two writes — an
- * append and a correction of one entry, on a project whose id and entry id travel
- * in the path.
+ * The history routes: one protected read of the history and three writes — an
+ * append, a correction of one entry and a deletion of one entry, on a project
+ * whose id and entry id travel in the path.
  *
  * They are a module of their own so the create, list, read, field, card and step
  * routes stay as they are. Every route answers `no-store` and runs the host check
@@ -147,7 +153,7 @@ export function createProjectHistoryRouter(options: ProjectHistoryRoutesOptions)
    */
   const answer = (
     response: express.Response,
-    outcome: HistoryCommandOutcome,
+    outcome: HistoryCommandOutcome | HistoryDeletionOutcome,
     projectId: string,
   ): void => {
     switch (outcome.result) {
@@ -194,7 +200,7 @@ export function createProjectHistoryRouter(options: ProjectHistoryRoutesOptions)
       ownerId: string,
       key: string,
       projectId: string,
-    ) => HistoryCommandOutcome) | undefined,
+    ) => HistoryCommandOutcome | HistoryDeletionOutcome) | undefined,
   ): express.RequestHandler[] => [
     mutation,
     session,
@@ -296,6 +302,32 @@ export function createProjectHistoryRouter(options: ProjectHistoryRoutesOptions)
           entryId,
           command,
           actorOf(ownerId),
+          now(),
+        );
+    }),
+  );
+
+  // Deletion names the entry and the version the confirmation was shown from, so
+  // a stale confirmation is answered with the server's entry instead of deleting
+  // a newer correction. The owner session is required; an agent bearer is not
+  // enough.
+  router.post(
+    '/:projectId/history/:entryId/delete',
+    ...writeRoute((body, params) => {
+      const command = readDeleteHistoryCommand(body);
+      const projectId = readParam(params, 'projectId');
+      const entryId = readEntryId(params['entryId']);
+      if (command === undefined || projectId === undefined || entryId === undefined) {
+        return undefined;
+      }
+      return (ownerId, key, id) =>
+        options.history.deleteEntry(
+          ownerId,
+          key,
+          fingerprintDeleteHistoryEntry(id, entryId, command),
+          id,
+          entryId,
+          command,
           now(),
         );
     }),

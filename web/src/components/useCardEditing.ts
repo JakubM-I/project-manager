@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { useCardOpening } from './cardOpening';
 import {
   getProjectCard,
   isUnauthorized,
@@ -136,6 +137,8 @@ export function useCardEditing(
   });
   /** The last value each field was sent with, so a late answer is matched. */
   const attempts = useRef(new Map<EditableField, number>());
+  const statusAttempt = useRef(0);
+  const { stillOpen } = useCardOpening(projectId);
 
   const announce = useCallback((message: string): void => {
     setAnnouncement(message);
@@ -147,9 +150,17 @@ export function useCardEditing(
     return next;
   }, []);
 
-  const stillCurrent = useCallback((field: EditableField, attempt: number): boolean => {
-    return attempts.current.get(field) === attempt;
-  }, []);
+  const stillCurrent = useCallback(
+    (field: EditableField, attempt: number): boolean => {
+      return stillOpen() && attempts.current.get(field) === attempt;
+    },
+    [stillOpen],
+  );
+
+  const stillCurrentStatus = useCallback(
+    (attempt: number): boolean => stillOpen() && statusAttempt.current === attempt,
+    [stillOpen],
+  );
 
   const updateDraft = useCallback(
     (field: EditableField, change: (draft: FieldDraft) => FieldDraft | null): void => {
@@ -245,7 +256,7 @@ export function useCardEditing(
               void (async () => {
                 try {
                   const fresh = await getProjectCard(projectId);
-                  if (fresh !== null) {
+                  if (stillCurrent(field, attempt) && fresh !== null) {
                     updateCard((cardNow) => mergeCard(cardNow, fresh));
                   }
                 } catch {
@@ -280,11 +291,11 @@ export function useCardEditing(
               failWrite(field, FIELD_FAILED_MESSAGE, true);
           }
         } catch (error) {
-          if (isUnauthorized(error)) {
-            session.requireLogin(returnTo);
+          if (!stillCurrent(field, attempt)) {
             return;
           }
-          if (!stillCurrent(field, attempt)) {
+          if (isUnauthorized(error)) {
+            session.requireLogin(returnTo);
             return;
           }
           failWrite(field, FIELD_FAILED_MESSAGE, true);
@@ -396,7 +407,7 @@ export function useCardEditing(
           }
           try {
             const fresh = await getProjectCard(projectId);
-            if (fresh !== null) {
+            if (stillOpen() && fresh !== null) {
               updateCard((cardNow) => mergeCard(cardNow, fresh));
             }
           } catch {
@@ -459,7 +470,19 @@ export function useCardEditing(
         editOnNewer,
       };
     },
-    [announce, card, drafts, errors, lock, projectId, send, setFieldError, updateCard, updateDraft],
+    [
+      announce,
+      card,
+      drafts,
+      errors,
+      lock,
+      projectId,
+      send,
+      setFieldError,
+      stillOpen,
+      updateCard,
+      updateDraft,
+    ],
   );
 
   const fields = {
@@ -474,6 +497,8 @@ export function useCardEditing(
     if (projectId === undefined) {
       return;
     }
+    const attempt = statusAttempt.current + 1;
+    statusAttempt.current = attempt;
     setStatus({
       phase: 'saving',
       pending: { status: target, baseVersion, key },
@@ -483,6 +508,9 @@ export function useCardEditing(
     void (async () => {
       try {
         const outcome = await saveField(projectId, 'status', target, baseVersion, key);
+        if (!stillCurrentStatus(attempt)) {
+          return;
+        }
         switch (outcome.result) {
           case 'saved':
             updateCard((cardNow) => mergeCard(cardNow, outcome.card));
@@ -493,7 +521,7 @@ export function useCardEditing(
             void (async () => {
               try {
                 const fresh = await getProjectCard(projectId);
-                if (fresh !== null) {
+                if (stillCurrentStatus(attempt) && fresh !== null) {
                   updateCard((cardNow) => mergeCard(cardNow, fresh));
                 }
               } catch {
@@ -537,6 +565,9 @@ export function useCardEditing(
             announce('Nie zmieniono statusu.');
         }
       } catch (error) {
+        if (!stillCurrentStatus(attempt)) {
+          return;
+        }
         if (isUnauthorized(error)) {
           session.requireLogin(returnTo);
           return;

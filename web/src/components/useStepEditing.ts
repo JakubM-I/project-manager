@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { useCardOpening } from './cardOpening';
 import {
   addStep,
   getProjectCard,
@@ -198,6 +199,7 @@ export function useStepEditing(
 
   /** The newest attempt per target, so a late answer never overwrites a newer one. */
   const attempts = useRef(new Map<string, number>());
+  const { stillOpen } = useCardOpening(projectId);
 
   const announce = useCallback((message: string): void => {
     setAnnouncement(message);
@@ -209,9 +211,12 @@ export function useStepEditing(
     return next;
   }, []);
 
-  const stillCurrent = useCallback((target: string, attempt: number): boolean => {
-    return attempts.current.get(target) === attempt;
-  }, []);
+  const stillCurrent = useCallback(
+    (target: string, attempt: number): boolean => {
+      return stillOpen() && attempts.current.get(target) === attempt;
+    },
+    [stillOpen],
+  );
 
   const setRowNotice = useCallback((stepId: string, notice: StepNotice | null): void => {
     setRowNotices((current) => {
@@ -246,12 +251,15 @@ export function useStepEditing(
    */
   const applyAnswer = useCallback(
     (effect: ProjectStepCommandEffect, currentCard: ProjectCardView): void => {
+      if (!stillOpen() || (projectId !== undefined && currentCard.id !== projectId)) {
+        return;
+      }
       updateCard((cardNow) => {
         const withCurrent = mergeCard(cardNow, currentCard);
         return applyStepEffect(withCurrent, effect);
       });
     },
-    [updateCard],
+    [projectId, stillOpen, updateCard],
   );
 
   /** Re-reads the card alone, for a conflict or a rejected order. */
@@ -262,14 +270,14 @@ export function useStepEditing(
     void (async () => {
       try {
         const fresh = await getProjectCard(projectId);
-        if (fresh !== null) {
+        if (stillOpen() && fresh !== null) {
           updateCard((cardNow) => mergeCard(cardNow, fresh));
         }
       } catch {
         // The next read or the next action refreshes again.
       }
     })();
-  }, [projectId, updateCard]);
+  }, [projectId, stillOpen, updateCard]);
 
   const run = useCallback(
     (pending: PendingCommand, before: ProjectCardView): void => {
@@ -490,11 +498,11 @@ export function useStepEditing(
             }
           }
         } catch (error) {
-          if (isUnauthorized(error)) {
-            session.requireLogin(returnTo);
+          if (!stillCurrent(target, attempt)) {
             return;
           }
-          if (!stillCurrent(target, attempt)) {
+          if (isUnauthorized(error)) {
+            session.requireLogin(returnTo);
             return;
           }
           setAdding(false);

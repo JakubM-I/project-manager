@@ -188,6 +188,11 @@ const SELECT_NEWEST_CHANGES_SQL = `
       entries.id
     FROM project_history_entry AS entries
     WHERE entries.created_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM project_history_deletion AS deletions
+        WHERE deletions.entry_id = entries.id
+      )
 
     UNION ALL
 
@@ -223,6 +228,11 @@ const SELECT_NEWEST_CHANGES_SQL = `
     FROM project_history_correction AS corrections
     JOIN project_history_entry AS entries ON entries.id = corrections.entry_id
     WHERE corrections.created_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM project_history_deletion AS deletions
+        WHERE deletions.entry_id = corrections.entry_id
+      )
   ),
   ranked AS (
     SELECT

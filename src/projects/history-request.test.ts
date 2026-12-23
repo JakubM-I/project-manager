@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   fingerprintAddHistoryEntry,
   fingerprintCorrectHistoryEntry,
+  fingerprintDeleteHistoryEntry,
   readAddHistoryCommand,
   readCorrectHistoryCommand,
+  readDeleteHistoryCommand,
   readEntryId,
 } from './history-request.js';
 
@@ -75,5 +77,27 @@ describe('history command validation', () => {
     expect(first).toBe(fingerprintCorrectHistoryEntry('p1', 'e1', correct));
     expect(first).not.toBe(fingerprintCorrectHistoryEntry('p1', 'e2', correct));
     expect(first).not.toBe(fingerprintCorrectHistoryEntry('p1', 'e1', newerBase));
+  });
+
+  it('accepts only an expected version for a deletion and fingerprints that exact command', () => {
+    expect(readDeleteHistoryCommand({ expectedVersion: 1 })).toEqual({ expectedVersion: 1 });
+    expect(readDeleteHistoryCommand({ expectedVersion: 0 })).toBeUndefined();
+    expect(readDeleteHistoryCommand({ expectedVersion: 1.5 })).toBeUndefined();
+    expect(readDeleteHistoryCommand({ expectedVersion: '1' })).toBeUndefined();
+    expect(readDeleteHistoryCommand({})).toBeUndefined();
+    expect(readDeleteHistoryCommand({ expectedVersion: 1, text: 'Wpis' })).toBeUndefined();
+    expect(readDeleteHistoryCommand(null)).toBeUndefined();
+
+    const first = readDeleteHistoryCommand({ expectedVersion: 2 });
+    const same = readDeleteHistoryCommand({ expectedVersion: 2 });
+    const newer = readDeleteHistoryCommand({ expectedVersion: 3 });
+    if (first === undefined || same === undefined || newer === undefined) {
+      throw new Error('the deletion command was rejected');
+    }
+    const digest = fingerprintDeleteHistoryEntry('p1', 'e1', first);
+    expect(digest).toBe(fingerprintDeleteHistoryEntry('p1', 'e1', same));
+    expect(digest).not.toBe(fingerprintDeleteHistoryEntry('p2', 'e1', first));
+    expect(digest).not.toBe(fingerprintDeleteHistoryEntry('p1', 'e2', first));
+    expect(digest).not.toBe(fingerprintDeleteHistoryEntry('p1', 'e1', newer));
   });
 });

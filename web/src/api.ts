@@ -252,6 +252,12 @@ export interface ProjectCardView extends ProjectView {
   readonly stepOrder: ProjectStepVersion;
   /** The history, newest entry first, with the stable id resolving a tie. */
   readonly history: readonly ProjectHistoryEntryView[];
+  /**
+   * Terminal ids of this project's deleted history entries.
+   *
+   * An older payload without the field is read as an empty list.
+   */
+  readonly deletedHistoryEntryIds: readonly string[];
 }
 
 /**
@@ -779,6 +785,10 @@ function readCard(value: unknown): ProjectCardView | null {
       parsedHistory.push(parsed);
     }
   }
+  const deletedHistoryEntryIds = readDeletedHistoryEntryIds(candidate['deletedHistoryEntryIds']);
+  if (deletedHistoryEntryIds === null) {
+    return null;
+  }
   return {
     ...project,
     plan,
@@ -787,7 +797,26 @@ function readCard(value: unknown): ProjectCardView | null {
     stepList: parsedSteps,
     stepOrder: parsedOrder,
     history: parsedHistory,
+    deletedHistoryEntryIds,
   };
+}
+
+/** Reads the terminal deletion ids; a missing field is the empty list. */
+function readDeletedHistoryEntryIds(value: unknown): string[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const ids: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry.length === 0) {
+      return null;
+    }
+    ids.push(entry);
+  }
+  return ids;
 }
 
 const CHANGE_KIND_SET: ReadonlySet<string> = new Set(PROJECT_CHANGE_KINDS);
@@ -1663,4 +1692,129 @@ export function correctHistoryEntry(
     { text, expectedVersion },
     idempotencyKey,
   );
+}
+
+/** The recorded effect of one accepted deletion. */
+export interface HistoryDeletionEffect {
+  readonly entryId: string;
+  readonly version: number;
+  readonly deletedAt: string;
+  readonly deletedBy: string;
+}
+
+/** What one deletion command produced, in the terms the history section acts on. */
+export type HistoryDeletionOutcome =
+  | {
+      readonly result: 'saved';
+      readonly effect: HistoryDeletionEffect;
+      readonly currentCard: ProjectCardView;
+    }
+  | {
+      readonly result: 'conflict';
+      readonly expectedVersion: number;
+      readonly current: ProjectHistoryEntryView;
+    }
+  | { readonly result: 'idempotency-conflict' }
+  | { readonly result: 'rejected' }
+  | { readonly result: 'missing' }
+  | { readonly result: 'entry-missing' }
+  | { readonly result: 'failed' };
+
+function readDeletionEffect(value: unknown): HistoryDeletionEffect | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { entryId, version, deletedAt, deletedBy } = candidate;
+  if (
+    typeof entryId !== 'string' ||
+    entryId.length === 0 ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 1 ||
+    typeof deletedAt !== 'string' ||
+    typeof deletedBy !== 'string' ||
+    deletedBy.length === 0
+  ) {
+    return null;
+  }
+  return { entryId, version, deletedAt, deletedBy };
+}
+
+function readSavedDeletion(value: unknown): HistoryDeletionOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const effect = readDeletionEffect(candidate['effect']);
+  const card = readCard(candidate['currentCard']);
+  if (effect === null || card === null) {
+    return null;
+  }
+  return { result: 'saved', effect, currentCard: card };
+}
+
+/**
+ * Deletes one history entry, based on the version the confirmation showed.
+ *
+ * The body carries only that version. A retry of an unconfirmed write repeats
+ * the same key, id and expected version.
+ */
+export async function deleteHistoryEntry(
+  projectId: string,
+  entryId: string,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<HistoryDeletionOutcome> {
+  const response = await request(
+    `/api/projects/${encodeURIComponent(projectId)}/history/${encodeURIComponent(entryId)}/delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+        ...MUTATION_HEADERS,
+      },
+      body: JSON.stringify({ expectedVersion }),
+    },
+  );
+
+  if (response.status === 200) {
+    const saved = readSavedDeletion(await readJson(response));
+    if (saved === null) {
+      throw invalidResponse();
+    }
+    return saved;
+  }
+  if (response.status === 409) {
+    const answer = await readJson(response);
+    const conflict = readHistoryConflict(answer);
+    if (conflict !== null && conflict.result === 'conflict') {
+      return conflict;
+    }
+    if (typeof answer === 'object' && answer !== null) {
+      const error = (answer as Record<string, unknown>)['error'];
+      if (error === 'idempotency_conflict') {
+        return { result: 'idempotency-conflict' };
+      }
+    }
+    return { result: 'failed' };
+  }
+  if (response.status === 400) {
+    return { result: 'rejected' };
+  }
+  if (response.status === 404) {
+    const answer = await readJson(response);
+    if (typeof answer === 'object' && answer !== null) {
+      const error = (answer as Record<string, unknown>)['error'];
+      if (error === 'entry_not_found') {
+        return { result: 'entry-missing' };
+      }
+    }
+    return { result: 'missing' };
+  }
+  if (response.status === 401) {
+    throw httpFailure(401);
+  }
+  return { result: 'failed' };
 }

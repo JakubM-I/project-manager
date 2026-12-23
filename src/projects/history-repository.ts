@@ -11,8 +11,10 @@ import {
 import {
   ADD_HISTORY_ENTRY_OPERATION,
   CORRECT_HISTORY_ENTRY_OPERATION,
+  DELETE_HISTORY_ENTRY_OPERATION,
   type AddHistoryCommand,
   type CorrectHistoryCommand,
+  type DeleteHistoryCommand,
 } from './history-request.js';
 
 interface EntryRow {
@@ -103,6 +105,25 @@ const INSERT_HISTORY_COMMAND_SQL = `
 
 const SELECT_PROJECT_EXISTS_SQL = 'SELECT id FROM projects WHERE id = ?';
 
+const SELECT_DELETION_SQL = `
+  SELECT entry_id, deleted_by, deleted_at
+  FROM project_history_deletion
+  WHERE entry_id = ?
+`;
+
+const INSERT_DELETION_SQL = `
+  INSERT INTO project_history_deletion (entry_id, deleted_by, deleted_at)
+  VALUES (?, ?, ?)
+`;
+
+const SELECT_DELETED_IDS_SQL = `
+  SELECT deletions.entry_id
+  FROM project_history_deletion AS deletions
+  JOIN project_history_entry AS entries ON entries.id = deletions.entry_id
+  WHERE entries.project_id = ?
+  ORDER BY deletions.entry_id ASC
+`;
+
 /**
  * One history command's answer.
  *
@@ -117,6 +138,30 @@ export type HistoryCommandOutcome =
   | {
       readonly result: 'applied' | 'replayed';
       readonly effect: ProjectHistoryEntryView;
+    }
+  | {
+      readonly result: 'version_conflict';
+      readonly expectedVersion: number;
+      readonly current: ProjectHistoryEntryView;
+    }
+  | { readonly result: 'idempotency_conflict' }
+  | { readonly result: 'not_found' }
+  | { readonly result: 'entry_not_found' };
+
+/** The immutable effect one accepted deletion stored. */
+export interface HistoryDeletionEffect {
+  readonly entryId: string;
+  /** The content version the deletion accepted. */
+  readonly version: number;
+  readonly deletedAt: string;
+  readonly deletedBy: string;
+}
+
+/** One deletion command's answer. */
+export type HistoryDeletionOutcome =
+  | {
+      readonly result: 'applied' | 'replayed';
+      readonly effect: HistoryDeletionEffect;
     }
   | {
       readonly result: 'version_conflict';
@@ -198,6 +243,30 @@ function readHistorySnapshot(snapshot: string): ProjectHistoryEntryView {
   return parsed;
 }
 
+function isDeletionEffect(value: unknown): value is HistoryDeletionEffect {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  return (
+    typeof value['entryId'] === 'string' &&
+    value['entryId'].length > 0 &&
+    typeof value['version'] === 'number' &&
+    Number.isSafeInteger(value['version']) &&
+    value['version'] >= 1 &&
+    typeof value['deletedAt'] === 'string' &&
+    typeof value['deletedBy'] === 'string' &&
+    value['deletedBy'].length > 0
+  );
+}
+
+function readDeletionSnapshot(snapshot: string): HistoryDeletionEffect {
+  const parsed: unknown = JSON.parse(snapshot);
+  if (!isDeletionEffect(parsed)) {
+    throw new Error('The stored history result does not match the deletion shape.');
+  }
+  return parsed;
+}
+
 /** The schema restricts the column to the two author types. */
 function toAuthor(row: EntryRow | CorrectionRow): HistoryAuthor {
   return {
@@ -244,7 +313,10 @@ export function readHistory(
   database: SqliteDatabase,
   projectId: string,
 ): ProjectHistoryEntryView[] {
-  const rows = database.prepare(SELECT_ENTRIES_SQL).all(projectId) as EntryRow[];
+  const deleted = new Set(readDeletedHistoryEntryIds(database, projectId));
+  const rows = (database.prepare(SELECT_ENTRIES_SQL).all(projectId) as EntryRow[]).filter(
+    (row) => !deleted.has(row.id),
+  );
   if (rows.length === 0) {
     return [];
   }
@@ -261,6 +333,9 @@ export function readHistory(
     )
     .all(projectId) as CorrectionRow[];
   for (const correction of corrections) {
+    if (deleted.has(correction.entry_id)) {
+      continue;
+    }
     const list = correctionsOf.get(correction.entry_id) ?? [];
     list.push(correction);
     correctionsOf.set(correction.entry_id, list);
@@ -268,6 +343,20 @@ export function readHistory(
   return rows
     .map((row) => toEntryView(row, correctionsOf.get(row.id) ?? []))
     .sort(compareHistoryEntries);
+}
+
+/**
+ * Terminal ids of one project's deleted entries.
+ *
+ * The list is ids only, scoped to the project through the entry row, so a
+ * deletion of another project never appears on this card.
+ */
+export function readDeletedHistoryEntryIds(
+  database: SqliteDatabase,
+  projectId: string,
+): string[] {
+  const rows = database.prepare(SELECT_DELETED_IDS_SQL).all(projectId) as { entry_id: string }[];
+  return rows.map((row) => row.entry_id);
 }
 
 /**
@@ -398,7 +487,7 @@ export class ProjectHistoryRepository {
       const row = this.database.prepare(SELECT_ENTRY_SQL).get(projectId, entryId) as
         | EntryRow
         | undefined;
-      if (row === undefined) {
+      if (row === undefined || this.isDeleted(entryId)) {
         return { result: 'entry_not_found' };
       }
       if (row.version !== command.expectedVersion) {
@@ -435,6 +524,71 @@ export class ProjectHistoryRepository {
   }
 
   /**
+   * Marks one visible entry as deleted.
+   *
+   * The original row, its corrections and earlier command snapshots stay in
+   * place. A replay returns the first deletion effect without changing the
+   * stored time, version or deletion count. A stale version of a still-visible
+   * entry writes nothing and answers the current entry.
+   */
+  deleteEntry(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    entryId: string,
+    command: DeleteHistoryCommand,
+    nowMs: number,
+  ): HistoryDeletionOutcome {
+    const apply = this.database.transaction((): HistoryDeletionOutcome => {
+      const existing = this.readCommand(ownerId, DELETE_HISTORY_ENTRY_OPERATION, idempotencyKey);
+      if (existing !== undefined) {
+        return this.replayDeletion(existing, fingerprint);
+      }
+      if (!this.projectExists(projectId)) {
+        return { result: 'not_found' };
+      }
+
+      const row = this.database.prepare(SELECT_ENTRY_SQL).get(projectId, entryId) as
+        | EntryRow
+        | undefined;
+      if (row === undefined || this.isDeleted(entryId)) {
+        return { result: 'entry_not_found' };
+      }
+      if (row.version !== command.expectedVersion) {
+        return {
+          result: 'version_conflict',
+          expectedVersion: command.expectedVersion,
+          current: this.entryView(row),
+        };
+      }
+
+      const now = new Date(nowMs).toISOString();
+      this.database.prepare(INSERT_DELETION_SQL).run(entryId, ownerId, now);
+      const effect: HistoryDeletionEffect = {
+        entryId,
+        version: row.version,
+        deletedAt: now,
+        deletedBy: ownerId,
+      };
+      this.registerCommand(
+        ownerId,
+        DELETE_HISTORY_ENTRY_OPERATION,
+        idempotencyKey,
+        projectId,
+        entryId,
+        fingerprint,
+        effect,
+        now,
+      );
+
+      return { result: 'applied', effect };
+    });
+
+    return apply.immediate();
+  }
+
+  /**
    * Answers a command already stored under this key.
    *
    * The same fingerprint replays the stored entry as it was written; a different
@@ -446,6 +600,20 @@ export class ProjectHistoryRepository {
       return { result: 'idempotency_conflict' };
     }
     return { result: 'replayed', effect: readHistorySnapshot(existing.result_snapshot) };
+  }
+
+  private replayDeletion(
+    existing: HistoryCommandRow,
+    fingerprint: string,
+  ): HistoryDeletionOutcome {
+    if (existing.request_fingerprint !== fingerprint) {
+      return { result: 'idempotency_conflict' };
+    }
+    return { result: 'replayed', effect: readDeletionSnapshot(existing.result_snapshot) };
+  }
+
+  private isDeleted(entryId: string): boolean {
+    return this.database.prepare(SELECT_DELETION_SQL).get(entryId) !== undefined;
   }
 
   private projectExists(projectId: string): boolean {
@@ -469,7 +637,7 @@ export class ProjectHistoryRepository {
     projectId: string,
     entryId: string,
     fingerprint: string,
-    effect: ProjectHistoryEntryView,
+    effect: ProjectHistoryEntryView | HistoryDeletionEffect,
     now: string,
   ): void {
     this.database

@@ -136,6 +136,13 @@ export interface ProjectCardView extends ProjectView {
    * so the same read opens the history composer and the list without a second call.
    */
   readonly history: readonly ProjectHistoryEntryView[];
+  /**
+   * Terminal ids of this project's deleted history entries.
+   *
+   * The list carries ids only: no deleted text or metadata. An empty array means
+   * the project has no deletions. The agent channel does not publish this field.
+   */
+  readonly deletedHistoryEntryIds: readonly string[];
 }
 
 export function isProjectStatus(value: unknown): value is ProjectStatus {
