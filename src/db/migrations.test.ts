@@ -693,3 +693,30 @@ describe('migration 010', () => {
   });
 });
 
+describe('migration 011', () => {
+  it('adds an empty deletion register and keeps earlier history visible', () => {
+    apply('010');
+    database
+      .prepare(
+        'INSERT INTO projects (id, name, status, description, current_state, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run('legacy-1', 'Starszy projekt', 'active', 'Opis', 'Stan', '2026-01-02T03:04:05.000Z', 'owner');
+    database
+      .prepare(
+        `INSERT INTO project_history_entry
+           (id, project_id, original_text, text, version, author_type, author_id, author_name, source, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run('e1', 'legacy-1', 'Wpis', 'Wpis', 1, 'owner', 'owner', null, 'panel', '2026-01-02T03:06:00.000Z', null);
+
+    apply();
+
+    expect(database.prepare('SELECT text FROM project_history_entry WHERE id = ?').get('e1')).toEqual({
+      text: 'Wpis',
+    });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM project_history_deletion').get()).toEqual({
+      count: 0,
+    });
+  });
+});
+

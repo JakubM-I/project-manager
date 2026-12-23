@@ -4,7 +4,7 @@ version: 1
 project_status: active
 current_stage: task-specification
 created: 2026-12-10
-updated: 2026-12-22
+updated: 2026-12-24
 related:
   - AGENTS.md
   - CLAUDE.md
@@ -28,8 +28,8 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Production [M-005-TASK-006](../tasks/M-005-agent-integration/M-005-TASK-006-existing-project-context.md) deployed and verified ([Zima rollout](zima-production.md#aktualizacja-kontekstu-istniejącej-karty-przez-mcp--2026-12-22)); continue `cc-task-spec` for M-005-TASK-002.
-- Blockers: None for next task specification. Off-device backup deferred by owner until an external drive is installed.
+- Next action: Production rollout of accepted [M-005-TASK-002 revision 4](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md#verification-result--m-005-task-002--revision-4--final-acceptance) on Zima with verified backup and migration 011; then `cc-task-spec` for M-005-TASK-003.
+- Blockers: None for next production rollout; isolated native acceptance complete. Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
 
@@ -41,7 +41,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-005-TASK-006](../tasks/M-005-agent-integration/M-005-TASK-006-existing-project-context.md) | 2026-12-22 | M-005-TASK-006 accepted (DL-055) and deployed on production Zima; M-005-TASK-002 next. |
+| Task Specification / Delivery | in-progress | [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) | 2026-12-24 | Revision 4 accepted (DL-066); production rollout with migration 011 and M-005-TASK-003 next. |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -54,15 +54,13 @@ related:
 
 ## Recent Updates
 
-- 2026-12-22 - Deployed accepted 2c69b7f to production Zima, preserved SQLite 010 and existing projects/token, verified post-update backup, 12-tool MCP contract and updated helper.
-- 2026-12-22 - Accepted M-005-TASK-006 revision 1 after automated tests, independent HTTP/SQLite/legacy database probes and native isolated Zima acceptance; test cleanup and integrity confirmed (DL-055).
-- 2026-12-22 - Owner clarified existing cards must support updating description, plan and adding milestones by MCP. Added AC-025 and task M-005-TASK-006 before deletion and client integrations.
-- 2026-12-22 - Deployed accepted 75deb4e to production Zima, preserving SQLite 010 and existing projects/token; verified post-update backup, MCP contract and local helper.
-- 2026-12-22 - Accepted M-005-TASK-001 revision 2 after local and native Zima verification, independently verified ledger, disposable token revocation, and isolated test shutdown (DL-054).
-- 2026-12-22 - Native isolated Zima registration and longer description verified across two synthetic repositories; final integrity and test cleanup pending (DL-053).
-- 2026-12-22 - Verified dedicated agent SSH access and the R2 package checksum on Zima. Docker startup needs owner authentication (DL-052).
-- 2026-12-21 - Confirmed 371 local tests and 14 independent scenarios for M-005-TASK-001 revision 2; prepared isolated Zima test package and synthetic Git fixture. DL-051.
-- 2026-12-21 - Prepared owner-approved M-005-TASK-001 revision 2 for Cursor (DL-050).
-- 2026-12-21 - Verified M-005-TASK-001 revision 1; 368 tests, local HTTP/panel evidence, R1-A/R1-B corrections in DL-049. Native Zima acceptance pending.
-- 2026-12-20 - Owner requested structured agent content, separate history records, repository links, initial milestone plan/steps and owner-only entry deletion after first production registration. M-005 task register started.
-- 2026-12-20 - Finished production link rollout, post-update backup OK, native Codex Desktop exposes all eleven MCP tools, mount layout verified.
+- 2026-12-24 - Accepted M-005-TASK-002 revision 4 after local/mobile and isolated Zima tests, restart/replay, integrity and cleanup (DL-066).
+- 2026-12-23 - Independent native MCP replay still passes; corrected Codex finalization script to parse empty 204 and verified standalone (DL-065).
+- 2026-12-23 - M-005-TASK-002 native isolated Zima application scenarios passed; final restart/ledger/cleanup pending (DL-064).
+- 2026-12-23 - SSH restored, M-005-TASK-002 isolated Zima package uploaded and checksum verified; owner-admin startup pending (DL-063).
+- 2026-12-23 - Verified M-005-TASK-002 revision 4 locally and in mobile Safari; all checks passed, isolated Zima SSH access pending (DL-062).
+- 2026-12-23 - Owner approved R3-B; prepared M-005-TASK-002 revision 4 with explicit navigation/response matrix (DL-061).
+- 2026-12-23 - Verified M-005-TASK-002 revision 3; prior R2-B scenarios pass, transition-window R3-B correction needed (DL-060).
+- 2026-12-23 - Owner approved R2-B; prepared M-005-TASK-002 revision 3 for Cursor (DL-059).
+- 2026-12-23 - Verified M-005-TASK-002 revision 2; R1-A data isolation passes, obsolete 401 responses require R2-B (DL-058).
+- 2026-12-23 - Owner approved R1-A; prepared M-005-TASK-002 revision 2 for Cursor (DL-057).

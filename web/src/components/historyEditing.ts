@@ -54,6 +54,33 @@ export function historyCorrectionFingerprint(
   return JSON.stringify(['correct', entryId, normalizeHistoryText(text), baseVersion]);
 }
 
+/** The command fingerprint of one deletion. */
+export function historyDeletionFingerprint(entryId: string, baseVersion: number): string {
+  return JSON.stringify(['delete', entryId, baseVersion]);
+}
+
+/** Known deleted ids from both answers, without duplicates. */
+export function mergeDeletedHistoryEntryIds(
+  current: readonly string[] | undefined,
+  incoming: readonly string[] | undefined,
+): string[] {
+  const ids = new Set<string>();
+  for (const id of current ?? []) {
+    ids.add(id);
+  }
+  for (const id of incoming ?? []) {
+    ids.add(id);
+  }
+  return [...ids];
+}
+
+function withoutDeletedEntries(
+  entries: readonly ProjectHistoryEntryView[],
+  deleted: ReadonlySet<string>,
+): ProjectHistoryEntryView[] {
+  return entries.filter((entry) => !deleted.has(entry.id));
+}
+
 /** Whether the entry carries a correction of its original content. */
 export function isCorrected(entry: ProjectHistoryEntryView): boolean {
   return entry.originalText !== null;
@@ -106,6 +133,13 @@ export function applyHistoryEffect(
   card: ProjectCardView,
   effect: ProjectHistoryEntryView,
 ): ProjectCardView {
+  const deleted = new Set(card.deletedHistoryEntryIds ?? []);
+  if (deleted.has(effect.id)) {
+    return {
+      ...card,
+      history: sortHistory(withoutDeletedEntries(card.history, deleted)),
+    };
+  }
   const existing = card.history.find((entry) => entry.id === effect.id);
   if (existing !== undefined && existing.version > effect.version) {
     return card;
@@ -114,7 +148,7 @@ export function applyHistoryEffect(
     existing === undefined
       ? [...card.history, effect]
       : card.history.map((entry) => (entry.id === effect.id ? effect : entry));
-  return { ...card, history: sortHistory(next) };
+  return { ...card, history: sortHistory(withoutDeletedEntries(next, deleted)) };
 }
 
 /**
@@ -128,8 +162,16 @@ export function mergeHistory(
   current: ProjectCardView,
   incoming: ProjectCardView,
 ): ProjectCardView {
-  if (incoming.history.length === 0 && current.history.length === 0) {
+  if (current.id !== incoming.id) {
     return current;
+  }
+  const deletedHistoryEntryIds = mergeDeletedHistoryEntryIds(
+    current.deletedHistoryEntryIds,
+    incoming.deletedHistoryEntryIds,
+  );
+  const deleted = new Set(deletedHistoryEntryIds);
+  if (incoming.history.length === 0 && current.history.length === 0) {
+    return { ...current, history: [], deletedHistoryEntryIds };
   }
   const byId = new Map<string, ProjectHistoryEntryView>();
   for (const entry of current.history) {
@@ -141,5 +183,9 @@ export function mergeHistory(
       byId.set(entry.id, entry);
     }
   }
-  return { ...current, history: sortHistory([...byId.values()]) };
+  return {
+    ...current,
+    history: sortHistory(withoutDeletedEntries([...byId.values()], deleted)),
+    deletedHistoryEntryIds,
+  };
 }

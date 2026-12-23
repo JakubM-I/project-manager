@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import {
   addHistoryEntry,
   correctHistoryEntry,
+  deleteHistoryEntry,
   getProjectCard,
   isUnauthorized,
   type ProjectCardView,
@@ -9,11 +10,13 @@ import {
 } from '../api';
 import { newIdempotencyKey } from '../idempotency';
 import { useCurrentPath, useSession } from '../session';
+import { useCardOpening } from './cardOpening';
 import { mergeCard } from './cardEditing';
 import {
   addHistoryFingerprint,
   applyHistoryEffect,
   historyCorrectionFingerprint,
+  historyDeletionFingerprint,
   historyTextError,
   normalizeHistoryText,
   type HistoryCommandKey,
@@ -42,6 +45,13 @@ const CORRECT_KEY_CONFLICT_MESSAGE =
 const ENTRY_MISSING_MESSAGE = 'Ten wpis nie istnieje już w historii projektu.';
 const MISSING_MESSAGE = 'Ten projekt nie istnieje już w rejestrze.';
 
+const DELETE_FAILED_MESSAGE = 'Nie usunięto wpisu. Usługa nie potwierdziła zapisu.';
+const DELETE_REJECTED_MESSAGE = 'Usunięcie wpisu zostało odrzucone. Potwierdź je ponownie.';
+const DELETE_KEY_CONFLICT_MESSAGE =
+  'To polecenie usunięcia zostało już użyte z inną wersją. Potwierdź usunięcie ponownie.';
+const DELETE_CONFLICT_MESSAGE = 'Wpis zmienił się. Usunięcie nie zostało zapisane.';
+const DELETE_MISSING_MESSAGE = 'Wpis jest już niedostępny';
+
 /** The phase of one open correction editor. */
 export type HistoryEditPhase =
   | { readonly kind: 'editing' }
@@ -62,6 +72,39 @@ export interface HistoryEdit {
   readonly reference: string | null;
 }
 
+/** The phase of one open deletion confirmation. */
+export type HistoryDeletePhase =
+  | { readonly kind: 'confirming' }
+  | { readonly kind: 'saving' }
+  | { readonly kind: 'failed'; readonly message: string; readonly retryable: boolean };
+
+/** One deletion confirmation: the shown entry, its version and the key it sent. */
+export interface HistoryDelete {
+  readonly entryId: string;
+  readonly text: string;
+  readonly author: ProjectHistoryEntryView['author'];
+  readonly createdAt: string;
+  readonly lastCorrection: ProjectHistoryEntryView['lastCorrection'];
+  readonly baseVersion: number;
+  readonly phase: HistoryDeletePhase;
+  readonly command: HistoryCommandKey | null;
+}
+
+/** A notice left after a deletion conflict or a vanished entry. */
+export interface HistoryDeleteNotice {
+  readonly kind: 'conflict' | 'missing';
+  readonly message: string;
+  readonly entryId: string | null;
+  readonly current: ProjectHistoryEntryView | null;
+}
+
+/** Where focus should go after a deletion attempt ends. */
+export type HistoryDeleteFocus =
+  | { readonly kind: 'trash'; readonly entryId: string }
+  | { readonly kind: 'next'; readonly deletedId: string; readonly remainingIds: readonly string[] }
+  | { readonly kind: 'add' }
+  | { readonly kind: 'available'; readonly remainingIds: readonly string[] };
+
 /** A command waiting for a retry, with the key it was sent with. */
 type PendingCommand =
   | { readonly kind: 'add'; readonly key: string; readonly text: string }
@@ -70,6 +113,12 @@ type PendingCommand =
       readonly key: string;
       readonly entryId: string;
       readonly text: string;
+      readonly baseVersion: number;
+    }
+  | {
+      readonly kind: 'delete';
+      readonly key: string;
+      readonly entryId: string;
       readonly baseVersion: number;
     };
 
@@ -100,6 +149,17 @@ export interface HistoryEditing {
   /** Continues the editor from the newer text, keeping the draft as reference. */
   editOnNewer(): void;
 
+  /** The one open deletion confirmation, if any. */
+  readonly deletion: HistoryDelete | null;
+  beginDelete(entry: ProjectHistoryEntryView): void;
+  deleteCancel(): void;
+  deleteSubmit(): void;
+  retryDelete(): void;
+  readonly deleteNotice: HistoryDeleteNotice | null;
+  dismissDeleteNotice(): void;
+  readonly deleteFocus: HistoryDeleteFocus | null;
+  consumeDeleteFocus(): void;
+
   /** The entries whose original content is expanded, for the "Skorygowano" toggle. */
   readonly expanded: ReadonlySet<string>;
   toggleOriginal(entryId: string): void;
@@ -129,12 +189,21 @@ export function useHistoryEditing(
   const [adding, setAdding] = useState(false);
   const [addCommand, setAddCommand] = useState<HistoryCommandKey | null>(null);
   const [edit, setEdit] = useState<HistoryEdit | null>(null);
+  const [deletion, setDeletion] = useState<HistoryDelete | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState<HistoryDeleteNotice | null>(null);
+  const [deleteFocus, setDeleteFocus] = useState<HistoryDeleteFocus | null>(null);
   const [expanded, setExpanded] = useState<readonly string[]>([]);
   const [failure, setFailure] = useState<HistoryFailure | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
   /** The newest attempt per target, so a late answer never overwrites a newer one. */
   const attempts = useRef(new Map<string, number>());
+  /**
+   * Uncertain deletion keys kept for the life of this card, so a later
+   * confirmation of the same entry and version reuses the first command.
+   */
+  const uncertainDeletes = useRef(new Map<string, HistoryCommandKey>());
+  const { stillOpen } = useCardOpening(projectId);
 
   const announce = useCallback((message: string): void => {
     setAnnouncement(message);
@@ -147,8 +216,8 @@ export function useHistoryEditing(
   }, []);
 
   const stillCurrent = useCallback((target: string, attempt: number): boolean => {
-    return attempts.current.get(target) === attempt;
-  }, []);
+    return stillOpen() && attempts.current.get(target) === attempt;
+  }, [stillOpen]);
 
   /**
    * Folds one saved answer in: the entry the command recorded, then the current
@@ -160,27 +229,44 @@ export function useHistoryEditing(
    */
   const applyAnswer = useCallback(
     (effect: ProjectHistoryEntryView, currentCard: ProjectCardView): void => {
+      if (!stillOpen() || (projectId !== undefined && currentCard.id !== projectId)) {
+        return;
+      }
       updateCard((cardNow) => applyHistoryEffect(mergeCard(cardNow, currentCard), effect));
     },
-    [updateCard],
+    [projectId, stillOpen, updateCard],
+  );
+
+  const applyDeletion = useCallback(
+    (currentCard: ProjectCardView): void => {
+      if (!stillOpen() || (projectId !== undefined && currentCard.id !== projectId)) {
+        return;
+      }
+      updateCard((cardNow) => mergeCard(cardNow, currentCard));
+    },
+    [projectId, stillOpen, updateCard],
   );
 
   /** Re-reads the card alone, for a conflict or a rejected content. */
-  const refresh = useCallback((): void => {
+  const refresh = useCallback(async (): Promise<ProjectCardView | null> => {
     if (projectId === undefined) {
-      return;
+      return null;
     }
-    void (async () => {
-      try {
-        const fresh = await getProjectCard(projectId);
-        if (fresh !== null) {
-          updateCard((cardNow) => mergeCard(cardNow, fresh));
-        }
-      } catch {
-        // The next read or the next action refreshes again.
+    try {
+      const fresh = await getProjectCard(projectId);
+      if (!stillOpen()) {
+        return null;
       }
-    })();
-  }, [projectId, updateCard]);
+      if (fresh !== null && fresh.id === projectId) {
+        updateCard((cardNow) => mergeCard(cardNow, fresh));
+        return fresh;
+      }
+      return null;
+    } catch {
+      // The next read or the next action refreshes again.
+      return null;
+    }
+  }, [projectId, stillOpen, updateCard]);
 
   const run = useCallback(
     (pending: PendingCommand): void => {
@@ -192,8 +278,14 @@ export function useHistoryEditing(
 
       if (pending.kind === 'add') {
         setAdding(true);
-      } else {
+      } else if (pending.kind === 'correct') {
         setEdit((current) =>
+          current !== null && current.entryId === pending.entryId
+            ? { ...current, phase: { kind: 'saving' } }
+            : current,
+        );
+      } else {
+        setDeletion((current) =>
           current !== null && current.entryId === pending.entryId
             ? { ...current, phase: { kind: 'saving' } }
             : current,
@@ -202,6 +294,128 @@ export function useHistoryEditing(
 
       void (async () => {
         try {
+          if (pending.kind === 'delete') {
+            const outcome = await deleteHistoryEntry(
+              projectId,
+              pending.entryId,
+              pending.baseVersion,
+              pending.key,
+            );
+            if (!stillCurrent(target, attempt)) {
+              return;
+            }
+            switch (outcome.result) {
+              case 'saved': {
+                applyDeletion(outcome.currentCard);
+                uncertainDeletes.current.delete(pending.entryId);
+                setFailure(null);
+                setDeletion(null);
+                setDeleteNotice(null);
+                setExpanded((current) => current.filter((id) => id !== pending.entryId));
+                setDeleteFocus({
+                  kind: 'next',
+                  deletedId: pending.entryId,
+                  remainingIds: outcome.currentCard.history.map((entry) => entry.id),
+                });
+                announce('Usunięto wpis');
+                return;
+              }
+              case 'conflict': {
+                uncertainDeletes.current.delete(pending.entryId);
+                setFailure(null);
+                setDeletion(null);
+                if (stillOpen()) {
+                  updateCard((cardNow) => applyHistoryEffect(cardNow, outcome.current));
+                }
+                refresh();
+                setDeleteNotice({
+                  kind: 'conflict',
+                  message: DELETE_CONFLICT_MESSAGE,
+                  entryId: pending.entryId,
+                  current: outcome.current,
+                });
+                announce(DELETE_CONFLICT_MESSAGE);
+                return;
+              }
+              case 'idempotency-conflict': {
+                uncertainDeletes.current.delete(pending.entryId);
+                setDeletion((current) =>
+                  current !== null && current.entryId === pending.entryId
+                    ? {
+                        ...current,
+                        command: null,
+                        phase: {
+                          kind: 'failed',
+                          message: DELETE_KEY_CONFLICT_MESSAGE,
+                          retryable: false,
+                        },
+                      }
+                    : current,
+                );
+                announce('Nie usunięto wpisu historii.');
+                return;
+              }
+              case 'rejected': {
+                uncertainDeletes.current.delete(pending.entryId);
+                setDeletion((current) =>
+                  current !== null && current.entryId === pending.entryId
+                    ? {
+                        ...current,
+                        command: null,
+                        phase: {
+                          kind: 'failed',
+                          message: DELETE_REJECTED_MESSAGE,
+                          retryable: false,
+                        },
+                      }
+                    : current,
+                );
+                announce('Nie usunięto wpisu historii.');
+                return;
+              }
+              case 'entry-missing': {
+                uncertainDeletes.current.delete(pending.entryId);
+                setFailure(null);
+                setDeletion(null);
+                const fresh = await refresh();
+                if (!stillCurrent(target, attempt)) {
+                  return;
+                }
+                setDeleteNotice({
+                  kind: 'missing',
+                  message: DELETE_MISSING_MESSAGE,
+                  entryId: pending.entryId,
+                  current: null,
+                });
+                setDeleteFocus({
+                  kind: 'available',
+                  remainingIds: fresh?.history.map((entry) => entry.id) ?? [],
+                });
+                announce(DELETE_MISSING_MESSAGE);
+                return;
+              }
+              case 'missing': {
+                setDeletion((current) =>
+                  current !== null && current.entryId === pending.entryId
+                    ? {
+                        ...current,
+                        command: null,
+                        phase: { kind: 'failed', message: MISSING_MESSAGE, retryable: false },
+                      }
+                    : current,
+                );
+                announce('Nie znaleziono projektu.');
+                return;
+              }
+              case 'failed':
+              default: {
+                failWrite(pending, DELETE_FAILED_MESSAGE);
+                announce('Nie potwierdzono usunięcia wpisu historii.');
+              }
+            }
+            return;
+          }
+
           const outcome = await (async () => {
             switch (pending.kind) {
               case 'add':
@@ -299,23 +513,30 @@ export function useHistoryEditing(
               return;
             }
             case 'entry-missing': {
-              refresh();
+              const fresh = await refresh();
+              if (!stillCurrent(target, attempt)) {
+                return;
+              }
               if (pending.kind === 'correct') {
-                // The draft stays open with the failure, so the text the owner
-                // typed is not thrown away by a missing answer.
+                // A deleted or vanished entry can no longer be written. The
+                // editor closes after the fresh read, and the owner is told.
                 setEdit((current) =>
-                  current !== null && current.entryId === pending.entryId
-                    ? {
-                        ...current,
-                        command: null,
-                        phase: { kind: 'failed', message: ENTRY_MISSING_MESSAGE, retryable: false },
-                      }
-                    : current,
+                  current !== null && current.entryId === pending.entryId ? null : current,
                 );
+                setDeleteNotice({
+                  kind: 'missing',
+                  message: DELETE_MISSING_MESSAGE,
+                  entryId: pending.entryId,
+                  current: null,
+                });
+                setDeleteFocus({
+                  kind: 'available',
+                  remainingIds: fresh?.history.map((entry) => entry.id) ?? [],
+                });
               } else {
                 setAddError(ENTRY_MISSING_MESSAGE);
               }
-              announce('Nie znaleziono wpisu historii.');
+              announce(DELETE_MISSING_MESSAGE);
               return;
             }
             case 'missing': {
@@ -342,16 +563,20 @@ export function useHistoryEditing(
             }
           }
         } catch (error) {
+          if (!stillCurrent(target, attempt)) {
+            return;
+          }
           if (isUnauthorized(error)) {
             session.requireLogin(returnTo);
             return;
           }
-          if (!stillCurrent(target, attempt)) {
-            return;
-          }
           setAdding(false);
-          failWrite(pending, messageFor(pending));
-          announce('Nie potwierdzono zapisu wpisu historii.');
+          failWrite(pending, pending.kind === 'delete' ? DELETE_FAILED_MESSAGE : messageFor(pending));
+          announce(
+            pending.kind === 'delete'
+              ? 'Nie potwierdzono usunięcia wpisu historii.'
+              : 'Nie potwierdzono zapisu wpisu historii.',
+          );
         }
       })();
 
@@ -363,17 +588,42 @@ export function useHistoryEditing(
       function failWrite(command: PendingCommand, message: string): void {
         if (command.kind === 'add') {
           setAddError(message);
-        } else {
+        } else if (command.kind === 'correct') {
           setEdit((current) =>
             current !== null && current.entryId === command.entryId
               ? { ...current, phase: { kind: 'failed', message, retryable: true } }
               : current,
           );
+        } else {
+          const key: HistoryCommandKey = {
+            key: command.key,
+            fingerprint: historyDeletionFingerprint(command.entryId, command.baseVersion),
+          };
+          uncertainDeletes.current.set(command.entryId, key);
+          setDeletion((current) =>
+            current !== null && current.entryId === command.entryId
+              ? { ...current, command: key, phase: { kind: 'failed', message, retryable: true } }
+              : current,
+          );
         }
-        setFailure({ message, pending: command });
+        if (command.kind !== 'delete') {
+          setFailure({ message, pending: command });
+        }
       }
     },
-    [announce, applyAnswer, lock, projectId, refresh, returnTo, session, stillCurrent, updateCard],
+    [
+      announce,
+      applyAnswer,
+      applyDeletion,
+      lock,
+      projectId,
+      refresh,
+      returnTo,
+      session,
+      stillCurrent,
+      stillOpen,
+      updateCard,
+    ],
   );
 
   const addChange = useCallback((text: string): void => {
@@ -408,6 +658,9 @@ export function useHistoryEditing(
 
   const beginEdit = useCallback(
     (entry: ProjectHistoryEntryView): void => {
+      if (deletion !== null && deletion.entryId === entry.id) {
+        return;
+      }
       setEdit({
         entryId: entry.id,
         text: entry.text,
@@ -421,7 +674,7 @@ export function useHistoryEditing(
         reference: null,
       });
     },
-    [],
+    [deletion],
   );
 
   const editChange = useCallback((text: string): void => {
@@ -447,6 +700,9 @@ export function useHistoryEditing(
     if (current === null || current.phase.kind === 'saving' || projectId === undefined) {
       return;
     }
+    if (deletion !== null && deletion.entryId === current.entryId && deletion.phase.kind === 'saving') {
+      return;
+    }
     const error = historyTextError(current.text);
     if (error !== null) {
       setEdit({ ...current, error });
@@ -467,7 +723,7 @@ export function useHistoryEditing(
       text: normalizeHistoryText(current.text),
       baseVersion,
     });
-  }, [edit, projectId, run]);
+  }, [deletion, edit, projectId, run]);
 
   const keepServer = useCallback((): void => {
     const current = edit;
@@ -522,6 +778,84 @@ export function useHistoryEditing(
     );
   }, [edit]);
 
+  const beginDelete = useCallback(
+    (entry: ProjectHistoryEntryView): void => {
+      if (edit !== null && edit.entryId === entry.id) {
+        return;
+      }
+      if (deletion !== null && deletion.phase.kind === 'saving') {
+        return;
+      }
+      const fingerprint = historyDeletionFingerprint(entry.id, entry.version);
+      const uncertain = uncertainDeletes.current.get(entry.id);
+      const command =
+        uncertain !== undefined && uncertain.fingerprint === fingerprint ? uncertain : null;
+      setDeleteNotice(null);
+      setDeletion({
+        entryId: entry.id,
+        text: entry.text,
+        author: entry.author,
+        createdAt: entry.createdAt,
+        lastCorrection: entry.lastCorrection,
+        baseVersion: entry.version,
+        phase: { kind: 'confirming' },
+        command,
+      });
+    },
+    [deletion, edit],
+  );
+
+  const deleteCancel = useCallback((): void => {
+    setDeletion((current) => {
+      if (current === null || current.phase.kind === 'saving') {
+        return current;
+      }
+      setDeleteFocus({ kind: 'trash', entryId: current.entryId });
+      return null;
+    });
+  }, []);
+
+  const deleteSubmit = useCallback((): void => {
+    const current = deletion;
+    if (current === null || current.phase.kind === 'saving' || projectId === undefined) {
+      return;
+    }
+    if (edit !== null && edit.entryId === current.entryId) {
+      return;
+    }
+    const fingerprint = historyDeletionFingerprint(current.entryId, current.baseVersion);
+    const uncertain = uncertainDeletes.current.get(current.entryId);
+    const command =
+      current.command !== null && current.command.fingerprint === fingerprint
+        ? current.command
+        : uncertain !== undefined && uncertain.fingerprint === fingerprint
+          ? uncertain
+          : { key: newIdempotencyKey(), fingerprint };
+    setDeletion({ ...current, command, phase: { kind: 'saving' } });
+    run({
+      kind: 'delete',
+      key: command.key,
+      entryId: current.entryId,
+      baseVersion: current.baseVersion,
+    });
+  }, [deletion, edit, projectId, run]);
+
+  const retryDelete = useCallback((): void => {
+    const current = deletion;
+    if (current === null || current.phase.kind !== 'failed' || !current.phase.retryable) {
+      return;
+    }
+    if (current.command === null) {
+      return;
+    }
+    run({
+      kind: 'delete',
+      key: current.command.key,
+      entryId: current.entryId,
+      baseVersion: current.baseVersion,
+    });
+  }, [deletion, run]);
+
   const toggleOriginal = useCallback((entryId: string): void => {
     setExpanded((current) =>
       current.includes(entryId) ? current.filter((id) => id !== entryId) : [...current, entryId],
@@ -551,6 +885,15 @@ export function useHistoryEditing(
     keepServer,
     saveMine,
     editOnNewer,
+    deletion,
+    beginDelete,
+    deleteCancel,
+    deleteSubmit,
+    retryDelete,
+    deleteNotice,
+    dismissDeleteNotice: () => setDeleteNotice(null),
+    deleteFocus,
+    consumeDeleteFocus: () => setDeleteFocus(null),
     expanded: new Set(expanded),
     toggleOriginal,
     failure,
@@ -567,7 +910,13 @@ function attemptTarget(pending: PendingCommand): string {
 
 /** The failure sentence for one command's technical failure. */
 function messageFor(pending: PendingCommand): string {
-  return pending.kind === 'add' ? ADD_FAILED_MESSAGE : CORRECT_FAILED_MESSAGE;
+  if (pending.kind === 'add') {
+    return ADD_FAILED_MESSAGE;
+  }
+  if (pending.kind === 'delete') {
+    return DELETE_FAILED_MESSAGE;
+  }
+  return CORRECT_FAILED_MESSAGE;
 }
 
 /** The count sentence a confirmed append announces, in S-003's wording. */

@@ -249,6 +249,11 @@ export function applyServerValue(
  * `mergeHistory`, so a field answer can never roll either back.
  */
 export function mergeCard(current: ProjectCardView, incoming: ProjectCardView): ProjectCardView {
+  // A late answer from another project must never rewrite this card's identity
+  // or fold that project's fields, steps or history into the open view.
+  if (current.id !== incoming.id) {
+    return current;
+  }
   let merged: ProjectCardView = { ...current, id: incoming.id };
   const fields = ['name', 'description', 'currentState', 'plan', 'details', 'status'] as const;
   for (const field of fields) {

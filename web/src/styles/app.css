@@ -192,6 +192,20 @@ html.dark .pm-btn--primary:hover {
   background: var(--pm-surface-2);
 }
 
+.pm-btn--danger {
+  background: var(--pm-danger-soft);
+  color: var(--pm-danger);
+}
+
+.pm-btn--danger:hover {
+  background: color-mix(in oklch, var(--pm-danger-soft) 82%, var(--pm-danger));
+}
+
+.pm-btn--danger[aria-disabled='true'] {
+  background: var(--pm-danger-soft);
+  color: var(--pm-danger);
+}
+
 .pm-btn[aria-disabled='true'] {
   cursor: default;
 }
@@ -2341,7 +2355,15 @@ select.pm-input {
   }
 }
 
-.pm-history__correct {
+.pm-history__actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: start;
+  gap: 2px;
+}
+
+.pm-history__correct,
+.pm-history__delete {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
@@ -2351,16 +2373,38 @@ select.pm-input {
   color: var(--pm-text-2);
 }
 
-.pm-history__correct:hover {
+.pm-history__correct:hover,
+.pm-history__delete:hover {
   background: var(--pm-surface);
   color: var(--pm-text);
 }
 
+.pm-history__delete:hover {
+  color: var(--pm-danger);
+}
+
 @media (min-width: 768px) {
-  .pm-history__correct {
+  .pm-history__correct,
+  .pm-history__delete {
     min-width: 40px;
     min-height: 40px;
   }
+}
+
+.pm-history__delete-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-history__delete-question {
+  margin: 0;
+  font-size: 14px;
+  color: var(--pm-text);
 }
 
 .pm-history__text {

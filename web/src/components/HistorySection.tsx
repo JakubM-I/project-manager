@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { AlertTriangle, Check, Pencil, Sparkles } from 'lucide-react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
+import { AlertTriangle, Check, Pencil, Sparkles, Trash2 } from 'lucide-react';
 import type { HistoryAuthor, ProjectCardView, ProjectHistoryEntryView } from '../api';
 import { formatUpdatedAt } from '../format';
 import { OwnerTag } from './OwnerTag';
@@ -282,20 +282,133 @@ function HistoryEntryEditor({
   );
 }
 
-/** One history entry: its header, its content or editor, and its correction action. */
+/** In-row confirmation of one deletion, using the editor's place and actions. */
+function HistoryDeleteConfirm({
+  editing,
+}: {
+  editing: HistoryEditing;
+}) {
+  const deletion = editing.deletion;
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    cancelRef.current?.focus();
+  }, [deletion?.entryId]);
+
+  if (deletion === null) {
+    return null;
+  }
+
+  const saving = deletion.phase.kind === 'saving';
+  const time = formatUpdatedAt(deletion.createdAt);
+  const author = deletion.author;
+
+  return (
+    <div
+      className="pm-history__editor"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          editing.deleteCancel();
+        }
+      }}
+    >
+      <p className="pm-history__text">{deletion.text}</p>
+      <p className="pm-history__delete-meta">
+        <HistoryAuthorTag author={author} compact />
+        {time !== null && (
+          <time className="pm-history__time pm-num" dateTime={deletion.createdAt}>
+            {time}
+          </time>
+        )}
+      </p>
+      <p className="pm-history__delete-question">Usunąć ten wpis z historii?</p>
+      {deletion.phase.kind === 'failed' && (
+        <p className="pm-history__editor-error" role="alert">
+          {deletion.phase.message}
+        </p>
+      )}
+      <div className="pm-history__editor-actions">
+        {deletion.phase.kind === 'failed' && deletion.phase.retryable && (
+          <button
+            type="button"
+            className="pm-btn pm-btn--secondary pm-focus pm-press"
+            onClick={editing.retryDelete}
+          >
+            Ponów
+          </button>
+        )}
+        <button
+          ref={cancelRef}
+          type="button"
+          className="pm-btn pm-btn--secondary pm-focus pm-press"
+          aria-disabled={saving}
+          onClick={saving ? undefined : editing.deleteCancel}
+        >
+          Anuluj
+        </button>
+        <button
+          type="button"
+          className="pm-btn pm-btn--danger pm-focus pm-press"
+          aria-disabled={saving}
+          onClick={saving ? undefined : editing.deleteSubmit}
+        >
+          {saving ? 'Usuwanie…' : 'Usuń wpis'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The newer content shown after a deletion conflict. */
+function HistoryDeleteConflict({
+  current,
+}: {
+  current: ProjectHistoryEntryView;
+}) {
+  const time = formatUpdatedAt(current.lastCorrection?.createdAt ?? current.createdAt);
+  const author = current.lastCorrection?.author ?? current.author;
+  return (
+    <div className="pm-history__conflict" role="alert">
+      <p className="pm-history__conflict-text">
+        Wpis zmienił się. Usunięcie nie zostało zapisane. Potwierdź usunięcie ponownie na aktualnej
+        wersji.
+      </p>
+      <div className="pm-history__conflict-card">
+        <p className="pm-history__conflict-label">
+          <span>Aktualna treść</span>
+          <HistoryAuthorTag author={author} compact />
+          {time !== null && (
+            <time dateTime={current.lastCorrection?.createdAt ?? current.createdAt}>{time}</time>
+          )}
+        </p>
+        <p>{current.text}</p>
+      </div>
+    </div>
+  );
+}
+
+/** One history entry: its header, its content or editor, and its row actions. */
 function HistoryEntryRow({
   entry,
   editing,
   expanded,
+  trashRefs,
 }: {
   entry: ProjectHistoryEntryView;
   editing: HistoryEditing;
   expanded: boolean;
+  trashRefs: MutableRefObject<Map<string, HTMLButtonElement>>;
 }) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const isEditing = editing.edit?.entryId === entry.id;
+  const isDeleting = editing.deletion?.entryId === entry.id;
   const anyEditing = editing.edit !== null;
   const corrected = isCorrected(entry);
+  const conflictNotice =
+    editing.deleteNotice?.kind === 'conflict' && editing.deleteNotice.entryId === entry.id
+      ? editing.deleteNotice
+      : null;
 
   // A closed editor returns focus to the row's own "Koryguj" button, so a
   // keyboard never drops to the top of the document after saving or cancelling.
@@ -303,11 +416,11 @@ function HistoryEntryRow({
   // instead of being pulled back to this row.
   const wasEditing = useRef(isEditing);
   useEffect(() => {
-    if (wasEditing.current && !isEditing && !anyEditing) {
+    if (wasEditing.current && !isEditing && !anyEditing && !isDeleting) {
       triggerRef.current?.focus();
     }
     wasEditing.current = isEditing;
-  }, [isEditing, anyEditing]);
+  }, [isEditing, anyEditing, isDeleting]);
 
   return (
     <li className="pm-history__entry">
@@ -326,6 +439,8 @@ function HistoryEntryRow({
 
         {isEditing ? (
           <HistoryEntryEditor entry={entry} editing={editing} />
+        ) : isDeleting ? (
+          <HistoryDeleteConfirm editing={editing} />
         ) : (
           <>
             <p className="pm-history__text">{entry.text}</p>
@@ -335,20 +450,41 @@ function HistoryEntryRow({
                 <s>{entry.originalText}</s>
               </p>
             )}
+            {conflictNotice !== null && conflictNotice.current !== null && (
+              <HistoryDeleteConflict current={conflictNotice.current} />
+            )}
           </>
         )}
       </div>
 
-      {!isEditing && (
-        <button
-          ref={triggerRef}
-          type="button"
-          className="pm-history__correct pm-focus pm-press"
-          aria-label="Koryguj wpis"
-          onClick={() => editing.beginEdit(entry)}
-        >
-          <Pencil size={15} strokeWidth={1.5} aria-hidden="true" />
-        </button>
+      {!isEditing && !isDeleting && (
+        <div className="pm-history__actions">
+          <button
+            ref={triggerRef}
+            type="button"
+            className="pm-history__correct pm-focus pm-press"
+            aria-label="Koryguj wpis"
+            onClick={() => editing.beginEdit(entry)}
+          >
+            <Pencil size={15} strokeWidth={1.5} aria-hidden="true" />
+          </button>
+          <button
+            ref={(node) => {
+              if (node === null) {
+                trashRefs.current.delete(entry.id);
+              } else {
+                trashRefs.current.set(entry.id, node);
+              }
+            }}
+            type="button"
+            className="pm-history__delete pm-focus pm-press"
+            aria-label="Usuń wpis"
+            title="Usuń wpis"
+            onClick={() => editing.beginDelete(entry)}
+          >
+            <Trash2 size={15} strokeWidth={1.5} aria-hidden="true" />
+          </button>
+        </div>
       )}
     </li>
   );
@@ -367,6 +503,46 @@ export interface HistorySectionProps {
  * field when a write is not confirmed, so the same text can be retried.
  */
 export function HistorySection({ card, editing }: HistorySectionProps) {
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const trashRefs = useRef(new Map<string, HTMLButtonElement>());
+  const previousOrder = useRef<readonly string[]>([]);
+
+  useEffect(() => {
+    if (editing.deletion !== null) {
+      previousOrder.current = card.history.map((entry) => entry.id);
+    }
+  }, [card.history, editing.deletion]);
+
+  useEffect(() => {
+    const focus = editing.deleteFocus;
+    if (focus === null) {
+      return;
+    }
+    const remaining = card.history.map((entry) => entry.id);
+    if (focus.kind === 'trash') {
+      trashRefs.current.get(focus.entryId)?.focus();
+    } else if (focus.kind === 'add' || remaining.length === 0) {
+      composerRef.current?.focus();
+    } else if (focus.kind === 'next') {
+      const previous = previousOrder.current;
+      const index = previous.indexOf(focus.deletedId);
+      const nextId = remaining[index] ?? remaining[index - 1] ?? remaining[0];
+      if (nextId === undefined) {
+        composerRef.current?.focus();
+      } else {
+        trashRefs.current.get(nextId)?.focus();
+      }
+    } else {
+      const available = focus.remainingIds[0] ?? remaining[0];
+      if (available === undefined) {
+        composerRef.current?.focus();
+      } else {
+        trashRefs.current.get(available)?.focus();
+      }
+    }
+    editing.consumeDeleteFocus();
+  }, [card.history, editing]);
+
   return (
     <div className="pm-history">
       <h2 id="hist-h" className="pm-section__title">
@@ -383,6 +559,7 @@ export function HistorySection({ card, editing }: HistorySectionProps) {
         <label className="pm-history__composer-field">
           <span className="pm-sr-only">Nowy wpis w historii</span>
           <textarea
+            ref={composerRef}
             className="pm-history__composer-input"
             rows={2}
             placeholder="Co się zmieniło? Wynik, decyzja, blokada…"
@@ -432,6 +609,12 @@ export function HistorySection({ card, editing }: HistorySectionProps) {
         )}
       </form>
 
+      {editing.deleteNotice?.kind === 'missing' && (
+        <p className="pm-history__editor-error" role="alert">
+          {editing.deleteNotice.message}
+        </p>
+      )}
+
       {card.history.length === 0 ? (
         <div className="pm-inline-notice">
           <p className="pm-inline-notice__title">Brak zapisanych aktualizacji</p>
@@ -447,6 +630,7 @@ export function HistorySection({ card, editing }: HistorySectionProps) {
               entry={entry}
               editing={editing}
               expanded={editing.expanded.has(entry.id)}
+              trashRefs={trashRefs}
             />
           ))}
         </ol>
