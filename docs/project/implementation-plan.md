@@ -175,7 +175,7 @@ Task Delivery Register:
 - [M-005-TASK-006](../tasks/M-005-agent-integration/M-005-TASK-006-existing-project-context.md) — aktualizacja opisu, planu i dodawanie brakujących kroków do istniejącej karty przez MCP (AC-025); depends on: M-005-TASK-001; status: accepted
 - [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) — usuwanie pojedynczego wpisu historii z panelu właściciela; depends on: M-005-TASK-006; status: accepted
 - [M-005-TASK-007](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md) — atomowa rejestracja projektu z historią, zbiorcze uzupełnianie historii, daty wydarzeń i skrócenie instrukcji MCP ([decyzje właściciela](../mcp-registration-improvements.md)); depends on: M-005-TASK-002; status: accepted
-- M-005-TASK-003 — konfiguracja i odbiór Claude Code na docelowym MCP; depends on: M-005-TASK-007; status: planned
+- M-005-TASK-003 — konfiguracja i odbiór Claude Code na docelowym MCP; depends on: M-005-TASK-007; status: accepted (DL-080)
 - M-005-TASK-004 — konfiguracja i odbiór Cursor na docelowym MCP; depends on: M-005-TASK-007; status: planned
 - M-005-TASK-005 — rzeczywisty projekt i świeże sesje Codexa, końcowy odbiór; depends on: M-005-TASK-003, M-005-TASK-004; status: planned
 - Completion rule: poprawki zaakceptowane przez `cc-task-verify`, wdrożone na Zimie, zgodność klientów udokumentowana i AC-014 przyjęte przez właściciela. Żadna otwarta implikacja nie blokuje odbioru.

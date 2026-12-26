@@ -28,7 +28,7 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Prepare M-005-TASK-003 with `cc-task-spec`. Production 220fff3 and migration 012 verified (DL-079).
+- Next action: Prepare M-005-TASK-004 (Cursor) with `cc-task-spec` after owner acceptance of Claude Code (DL-080).
 - Blockers: Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
@@ -54,6 +54,7 @@ related:
 
 ## Recent Updates
 
+- 2026-12-26 - M-005-TASK-003 accepted by owner after production checks in Claude Code (DL-080).
 - 2026-12-26 - Zima production 220fff3 verified with 13 tools and schema 012 (DL-079).
 - 2026-12-26 - M-005-TASK-007 revision 5 accepted after Safari review (DL-078).
 - 2026-12-26 - M-005-TASK-007 revision 5 recorded one acceptance per native proposal in both clients. Display confirmation and device checks pending (DL-076).

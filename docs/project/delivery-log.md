@@ -1030,3 +1030,15 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: client verification
 - Impact and action: M-005 in-progress. Owner updates existing Claude client.
 - Next action: cc-task-spec M-005-TASK-003.
+
+## DL-080 - M-005-TASK-003 / owner acceptance
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-26
+- Verification evidence: Owner confirmed Claude Code was updated, connected to the [production MCP](zima-production.md) and tried several operations. Owner explicitly closed the task.
+- Delivery decision: accept existing Claude Code setup by owner decision.
+- Deviations: no separate implementation contract. Individual production operations were unspecified. DL-079 used a separate client credential.
+- Downstream implications: M-005 in-progress
+- Impact and action: Claude Code prerequisite for M-005-TASK-005 satisfied. Cursor and final acceptance remain.
+- Next action: cc-task-spec M-005-TASK-004.
