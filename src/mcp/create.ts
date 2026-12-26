@@ -3,6 +3,7 @@ import type { SqliteDatabase } from '../db/database.js';
 import {
   fingerprintMcpCreateProjectInput,
   readMcpCreateProjectInput,
+  type CreateProjectHistoryEntry,
   type CreateProjectStep,
   type McpCreateKind,
   type McpCreateProjectInput,
@@ -16,6 +17,7 @@ import {
   CreateConfirmationRepository,
   type CreateConfirmationRecord,
 } from './create-confirmations.js';
+import { formMessageSize, FORM_MESSAGE_MAX_BYTES } from './form-size.js';
 import { projectCardAnswer, type McpProjectCardAnswer } from './read.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
 
@@ -54,6 +56,10 @@ export interface CreateForm {
   readonly plan: string | null;
   /** Every milestone the new card will start with, in the order it will show. */
   readonly steps: readonly CreateProjectStep[];
+  /** Every history entry the new card will start with, in the order it will keep. */
+  readonly history: readonly CreateProjectHistoryEntry[];
+  /** The owner's stated reason for a registration without history, or `null`. */
+  readonly historyUnavailableReason: string | null;
 }
 
 export type CreateAnswer =
@@ -66,6 +72,8 @@ export type CreateAnswer =
       readonly source: { readonly id: string; readonly name: string } | null;
       readonly snapshot: unknown;
       readonly currentCard: McpProjectCardAnswer;
+      /** The history entries this create wrote, in the order it wrote them. */
+      readonly historyEntryIds: readonly string[];
       readonly author: HistoryActor | { readonly type: 'owner' | 'agent' | null; readonly id: string; readonly name: string | null };
       readonly binding: {
         readonly state: 'not_bound';
@@ -80,11 +88,21 @@ export type CreateAnswer =
         | 'missing_kind'
         | 'missing_status'
         | 'missing_current_state'
+        | 'missing_history'
         | 'possible_duplicate'
         | 'truncated_candidates'
         | 'unknown_source'
         | 'candidates_changed';
       readonly detail: string;
+      /**
+       * What the caller does next, in one sentence.
+       *
+       * A clarification that names no action leaves the agent guessing, so a
+       * missing part of the registration always carries the concrete next step
+       * that settles it — for the history that is the source check and the two
+       * accepted ways of answering it.
+       */
+      readonly next?: string;
       readonly candidates?: readonly ProjectSearchMatch[];
       readonly truncated?: boolean;
       readonly totalMatches?: number;
@@ -175,6 +193,19 @@ function decisionPayload(
       : {
           steps: create.input.steps.map((step) => [step.text, step.state] as const),
         }),
+    // The history and the reason for its absence are part of the same decision:
+    // the form that showed the entries can never create a card with other ones.
+    // A proposal without either keeps the payload it had before they existed.
+    ...(create.input.history.length === 0
+      ? {}
+      : {
+          history: create.input.history.map(
+            (entry) => [entry.text, entry.occurredAt] as const,
+          ),
+        }),
+    ...(create.input.historyUnavailableReason === null
+      ? {}
+      : { historyUnavailableReason: create.input.historyUnavailableReason }),
   };
 }
 
@@ -196,6 +227,11 @@ function formOf(
     links: [...create.input.links],
     plan: create.input.plan,
     steps: create.input.steps.map((step) => ({ text: step.text, state: step.state })),
+    history: create.input.history.map((entry) => ({
+      text: entry.text,
+      occurredAt: entry.occurredAt,
+    })),
+    historyUnavailableReason: create.input.historyUnavailableReason,
   };
 }
 
@@ -230,9 +266,30 @@ function createdAnswer(
     source: card.source,
     snapshot,
     currentCard: projectCardAnswer(card),
+    historyEntryIds: storedHistoryEntryIds(snapshot),
     author: actorOf(client),
     binding: bindingNotice(),
   };
+}
+
+/**
+ * The ordered entry ids the stored create wrote.
+ *
+ * The answer names the entries this create stored, never the entries the card
+ * holds later: a replay after a correction or a deletion still answers the ids the
+ * first call produced. A snapshot written before the create carried history has no
+ * key, and the answer states the empty list that create stored, because the answer
+ * always names the ids this create wrote.
+ */
+function storedHistoryEntryIds(snapshot: unknown): readonly string[] {
+  if (typeof snapshot !== 'object' || snapshot === null) {
+    return [];
+  }
+  const raw = (snapshot as Record<string, unknown>)['historyEntryIds'];
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw.filter((id): id is string => typeof id === 'string' && id.length > 0);
 }
 
 function replayIfStored(
@@ -320,7 +377,10 @@ function inspectProposal(
   return { source, candidates: search.matches };
 }
 
-export function readCreateRequest(raw: unknown): NormalizedCreate | CreateAnswer {
+export function readCreateRequest(
+  raw: unknown,
+  nowMs: number = Date.now(),
+): NormalizedCreate | CreateAnswer {
   if (!isPlainObject(raw)) {
     return { outcome: 'invalid_input', detail: 'the create arguments must be an object' };
   }
@@ -331,7 +391,7 @@ export function readCreateRequest(raw: unknown): NormalizedCreate | CreateAnswer
       detail: 'idempotencyKey must be 1 to 128 characters of letters, digits, "_" or "-"',
     };
   }
-  const parsed = readMcpCreateProjectInput(raw);
+  const parsed = readMcpCreateProjectInput(raw, nowMs);
   if (!parsed.ok) {
     if (
       parsed.gap === 'missing_name' ||
@@ -344,6 +404,39 @@ export function readCreateRequest(raw: unknown): NormalizedCreate | CreateAnswer
     return { outcome: 'invalid_input', detail: parsed.detail };
   }
   return { operation: CREATE_PROJECT_MCP_OPERATION, idempotencyKey, input: parsed.input };
+}
+
+/**
+ * The history one registration must carry, or the clarification it needs first.
+ *
+ * A registration of an ongoing project names either its entries or the owner's
+ * explicit reason that there are no sources. Neither is something a form can
+ * settle, because the owner would be accepting a card with a gap the agent left,
+ * so the answer asks for the missing part before any form opens. An idea keeps
+ * the history optional, and an empty list is not the same statement as the reason:
+ * only the reason is an accepted exception.
+ *
+ * The answer names the next step as well as the reason, so a client that reads
+ * only the short fields still knows to check the sources and to answer with one of
+ * the two accepted variants.
+ */
+export function missingRegistrationHistory(
+  create: NormalizedCreate,
+): CreateAnswer | undefined {
+  if (create.input.kind !== 'ongoing') {
+    return undefined;
+  }
+  if (create.input.history.length > 0 || create.input.historyUnavailableReason !== null) {
+    return undefined;
+  }
+  return {
+    outcome: 'needs_clarification',
+    reason: 'missing_history',
+    detail:
+      'registering an ongoing project needs its history: pass history entries ordered from the oldest, or historyUnavailableReason when there are no sources the owner accepts',
+    next:
+      'Check the available local sources (README, documentation, plan, status, Git history and real results) and call create_project again with history entries ordered from the oldest, each with its occurredAt when the date is known; when there are no usable sources, send historyUnavailableReason with the owner\'s stated reason instead. Do not open a form until one of the two is supplied.',
+  };
 }
 
 export function beginCreate(
@@ -359,6 +452,14 @@ export function beginCreate(
   const replayed = replayIfStored(deps, live, create);
   if (replayed !== undefined) {
     return replayed;
+  }
+
+  // A durable replay is answered first, so an ongoing registration stored before
+  // this version still answers with its card. Only a new command must carry the
+  // history the owner decided.
+  const missingHistory = missingRegistrationHistory(create);
+  if (missingHistory !== undefined) {
+    return missingHistory;
   }
 
   const inspected = inspectProposal(deps, create);
@@ -549,6 +650,14 @@ function commitConfirmed(
       };
     }
 
+    // The accepted form already named the history, so a proposal that lost it can
+    // never be committed through that decision.
+    const missingHistory = missingRegistrationHistory(create);
+    if (missingHistory !== undefined) {
+      closeConfirmation(deps, confirmation, 'invalid', nowMs);
+      return missingHistory;
+    }
+
     const inspected = inspectProposal(deps, create);
     if ('outcome' in inspected) {
       closeConfirmation(deps, confirmation, 'invalid', nowMs);
@@ -567,6 +676,7 @@ function commitConfirmed(
         links: create.input.links,
         plan: create.input.plan,
         steps: create.input.steps,
+        history: create.input.history,
       },
     );
     if (written.result === 'conflict') {

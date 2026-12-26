@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-20
+updated: 2026-12-26
 sources:
   - https://www.magicpath.ai/files/481890422722015232
 related:
@@ -174,6 +174,8 @@ Open Questions:
 - Brak.
 
 ### S-003 - Karta projektu
+
+**M-005-TASK-007.** W istniejącym miejscu daty wiersza historii pokazujemy datę wydarzenia lub zastępczo zapisu, najnowsze u góry. Ta sama data identyfikuje wpis przy usuwaniu. Czas korekty pozostaje czasem korekty. Obowiązuje obecny układ VR-005 i VR-006.
 
 Purpose:
 

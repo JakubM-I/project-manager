@@ -17,6 +17,7 @@ import {
   applyHistoryEffect,
   historyCorrectionFingerprint,
   historyDeletionFingerprint,
+  historyEntryTime,
   historyTextError,
   normalizeHistoryText,
   type HistoryCommandKey,
@@ -83,7 +84,8 @@ export interface HistoryDelete {
   readonly entryId: string;
   readonly text: string;
   readonly author: ProjectHistoryEntryView['author'];
-  readonly createdAt: string;
+  /** The instant the row is dated by: the event, else the recording. */
+  readonly shownAt: string;
   readonly lastCorrection: ProjectHistoryEntryView['lastCorrection'];
   readonly baseVersion: number;
   readonly phase: HistoryDeletePhase;
@@ -795,7 +797,9 @@ export function useHistoryEditing(
         entryId: entry.id,
         text: entry.text,
         author: entry.author,
-        createdAt: entry.createdAt,
+        // The confirmation shows the same date the row shows, so the owner
+        // recognises the entry by the moment it describes.
+        shownAt: historyEntryTime(entry),
         lastCorrection: entry.lastCorrection,
         baseVersion: entry.version,
         phase: { kind: 'confirming' },

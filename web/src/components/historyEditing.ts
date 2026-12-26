@@ -103,17 +103,33 @@ export function authorLabel(author: HistoryAuthor): string {
 }
 
 /**
+ * The instant one entry is ordered and dated by: its event, else its recording.
+ *
+ * The rule matches the server's, so a refresh never reorders what is shown.
+ */
+export function historyEntryTime(entry: {
+  readonly occurredAt: string | null;
+  readonly createdAt: string;
+}): string {
+  return entry.occurredAt ?? entry.createdAt;
+}
+
+/**
  * The order the history is displayed in.
  *
- * Newest first by creation time, with the stable id resolving a tie — the same
- * rule the server applies, so a refresh never reorders what is already shown.
+ * Newest event first: an entry is placed by the moment it describes, and an entry
+ * without an event date keeps its recording time as that moment. The stable id
+ * resolves a tie, which is the same rule the server applies, so a refresh never
+ * reorders what is already shown.
  */
 export function sortHistory(
   entries: readonly ProjectHistoryEntryView[],
 ): ProjectHistoryEntryView[] {
   return [...entries].sort((left, right) => {
-    if (left.createdAt !== right.createdAt) {
-      return left.createdAt < right.createdAt ? 1 : -1;
+    const leftTime = historyEntryTime(left);
+    const rightTime = historyEntryTime(right);
+    if (leftTime !== rightTime) {
+      return leftTime < rightTime ? 1 : -1;
     }
     if (left.id === right.id) {
       return 0;

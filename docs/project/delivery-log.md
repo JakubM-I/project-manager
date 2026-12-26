@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-24
+updated: 2026-12-26
 related:
   - docs/project/implementation-plan.md
 ---
@@ -874,3 +874,147 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: applied
 - Impact and action: M-005 remains in-progress. Deploy accepted owner history deletion to production Zima with verified pre-migration snapshot, migration 011 and post-update snapshot before M-005-TASK-003/004. The owner may correct the real project history after rollout.
 - Next action: accepted checkpoint on dev; production rollout with owner, then `cc-task-spec` for M-005-TASK-003.
+
+## DL-067 - M-005-TASK-007 / revision 1
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-26
+- Verification evidence: npm run typecheck and npm run build passed. npm test with loopback after Codex regression updates: 388/392 passed. [Verification record](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-result--m-005-task-007--revision-1). Full runtime, client, visual and isolated Zima checks pending.
+- Delivery decision: R1-A reject a supplied whitespace-only historyUnavailableReason even alongside entries (create-request.ts:492). R1-B supply actionable next for missing_history (create.ts:418). R1-C preserve absence of historyEntryIds in legacy replay snapshots (repository.ts:520–566). R1-D remove the claim that card creation is autonomous in bound active/planned projects (server.ts:510). Reproduce with npm test in create.test.ts and guidance.test.ts.
+- Deviations: no separate Cursor report. Required migration list extended by 012 in src/db/migrations.ts. Initial loopback restriction resolved for test run.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. Client acceptance 003/004 awaits corrected registration and verification. Keep original scope, Codex owns test updates and repeat verification.
+- Next action: owner approval for R1-A–D, then cc-task-spec for revision 2.
+
+## DL-068 - M-005-TASK-007 / revision 2
+
+- Milestone: M-005
+- Outcome: ready-for-cursor
+- Date: 2026-12-26
+- Verification evidence: owner approved DL-067 R1-A–D. Checked working sources and four existing regression assertions against [revision 2](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#revision-2--poprawki-po-dl-067).
+- Delivery decision: restrict corrections to explicit blank reason, missing_history next, legacy snapshot shape and creation consent guidance. Original A–E remain applicable.
+- Deviations: none.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 depend on accepted TASK-007 and rollout. Codex owns regression and remaining runtime evidence.
+- Next action: Cursor implements revision 2, then Codex runs cc-task-verify.
+
+## DL-069 - M-005-TASK-007 / revision 2
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-26
+- Verification evidence: [R2 review](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-result--m-005-task-007--revision-2). Typecheck, build, 23/23 targeted tests and initial 392/392 npm test with loopback passed. Extended npm test 396/399. Four proposal reorder checks passed. Native, visual, isolated Zima and full A–E evidence incomplete.
+- Delivery decision: R1-A–D resolved. R2-A reject U+0000 anywhere in create and group history text before forms (create-request.ts and history-request.ts). Both parsers accepted it, group confirmation failed SQLite CHECK with zero entries. R2-B distinguish Warsaw 02:30 +02 and +01 on 2024-10-27 in both MCP forms (event-date.ts, create-tools.ts, write-tools.ts). Identical messages for distinct instants require visible UTC offset and full time precision. Repeat create.test.ts and write.test.ts plus full plan.
+- Deviations: no separate Cursor report. Codex added tests. Local HTTP restriction resolved for Vitest.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 wait for TASK-007 acceptance and rollout. No production changes.
+- Next action: owner approval for R2-A/B in original A–E scope before cc-task-spec revision 3.
+
+## DL-070 - M-005-TASK-007 / revision 3
+
+- Milestone: M-005
+- Outcome: ready-for-cursor
+- Date: 2026-12-26
+- Verification evidence: owner approved DL-069 R2-A/B. Checked both history readers and both MCP form consumers of formatOwnerDateTime against [revision 3](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#revision-3--poprawki-po-dl-069).
+- Delivery decision: restrict corrections to early NUL rejection and distinct Warsaw event times with offset and precision. Preserve R1-A–D and A–E.
+- Deviations: none.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 await TASK-007 acceptance and rollout. Codex retains the complete verification plan.
+- Next action: Cursor implementation and handoff, then cc-task-verify revision 3.
+
+## DL-071 - M-005-TASK-007 / revision 3
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-26
+- Verification evidence: [Revision 3 review](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-result--m-005-task-007--revision-3). R1 and DL-069 regressions passed, 69/69 targeted and 2/2 new handler probes (NUL positions, DST, precision, 16384/16385 UTF-8). Typecheck, build and diff check passed. npm test with loopback 401/402. Full A–E runtime, visual, native and isolated Zima evidence pending.
+- Delivery decision: R3-A src/projects/event-date.ts:246 renders 1969-12-31T23:59:59.999Z as 00:59:59.0-1 in Warsaw. Preserve .999 and correct pre-epoch fractions in both forms. R3-B src/projects/history-request.ts:100 extends NUL rejection to single append and correction, changing validation frozen by R2-A. Retain the former single-entry rules and restrict new validation to initial and group entries. Repeat create.test.ts, write.test.ts and compare individual commands with HEAD.
+- Deviations: no separate Cursor report or isolated R2 commit. Codex added regression coverage. No release or checkpoint.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 depend on accepted TASK-007 and rollout. Codex owns remaining acceptance evidence.
+- Next action: owner approval for R3-A/B before cc-task-spec revision 4.
+
+## DL-072 - M-005-TASK-007 / revision 4
+
+- Milestone: M-005
+- Outcome: ready-for-cursor
+- Date: 2026-12-26
+- Verification evidence: owner approved DL-071 R3-A/B in the proposed scope. Checked formatOwnerDateTime and readHistoryText callers against [revision 4](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#revision-4--poprawki-po-dl-071).
+- Delivery decision: restrict work to event-date.ts and history-request.ts. Preserve pre-epoch fractions and original single-entry validation while retaining NUL rejection in both lists.
+- Deviations: none.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 await TASK-007 acceptance and rollout. Codex retains full A–E verification.
+- Next action: Cursor implementation and handoff, then cc-task-verify revision 4.
+
+## DL-073 - M-005-TASK-007 / revision 4
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-26
+- Verification evidence: [Revision 4 review](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-result--m-005-task-007--revision-4). Typecheck, build and diff check passed. 72/72 targeted, 18/18 baseline command comparisons, both forms across epoch, DST, NUL and byte limits passed. npm test 402/402 before extra capability coverage, 402/403 afterwards. Synthetic 011→012 restore, HTTP/MCP, rollback, concurrent acceptance, replay after deletion and Chrome history checks passed. Full VR, native client, phone, restart and isolated Zima evidence pending.
+- Delivery decision: R3-A/B resolved. R4-A (E) src/mcp/server.ts:508 unconditionally advertises get_context_challenge and read_project_context in initialize even though connect() lists only search_projects and read_project_card. Gate that guidance on actual context tool availability. Keep it in the 4- and 13-tool variants. Reproduce with node_modules/.bin/vitest run src/mcp/server.test.ts (16/17), then repeat guidance, full suite and remaining A–E plan.
+- Deviations: no separate Cursor report. Pre-existing guidance issue within original E, outside narrow revision 4 source allowance. Codex added coverage. No release or checkpoint.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 await TASK-007 acceptance and rollout. Codex owns remaining checks with owner-provided sessions, phone and isolated Zima.
+- Next action: owner approval for R4-A before cc-task-spec revision 5.
+
+## DL-074 - M-005-TASK-007 / revision 5
+
+- Milestone: M-005
+- Outcome: ready-for-cursor
+- Date: 2026-12-26
+- Verification evidence: owner approved DL-073 R4-A. Checked the unconditional initialize instruction and the context registration guard in src/mcp/server.ts against [revision 5](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#revision-5--poprawka-po-dl-073).
+- Delivery decision: restrict work to matching context guidance to registered tools in server.ts. Preserve the 2/4/13 tool lists, existing authorization and A–E.
+- Deviations: none.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 await acceptance and rollout of TASK-007. Codex retains the complete verification plan, including outstanding DL-073 evidence.
+- Next action: Cursor implementation and handoff, then cc-task-verify revision 5.
+
+## DL-075 - M-005-TASK-007 / revision 5
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-26
+- Verification evidence: [Revision 5 review](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-result--m-005-task-007--revision-5). R4-A passed. node_modules/.bin/vitest run src/mcp/server.test.ts src/mcp/guidance.test.ts 23/23 with 2/4/13 tools and four partial registries. Full instructions 3703/4096, prefix 512. npm run typecheck, npm run build, git diff --check and npm test with loopback passed (411/411 in 29 files). Local .local-data/verification/m005-task007-r5/ matrix.mjs and visual.mjs: true 011 ongoing replay, migrated backup, fresh schema tests, both protocols, controlled rollback, retry in new process, token swap, expiry, concurrent confirmation, keyboard correction/deletion and eight Chrome viewport/theme runs with zero axe violations. See task for exact scope and limits.
+- Delivery decision: local R4-A passed. Task completion still requires phone Safari, default native Codex and Claude Code forms, visual reference comparison and isolated Zima HTTPS snapshot/restart proof. No code change requested.
+- Deviations: no separate Cursor report or R4 commit. Prior task working tree identified using DL-073/074. Codex added regression coverage. No checkpoint, rollout or production writes.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 depend on accepted TASK-007 and rollout. Owner supplies interactive decisions, phone and isolated test administration. Codex owns test setup, fixtures, visual and remaining runtime verification.
+- Next action: arrange the owner-assisted window after local checks, then resume cc-task-verify on revision 5.
+
+## DL-076 - M-005-TASK-007 / revision 5 — native sessions
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-26
+- Verification evidence: [Native trials](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-continuation--revision-5-native-clients-dl-076). Local .local-data/verification/m005-task007-r5/native-{codex,claude}-{card,limit}.json: four accepted and consumed decisions, one per proposal. Each client stored 3 initial and 6 grouped entries. Claude resumed the call with requestState. Separate synthetic databases, calibrated 16384-byte group fixture.
+- Delivery decision: server evidence for one decision and complete writes obtained. Last item visibility and actual UI prompt count await owner confirmation.
+- Deviations: synthetic list expanded by local fixture before MCP processing. No native screen capture or production access.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 await TASK-007 acceptance and rollout. DL-075 environment checks remain open.
+- Next action: owner confirms visible list endings and decision count, then phone Safari and isolated Zima with Codex.
+
+## DL-077 - M-005-TASK-007 / revision 5 — Zima and visual references
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-26
+- Verification evidence: [Zima and visual references](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-continuation--revision-5-zima-and-visual-references-dl-077). HTTPS start, restart and restore passed with matching SQL reports. Compared desktop and phone history against VR-005/006.
+- Delivery decision: isolated Zima trial passed.
+- Deviations: adjusted file permissions in the verification image after initial startup failure.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-003 and TASK-004 await acceptance and rollout.
+- Next action: owner confirmed both end markers in both clients. Owner confirmed one decision per operation in both clients. Phone Safari light history reviewed on both screenshots. Dark history pending.
+
+## DL-078 - M-005-TASK-007 / revision 5 — acceptance
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-26
+- Verification evidence: [Safari and acceptance](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md#verification-outcome--revision-5-safari-and-acceptance-dl-078). IMG_7209.png completes phone review in both themes. DL-075–077 cover automated checks, native decisions and isolated restore.
+- Delivery decision: accepted revision 5.
+- Deviations: phone review used static HTML. Interactive coverage in Chrome.
+- Downstream implications: deployment required
+- Impact and action: M-005 in-progress. Target MCP trials require migration 012 and updated server.
+- Next action: cc-task-spec M-005-TASK-003.

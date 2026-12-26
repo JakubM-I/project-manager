@@ -9,6 +9,7 @@ import {
   type ServerContext,
 } from '@modelcontextprotocol/server';
 import type { ProjectStatus } from '../projects/project.js';
+import { formatOwnerDateTime } from '../projects/event-date.js';
 import type { LinkAction } from '../projects/link-request.js';
 import type { WriteAnswer, WriteDependencies, WriteForm, WriteOperation } from './write.js';
 import {
@@ -18,10 +19,12 @@ import {
   resumeWrite,
 } from './write.js';
 import type { AuthenticatedMcpClient } from './tokens.js';
+import { formMessageFits, formMessageSize, FORM_MESSAGE_MAX_BYTES } from './form-size.js';
 import { closeMismatchedCreateConfirmation, type CreateDependencies } from './create.js';
 
 export const GET_WRITE_CHALLENGE_TOOL_NAME = 'get_write_challenge';
 export const APPEND_HISTORY_TOOL_NAME = 'append_history_entry';
+export const APPEND_HISTORY_ENTRIES_TOOL_NAME = 'append_history_entries';
 export const UPDATE_CURRENT_STATE_TOOL_NAME = 'update_current_state';
 export const COMPLETE_STEP_TOOL_NAME = 'complete_project_step';
 export const SET_PROJECT_STATUS_TOOL_NAME = 'set_project_status';
@@ -87,6 +90,7 @@ const STATUS_LABELS: Record<ProjectStatus, string> = {
 /** The operation in the words the owner uses, never the tool name. */
 const OPERATION_LABELS: Record<WriteOperation, string> = {
   append_history: 'Dopisz wpis historii',
+  append_history_entries: 'Dopisz wpisy historii',
   update_current_state: 'Zmień bieżący stan',
   complete_step: 'Oznacz krok jako wykonany',
   set_project_status: 'Zmień status projektu',
@@ -145,6 +149,28 @@ function stepText(value: unknown): string {
   return quoted(value);
 }
 
+/** The Polish plural form of one history count. */
+function historyCountLabel(total: number): string {
+  const lastDigit = total % 10;
+  const lastTwo = total % 100;
+  const few = lastDigit >= 2 && lastDigit <= 4 && (lastTwo < 12 || lastTwo > 14);
+  return few ? 'wpisy' : 'wpisów';
+}
+
+/**
+ * One entry as the owner reads it: its date in the owner's zone, then its text.
+ *
+ * An entry without an event date says so, so the owner is never shown a date the
+ * write does not carry.
+ */
+function historyEntryLabel(entry: { readonly text: string; readonly occurredAt: string | null }): string {
+  const when =
+    entry.occurredAt === null
+      ? 'czas zapisu'
+      : (formatOwnerDateTime(entry.occurredAt) ?? entry.occurredAt);
+  return `[${when}] ${entry.text}`;
+}
+
 /**
  * The single description of the exact write the owner is asked to decide.
  *
@@ -161,6 +187,15 @@ function confirmationMessage(form: WriteForm): string {
 
   if (form.operation === 'append_history') {
     lines.push(`Proponowany wpis historii: ${quoted(form.proposedValue)}.`);
+  } else if (form.operation === 'append_history_entries') {
+    // The owner accepts the whole group at once, so the count, every entry in its
+    // order and the date each one will carry are all named here.
+    const entries = form.historyEntries;
+    lines.push(`Proponowane wpisy historii: ${entries.length} ${historyCountLabel(entries.length)}.`);
+    entries.forEach((entry, position) => {
+      lines.push(`${position + 1}. ${historyEntryLabel(entry)}`);
+    });
+    lines.push('Zatwierdzenie obejmuje całą tę listę; żaden wpis nie jest zatwierdzany osobno.');
   } else if (form.operation === 'update_current_state') {
     lines.push(`Bieżący stan teraz: ${quoted(form.currentValue)}.`);
     lines.push(`Proponowany bieżący stan: ${quoted(form.proposedValue)}.`);
@@ -363,7 +398,7 @@ export async function handleWriteTool(options: {
       });
     }
 
-    const parsed = readWriteRequest(options.operation, options.rawArguments);
+    const parsed = readWriteRequest(options.operation, options.rawArguments, options.deps.now());
     if ('outcome' in parsed) {
       // The arguments break a domain rule. The form is closed first, so the
       // original proposal cannot be accepted through it afterwards.
@@ -390,6 +425,7 @@ export async function handleWriteTool(options: {
       linkAction: null,
       linkTarget: null,
       linkList: [],
+      historyEntries: [],
       context: null,
     };
     const decision = readDecision(options.ctx, scope);
@@ -398,7 +434,7 @@ export async function handleWriteTool(options: {
     );
   }
 
-  const parsed = readWriteRequest(options.operation, options.rawArguments);
+  const parsed = readWriteRequest(options.operation, options.rawArguments, options.deps.now());
   if ('outcome' in parsed) {
     // A new call with invalid arguments creates no form and changes nothing.
     return toolResult(parsed);
@@ -407,6 +443,19 @@ export async function handleWriteTool(options: {
   const started = beginWrite(options.deps, options.client, parsed);
   if (started.outcome !== 'confirmation_required') {
     return toolResult(started);
+  }
+  // A group of history entries is measured before the form opens: the whole
+  // message must reach the owner, so an over-long group is refused with its size
+  // instead of being truncated or split into extra decisions.
+  if (started.form.historyEntries.length > 0) {
+    const message = confirmationMessage(started.form);
+    if (!formMessageFits(message)) {
+      options.deps.confirmations.decide(started.confirmationId, 'invalid', options.deps.now());
+      return toolResult({
+        outcome: 'invalid_input',
+        detail: `the form message would be ${formMessageSize(message)} UTF-8 bytes, above the ${FORM_MESSAGE_MAX_BYTES}-byte budget; describe the events more briefly and propose again, because nothing was opened or written`,
+      });
+    }
   }
   return openForm(options, started);
 }

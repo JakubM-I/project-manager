@@ -25,6 +25,8 @@ describe('MCP create input', () => {
     expect(idea).toEqual({
       ok: true,
       input: {
+        history: [],
+        historyUnavailableReason: null,
         name: 'Pomysł',
         kind: 'idea',
         status: 'planned',
@@ -106,6 +108,8 @@ describe('MCP create input', () => {
     expect(withPlan).toEqual({
       ok: true,
       input: {
+        history: [],
+        historyUnavailableReason: null,
         name: 'Kurs',
         kind: 'ongoing',
         status: 'active',

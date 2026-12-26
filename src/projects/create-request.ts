@@ -7,6 +7,8 @@ import {
   type ProjectStatus,
 } from './project.js';
 import { readProjectLink } from './field-request.js';
+import { readEventDate, type EventDateFailure } from './event-date.js';
+import { HISTORY_TEXT_MAX_CHARACTERS } from './history.js';
 import { isStepState, type StepState } from './step.js';
 import { readStepTextValue } from './step-request.js';
 
@@ -176,6 +178,15 @@ export type McpCreateInputGap =
   | 'missing_current_state'
   | 'invalid_input';
 
+/**
+ * The optional reason a registration names when it has no history to propose.
+ *
+ * It is the owner's explicit exception, not the agent's summary: the form shows it
+ * as the stated reason the card starts without entries, and it is stored nowhere
+ * else.
+ */
+export const HISTORY_UNAVAILABLE_REASON_MAX_CHARACTERS = 500;
+
 export interface McpCreateProjectInput extends CreateProjectInput {
   readonly kind: McpCreateKind;
   readonly sourceProjectId: string | null;
@@ -205,6 +216,28 @@ export interface McpCreateProjectInput extends CreateProjectInput {
    * holds any malformed entry refuses the whole proposal instead of dropping it.
    */
   readonly steps: readonly CreateProjectStep[];
+  /**
+   * The ordered entries the new card starts with.
+   *
+   * One entry is one event, kept in the order it was written and stored with its
+   * own stable id. An absent list and an empty list are the same card with no
+   * entries, so an older request without the field keeps its exact meaning.
+   */
+  readonly history: readonly CreateProjectHistoryEntry[];
+  /**
+   * The explicit reason the owner accepts a registration without history.
+   *
+   * It is `null` when the proposal carries entries, and it is the only way a
+   * registration of an ongoing project may name no entries at all.
+   */
+  readonly historyUnavailableReason: string | null;
+}
+
+/** One history entry a create stores: its text and its event date, if it has one. */
+export interface CreateProjectHistoryEntry {
+  readonly text: string;
+  /** The event as an ISO 8601 UTC string, or `null` when the entry has no date. */
+  readonly occurredAt: string | null;
 }
 
 /** One milestone a create stores: its text and the state it starts in. */
@@ -228,11 +261,16 @@ const MCP_ACCEPTED_FIELDS = new Set([
   'links',
   'plan',
   'steps',
+  'history',
+  'historyUnavailableReason',
   'idempotencyKey',
 ]);
 
 /** Keys one proposed step accepts; anything else is a malformed proposal. */
 const ACCEPTED_STEP_KEYS = new Set(['text', 'state']);
+
+/** Keys one proposed history entry accepts; anything else is malformed. */
+const ACCEPTED_HISTORY_KEYS = new Set(['text', 'occurredAt']);
 
 function isMcpCreateKind(value: unknown): value is McpCreateKind {
   return typeof value === 'string' && (MCP_CREATE_KINDS as readonly string[]).includes(value);
@@ -368,14 +406,144 @@ function readInitialSteps(value: unknown): readonly CreateProjectStep[] | typeof
 }
 
 /**
+ * Reads one proposed history entry.
+ *
+ * The text follows the shared rule of a single append, so a create stores exactly
+ * the entries the history composer would accept. The event date is read by the
+ * shared rule as well: an absent value is the documented absence, and a value
+ * that names no real moment, carries no zone or lies in the future refuses the
+ * whole proposal instead of being dropped or corrected.
+ */
+function readCreateHistoryEntry(value: unknown, nowMs: number): CreateProjectHistoryEntry | typeof INVALID {
+  if (!isPlainObject(value)) {
+    return INVALID;
+  }
+  if (Object.keys(value).some((key) => !ACCEPTED_HISTORY_KEYS.has(key))) {
+    return INVALID;
+  }
+  const text = readHistoryTextValue(value['text']);
+  if (text === undefined) {
+    return INVALID;
+  }
+  const occurredAt = readEventDate(value['occurredAt'], nowMs);
+  if (!occurredAt.ok) {
+    return INVALID;
+  }
+  return { text, occurredAt: occurredAt.occurredAt };
+}
+
+/**
+ * Reads one entry's text with the shared history rule: trimmed, non-empty, bounded.
+ *
+ * A NUL character anywhere in the text refuses the entry, because SQLite binds a
+ * JS string through a NUL-terminated buffer: the stored row would be cut at that
+ * byte and no longer match the text the owner accepted. The whole entry is
+ * refused rather than stripped or shortened.
+ */
+function readHistoryTextValue(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !isWellFormedText(value) || value.includes('\u0000')) {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  const characters = characterCount(trimmed);
+  if (characters < 1 || characters > HISTORY_TEXT_MAX_CHARACTERS) {
+    return undefined;
+  }
+  return trimmed;
+}
+
+/**
+ * Reads the optional ordered list of entries of a new card.
+ *
+ * An absent list and an empty list are the same proposal, and the order is kept
+ * exactly as written: it is the order the form shows and the order the create
+ * fingerprint names. Nothing is merged, split or reordered, and one malformed
+ * entry refuses the whole proposal.
+ */
+function readInitialHistory(
+  value: unknown,
+  nowMs: number,
+): readonly CreateProjectHistoryEntry[] | typeof INVALID {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return INVALID;
+  }
+  const entries: CreateProjectHistoryEntry[] = [];
+  for (const entry of value) {
+    const parsed = readCreateHistoryEntry(entry, nowMs);
+    if (parsed === INVALID) {
+      return INVALID;
+    }
+    entries.push(parsed);
+  }
+  return entries;
+}
+
+/**
+ * Reads the optional explicit reason for a registration without history.
+ *
+ * Only an absent field is the documented absence. A field that is present but
+ * trims to nothing is refused rather than read as absence: the owner's exception
+ * is the sentence the form shows, so an empty one would let a registration pass
+ * the history rule without saying anything the owner could accept. A present
+ * value must be well-formed text within its own short limit, so the reason stays
+ * a sentence rather than a second description.
+ */
+function readHistoryUnavailableReason(value: unknown): string | null | typeof INVALID {
+  if (value === undefined) {
+    return null;
+  }
+  if (typeof value !== 'string' || !isWellFormedText(value)) {
+    return INVALID;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return INVALID;
+  }
+  if (characterCount(trimmed) > HISTORY_UNAVAILABLE_REASON_MAX_CHARACTERS) {
+    return INVALID;
+  }
+  return trimmed;
+}
+
+/**
+ * The sentence one refused event date answers with.
+ *
+ * The gap is `invalid_input` either way; the detail names the rule so the agent
+ * can correct the one value instead of the whole proposal.
+ */
+function eventDateDetail(failure: EventDateFailure): string {
+  switch (failure) {
+    case 'missing_zone':
+      return 'occurredAt with a time needs an explicit zone: end it with Z or an offset such as +02:00';
+    case 'future_day':
+      return 'occurredAt may not name a day after today in Europe/Warsaw';
+    case 'invalid_calendar':
+      return 'occurredAt must name a real calendar day and a real time';
+    default:
+      return 'occurredAt must be YYYY-MM-DD or a full ISO instant such as 2026-12-20T09:30:00Z';
+  }
+}
+
+/**
  * Validates one MCP create proposal.
  *
  * The shared name, status, description and current-state rules stay the same as
  * the panel. An idea without a status becomes `planned`. An ongoing project
  * must name a valid status and a non-empty current state. Missing or unclear
  * required data is a distinguishable gap, not a write.
+ *
+ * A registration of an ongoing project also carries its history: either at least
+ * one entry, or the owner's explicit reason that there are no sources. Neither is
+ * a gap the form can settle, so it answers `missing_history` before any form.
+ * An idea keeps the history optional, and a reason for an idea is refused because
+ * it describes an exception only an ongoing registration can need.
+ *
+ * `nowMs` is the server's clock, used only to refuse an event date in the future.
  */
-export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
+export function readMcpCreateProjectInput(body: unknown, nowMs: number = Date.now()): McpCreateProjectRead {
   if (!isPlainObject(body)) {
     return { ok: false, gap: 'invalid_input', detail: 'the create arguments must be an object' };
   }
@@ -495,6 +663,39 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
     };
   }
 
+  const history = readInitialHistory(body['history'], nowMs);
+  if (history === INVALID) {
+    // A refused event date names its own rule; a refused entry names the text one.
+    const detail = refusedHistoryDetail(body['history'], nowMs);
+    return { ok: false, gap: 'invalid_input', detail };
+  }
+
+  const historyUnavailableReason = readHistoryUnavailableReason(body['historyUnavailableReason']);
+  if (historyUnavailableReason === INVALID) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail:
+        body['historyUnavailableReason'] === undefined
+          ? 'historyUnavailableReason must be text'
+          : `a supplied historyUnavailableReason must be non-blank text within ${HISTORY_UNAVAILABLE_REASON_MAX_CHARACTERS} characters after trimming; omit the field instead of sending an empty reason`,
+    };
+  }
+  if (kind === 'idea' && historyUnavailableReason !== null) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail: 'historyUnavailableReason describes a registration without sources; an idea does not name it',
+    };
+  }
+  if (history.length > 0 && historyUnavailableReason !== null) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail: 'historyUnavailableReason and history entries describe different cards; name only one of them',
+    };
+  }
+
   return {
     ok: true,
     input: {
@@ -508,8 +709,31 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
       links,
       plan,
       steps,
+      history,
+      historyUnavailableReason,
     },
   };
+}
+
+/**
+ * The sentence one refused history list answers with.
+ *
+ * The whole list is checked before this runs, so a present but malformed date can
+ * be named as such while every other refusal keeps the shared text rule.
+ */
+function refusedHistoryDetail(value: unknown, nowMs: number): string {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (!isPlainObject(entry) || Object.keys(entry).some((key) => !ACCEPTED_HISTORY_KEYS.has(key))) {
+        continue;
+      }
+      const date = readEventDate(entry['occurredAt'], nowMs);
+      if (!date.ok) {
+        return eventDateDetail(date.failure);
+      }
+    }
+  }
+  return `history must be a list of entries, each with a non-empty text within ${HISTORY_TEXT_MAX_CHARACTERS} characters and an optional occurredAt`;
 }
 
 /**
@@ -519,10 +743,11 @@ export function readMcpCreateProjectInput(body: unknown): McpCreateProjectRead {
  * version still matches. The MCP digest names the kind, the source and the
  * agreed candidate set as well as the shared create fields.
  *
- * The initial links, plan and steps are appended in their exact order when the
+ * The initial links, plan, steps, history and the stated reason for a
+ * registration without history are appended in their exact order when the
  * proposal carries any. A proposal without links keeps the digest it had before
- * links existed, and a proposal without a plan or steps keeps the digest it had
- * before those fields existed, so an older request stored under a key still
+ * links existed, and a proposal without a plan, steps or history keeps the digest
+ * it had before those fields existed, so an older request stored under a key still
  * replays under that same key.
  */
 export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): string {
@@ -541,6 +766,12 @@ export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): 
     ...(input.steps.length === 0
       ? []
       : [['steps', input.steps.map((step) => [step.text, step.state] as const)] as const]),
+    ...(input.history.length === 0
+      ? []
+      : [['history', input.history.map((entry) => [entry.text, entry.occurredAt] as const)] as const]),
+    ...(input.historyUnavailableReason === null
+      ? []
+      : [['historyUnavailableReason', input.historyUnavailableReason] as const]),
   ]);
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

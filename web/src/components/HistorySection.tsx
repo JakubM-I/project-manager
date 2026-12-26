@@ -7,6 +7,7 @@ import {
   HISTORY_TEXT_MAX_CHARACTERS,
   authorLabel,
   countCharacters,
+  historyEntryTime,
   isCorrected,
 } from './historyEditing';
 import type { HistoryEditPhase, HistoryEditing } from './useHistoryEditing';
@@ -62,7 +63,9 @@ function EntryMeta({
   expanded: boolean;
   onToggleOriginal: () => void;
 }) {
-  const time = formatUpdatedAt(entry.createdAt);
+  // The row is dated by the event it describes; an entry without an event date
+  // keeps its recording time as that moment, so the row never shows no time.
+  const time = formatUpdatedAt(historyEntryTime(entry));
   return (
     <div className="pm-history__meta">
       <span
@@ -75,7 +78,7 @@ function EntryMeta({
         {authorLabel(entry.author)}
       </span>
       {time !== null && (
-        <time className="pm-history__time pm-num" dateTime={entry.createdAt}>
+        <time className="pm-history__time pm-num" dateTime={historyEntryTime(entry)}>
           {time}
         </time>
       )}
@@ -300,7 +303,7 @@ function HistoryDeleteConfirm({
   }
 
   const saving = deletion.phase.kind === 'saving';
-  const time = formatUpdatedAt(deletion.createdAt);
+  const time = formatUpdatedAt(deletion.shownAt);
   const author = deletion.author;
 
   return (
@@ -317,7 +320,7 @@ function HistoryDeleteConfirm({
       <p className="pm-history__delete-meta">
         <HistoryAuthorTag author={author} compact />
         {time !== null && (
-          <time className="pm-history__time pm-num" dateTime={deletion.createdAt}>
+          <time className="pm-history__time pm-num" dateTime={deletion.shownAt}>
             {time}
           </time>
         )}

@@ -11,6 +11,7 @@ import type { SqliteDatabase } from '../db/database.js';
 export const CHALLENGE_PURPOSES = [
   'read_context',
   'append_history',
+  'append_history_entries',
   'update_current_state',
   'complete_step',
   'set_project_status',

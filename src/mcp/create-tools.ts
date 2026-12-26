@@ -8,6 +8,8 @@ import {
   type RequestStateCodec,
   type ServerContext,
 } from '@modelcontextprotocol/server';
+import { formatOwnerDateTime } from '../projects/event-date.js';
+import type { CreateProjectHistoryEntry } from '../projects/create-request.js';
 import type { ProjectStatus } from '../projects/project.js';
 import type { StepState } from '../projects/step.js';
 import {
@@ -20,7 +22,9 @@ import {
   type CreateForm,
 } from './create.js';
 import type { AuthenticatedMcpClient } from './tokens.js';
+import { formMessageFits, formMessageSize, FORM_MESSAGE_MAX_BYTES } from './form-size.js';
 import { closeMismatchedConfirmation, type WriteDependencies } from './write.js';
+import type { WriteOperation } from './write.js';
 import {
   WRITE_DECISION_ACCEPT,
   WRITE_DECISION_DECLINE,
@@ -41,13 +45,7 @@ export type PendingDecisionState =
   | PendingCreateState
   | {
       readonly confirmationId: string;
-      readonly operation:
-        | 'append_history'
-        | 'update_current_state'
-        | 'complete_step'
-        | 'set_project_status'
-        | 'change_project_link'
-        | 'update_project_context';
+      readonly operation: WriteOperation;
       readonly expiresAtMs: number;
     };
 
@@ -98,7 +96,16 @@ function stepLabel(state: StepState): string {
   return STEP_STATE_LABELS[state];
 }
 
-function confirmationMessage(form: CreateForm): string {
+/**
+ * The form message of one create proposal.
+ *
+ * The owner decides the whole card from this text, so every stored value is
+ * named exactly as it will be stored, in the order the card will keep. The
+ * history entries are listed one by one with their own date in the owner's zone,
+ * or with the sentence that the entry carries no date, because the decision
+ * covers the entries as a group.
+ */
+export function createConfirmationMessage(form: CreateForm): string {
   const lines: string[] = [
     form.distinct
       ? 'Project Manager: prośba o decyzję właściciela. Operacja: Utwórz odrębny projekt.'
@@ -155,12 +162,44 @@ function confirmationMessage(form: CreateForm): string {
     lines.push('Kroki nowej karty: brak.');
   }
 
+  // The history is the part the owner accepts as a group: the count, then every
+  // entry numbered with its own date. An entry without a date says so instead of
+  // inventing one, and a registration without sources names the reason.
+  if (form.history.length > 0) {
+    lines.push(`Historia nowej karty: ${form.history.length} ${historyCountLabel(form.history.length)}.`);
+    form.history.forEach((entry, position) => {
+      lines.push(`${position + 1}. ${historyEntryLabel(entry)}`);
+    });
+  } else if (form.historyUnavailableReason !== null) {
+    lines.push('Historia nowej karty: brak wpisów.');
+    lines.push(`Powód braku historii: ${quoted(form.historyUnavailableReason)}.`);
+  } else {
+    lines.push('Historia nowej karty: brak.');
+  }
+
   lines.push('Nowa karta nie istnieje jeszcze i nie ma własnego ID.');
   lines.push('Powiązanie katalogu jest osobnym etapem i nie nastąpi przy tym zapisie.');
   lines.push(
     `Wybierz „${WRITE_DECISION_ACCEPT}”, żeby utworzyć dokładnie tę kartę, albo „${WRITE_DECISION_DECLINE}”, żeby jej nie tworzyć. Bez jawnego wyboru nic nie zostanie zapisane.`,
   );
   return lines.join('\n');
+}
+
+/** The Polish plural form of one history count. */
+function historyCountLabel(total: number): string {
+  const lastDigit = total % 10;
+  const lastTwo = total % 100;
+  const few = lastDigit >= 2 && lastDigit <= 4 && (lastTwo < 12 || lastTwo > 14);
+  return few ? 'wpisy' : 'wpisów';
+}
+
+/** One entry as the owner reads it: its date in the owner's zone, then its text. */
+function historyEntryLabel(entry: CreateProjectHistoryEntry): string {
+  const when =
+    entry.occurredAt === null
+      ? 'czas zapisu'
+      : (formatOwnerDateTime(entry.occurredAt) ?? entry.occurredAt);
+  return `[${when}] ${entry.text}`;
 }
 
 function requestedSchema(): ElicitRequestFormParams['requestedSchema'] {
@@ -261,7 +300,7 @@ export async function handleCreateTool(options: {
       });
     }
 
-    const parsed = readCreateRequest(options.rawArguments);
+    const parsed = readCreateRequest(options.rawArguments, options.deps.now());
     if ('outcome' in parsed) {
       closeMismatchedCreateConfirmation(options.deps, options.client, confirmation.id);
       return toolResult({
@@ -276,7 +315,7 @@ export async function handleCreateTool(options: {
     );
   }
 
-  const parsed = readCreateRequest(options.rawArguments);
+  const parsed = readCreateRequest(options.rawArguments, options.deps.now());
   if ('outcome' in parsed) {
     return toolResult(parsed);
   }
@@ -284,6 +323,19 @@ export async function handleCreateTool(options: {
   const started = beginCreate(options.deps, options.client, parsed);
   if (started.outcome !== 'confirmation_required') {
     return toolResult(started);
+  }
+  // A proposal that carries a history is measured before the form opens: the
+  // whole message must reach the owner, so an over-long one is refused with its
+  // size instead of being truncated or split into extra decisions.
+  if (started.form.history.length > 0) {
+    const message = createConfirmationMessage(started.form);
+    if (!formMessageFits(message)) {
+      options.deps.confirmations.decide(started.confirmationId, 'invalid', options.deps.now());
+      return toolResult({
+        outcome: 'invalid_input',
+        detail: `the form message would be ${formMessageSize(message)} UTF-8 bytes, above the ${FORM_MESSAGE_MAX_BYTES}-byte budget; describe the events more briefly and propose again, because nothing was opened or written`,
+      });
+    }
   }
   return openForm(options, started);
 }
@@ -316,7 +368,7 @@ async function openForm(
   return inputRequired({
     inputRequests: {
       [CREATE_CONFIRMATION_KEY]: inputRequired.elicit({
-        message: confirmationMessage(started.form),
+        message: createConfirmationMessage(started.form),
         requestedSchema: requestedSchema(),
       }),
     },

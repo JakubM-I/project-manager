@@ -720,3 +720,16 @@ describe('migration 011', () => {
   });
 });
 
+
+describe('migration 012', () => {
+  it('upgrades 011 with a nullable event date and a separate group register', () => {
+    apply('011');
+    const columns = () => database.prepare('PRAGMA table_info(project_history_entry)').all();
+    const before = columns();
+    apply();
+    apply();
+    expect(columns()).toEqual([...before, expect.objectContaining({ name: 'occurred_at', notnull: 0 })]);
+    expect(database.prepare('SELECT * FROM project_history_group_command').all()).toEqual([]);
+    expect(database.pragma('foreign_key_check')).toEqual([]);
+  });
+});

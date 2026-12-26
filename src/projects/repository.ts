@@ -43,7 +43,8 @@ import {
   type ProjectStepView,
 } from './step.js';
 import { matchProjects, type ProjectSearchResult, type SearchableProject } from './search.js';
-import { readDeletedHistoryEntryIds, readHistory } from './history-repository.js';
+import { insertInitialHistory, readDeletedHistoryEntryIds, readHistory } from './history-repository.js';
+import type { InitialHistoryEntry } from './history-repository.js';
 import {
   appendAcceptedSteps,
   initializeStepOrder,
@@ -147,6 +148,14 @@ export interface CreateProjectRecordOptions {
    * completion command. Absent means the card starts with no steps.
    */
   readonly steps?: readonly InitialStep[];
+  /**
+   * The ordered history entries the new card starts with.
+   *
+   * They are written in the same transaction as the card, one row per event, in
+   * the given order, with the stored creation author, the one recording time and
+   * their own event dates. Absent means the card starts with no entries.
+   */
+  readonly history?: readonly InitialHistoryEntry[];
 }
 
 /** What one create command produced, in the terms the route answers with. */
@@ -168,6 +177,16 @@ export interface StoredCreateSnapshot extends Omit<ProjectView, 'steps'> {
   readonly steps: ProjectView['steps'];
   /** The milestones the create wrote, in the order it wrote them. */
   readonly stepList: readonly ProjectStepSnapshot[];
+  /**
+   * The ids of the history entries the create wrote, in the order it wrote them.
+   *
+   * A snapshot written before the create carried history has no key at all, and
+   * that absence is part of its shape: a replay repeats the answer the earlier
+   * build stored instead of answering a field that create never wrote. A snapshot
+   * written now keeps the key even when the list is empty, which is the same
+   * immutable fact — that create stored no entries.
+   */
+  readonly historyEntryIds?: readonly string[];
 }
 
 /**
@@ -505,6 +524,10 @@ function readSnapshot(snapshot: string): Omit<ProjectView, 'steps'> {
  * create stored no links, whatever the section holds now. A snapshot written
  * before plans and initial steps existed has no plan and no step list either,
  * which describes exactly that create: a card with no plan and no steps.
+ *
+ * The history entry ids follow the same rule: a snapshot written before the
+ * create carried history has no key, and the replay keeps that absence instead of
+ * answering an empty list the earlier answer never contained.
  */
 function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
   const stored = readSnapshot(snapshot);
@@ -516,8 +539,10 @@ function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
   const links = storedCreateLinks(parsed);
   const plan = storedCreatePlan(parsed);
   const stepList = storedCreateStepList(parsed);
+  const historyEntryIds = storedCreateHistoryEntryIds(parsed);
+  const historyPart = historyEntryIds === undefined ? {} : { historyEntryIds };
   if (rawSteps === undefined) {
-    return { ...stored, plan, links, steps: emptyStepSummary(), stepList };
+    return { ...stored, plan, links, steps: emptyStepSummary(), stepList, ...historyPart };
   }
   if (typeof rawSteps !== 'object' || rawSteps === null || Array.isArray(rawSteps)) {
     throw new Error('The stored create result does not match the project shape.');
@@ -551,7 +576,31 @@ function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
             },
     },
     stepList,
+    ...historyPart,
   };
+}
+
+/**
+ * The history entry ids one stored create wrote, in the order it wrote them.
+ *
+ * `undefined` means the snapshot has no key at all: it was written before the
+ * create carried history, so the replay must keep that absence rather than invent
+ * an empty list. A key that is present must be a list of non-empty ids; a list is
+ * kept exactly as stored, including an empty one, because that is what the create
+ * answered.
+ */
+function storedCreateHistoryEntryIds(parsed: unknown): readonly string[] | undefined {
+  const raw =
+    typeof parsed === 'object' && parsed !== null
+      ? (parsed as Record<string, unknown>)['historyEntryIds']
+      : undefined;
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(raw) || !raw.every((id) => typeof id === 'string' && id.length > 0)) {
+    throw new Error('The stored create result does not match the project shape.');
+  }
+  return raw as string[];
 }
 
 /**
@@ -1056,6 +1105,7 @@ export class ProjectRepository {
     const links = options?.links ?? [];
     const plan = options?.plan ?? null;
     const initialSteps = options?.steps ?? [];
+    const initialHistory = options?.history ?? [];
     const project: Omit<ProjectView, 'steps'> = {
       id,
       name: input.name,
@@ -1095,6 +1145,17 @@ export class ProjectRepository {
     // creation author and time. A done milestone also records that author and
     // time as the confirmed execution the owner accepted with the card.
     const stepList = insertInitialSteps(this.database, id, initialSteps, createdAt, author, ownerId);
+    // The initial history belongs to the same accepted create: each event becomes
+    // its own entry with its own id, the stored creation author and time and, when
+    // the proposal named one, its own event date. Nothing is merged or reordered.
+    const historyEntryIds = insertInitialHistory(
+      this.database,
+      id,
+      initialHistory,
+      createdAt,
+      author,
+      ownerId,
+    );
     // A new project's order starts at version 0, which is the same stored state
     // the migration writes for every project that existed before it.
     initializeStepOrder(this.database, id);
@@ -1107,7 +1168,7 @@ export class ProjectRepository {
         idempotencyKey,
         fingerprint,
         id,
-        JSON.stringify({ ...project, plan, links, steps: summary, stepList }),
+        JSON.stringify({ ...project, plan, links, steps: summary, stepList, historyEntryIds }),
         createdAt,
       );
 

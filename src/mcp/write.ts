@@ -19,8 +19,15 @@ import {
   readStatusCommand,
 } from '../projects/field-request.js';
 import type { HistoryActor } from '../projects/history.js';
-import { fingerprintAddHistoryEntry, readAddHistoryCommand } from '../projects/history-request.js';
-import type { ProjectHistoryRepository } from '../projects/history-repository.js';
+import type { ProjectHistoryEntryView } from '../projects/history.js';
+import {
+  fingerprintAddHistoryEntry,
+  fingerprintAppendHistoryEntries,
+  readAddHistoryCommand,
+  readAppendHistoryEntriesCommand,
+  type AppendHistoryEntriesCommand,
+} from '../projects/history-request.js';
+import type { HistoryGroupEffect, ProjectHistoryRepository } from '../projects/history-repository.js';
 import {
   computeLinkChange,
   fingerprintLinkCommand,
@@ -48,6 +55,7 @@ import {
 
 export const WRITE_OPERATIONS = [
   'append_history',
+  'append_history_entries',
   'update_current_state',
   'complete_step',
   'set_project_status',
@@ -71,6 +79,14 @@ export type NormalizedWrite =
       readonly projectId: string;
       readonly idempotencyKey: string;
       readonly text: string;
+      readonly mode: WriteMode;
+      readonly attestation: string | undefined;
+    }
+  | {
+      readonly operation: 'append_history_entries';
+      readonly projectId: string;
+      readonly idempotencyKey: string;
+      readonly history: AppendHistoryEntriesCommand;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     }
@@ -152,6 +168,22 @@ export type WriteAnswer =
       readonly operation: WriteOperation;
       readonly projectId: string;
       readonly effect: unknown;
+      readonly currentCard: McpProjectCardAnswer;
+      readonly author: HistoryActor;
+    }
+  /**
+   * A group of history entries was written as one decision.
+   *
+   * The recorded effect names the ordered ids the command wrote; the current card
+   * is a separate fresh read, so a replay repeats the first answer without
+   * describing a later correction or deletion of those entries.
+   */
+  | {
+      readonly outcome: 'applied' | 'replayed';
+      readonly operation: 'append_history_entries';
+      readonly projectId: string;
+      readonly effect: HistoryGroupEffect;
+      readonly entries: readonly ProjectHistoryEntryView[];
       readonly currentCard: McpProjectCardAnswer;
       readonly author: HistoryActor;
     }
@@ -261,6 +293,11 @@ export interface WriteForm {
   readonly linkTarget: LinkTarget | null;
   /** The exact stored link list at the time of the form. */
   readonly linkList: readonly ProjectLink[];
+  /** The ordered history entries the owner is asked to decide as one group. */
+  readonly historyEntries: readonly {
+    readonly text: string;
+    readonly occurredAt: string | null;
+  }[];
   /** The context parts the owner is asked to decide; `null` for every other operation. */
   readonly context: {
     readonly description: {
@@ -328,6 +365,8 @@ function fingerprintOf(write: NormalizedWrite): string {
   switch (write.operation) {
     case 'append_history':
       return fingerprintAddHistoryEntry(write.projectId, { text: write.text });
+    case 'append_history_entries':
+      return fingerprintAppendHistoryEntries(write.projectId, write.history);
     case 'update_current_state':
       return fingerprintFieldCommand(write.projectId, {
         field: 'currentState',
@@ -378,6 +417,14 @@ function decisionPayload(
   switch (write.operation) {
     case 'append_history':
       return { ...base, text: write.text };
+    case 'append_history_entries':
+      // The whole accepted group, in its exact order, with every event date: the
+      // form that showed these entries can never write other ones, in another
+      // order or with another date.
+      return {
+        ...base,
+        history: write.history.map((entry) => [entry.text, entry.occurredAt] as const),
+      };
     case 'update_current_state':
       return { ...base, value: write.text, expectedVersion: write.expectedVersion };
     case 'complete_step':
@@ -467,12 +514,17 @@ function cardOf(projects: ProjectRepository, projectId: string): McpProjectCardA
  * changing or removing a stored link is always the owner's explicit instruction,
  * which only the form can evidence. A proposal, a status change and every write
  * to a paused or done card need the form as well.
+ *
+ * A group of history entries always needs the form, whatever the status and the
+ * mode: the decision covers the whole list at once, so it is never taken entry by
+ * entry and never taken silently.
  */
 function needsConfirmation(write: NormalizedWrite, status: ProjectStatus): boolean {
   if (
     write.mode === 'propose' ||
     write.operation === 'set_project_status' ||
-    write.operation === 'update_project_context'
+    write.operation === 'update_project_context' ||
+    write.operation === 'append_history_entries'
   ) {
     return true;
   }
@@ -490,6 +542,8 @@ function existingCommand(
   switch (write.operation) {
     case 'append_history':
       return deps.history.findAddCommand(client.tokenId, write.idempotencyKey);
+    case 'append_history_entries':
+      return deps.history.findGroupCommand(client.tokenId, write.idempotencyKey);
     case 'update_current_state':
       return deps.projects.findFieldCommand(
         client.tokenId,
@@ -545,6 +599,43 @@ function applyWrite(
       projectId: write.projectId,
       effect: outcome.effect,
       currentCard,
+      author: actor,
+    };
+  }
+
+  if (write.operation === 'append_history_entries') {
+    // The whole group, its ordered result and its register row share the caller's
+    // transaction: a failure on any entry leaves neither that entry nor a success
+    // record behind, and an identical retry replays the stored ids.
+    const outcome = deps.history.appendEntriesInTransaction(
+      client.tokenId,
+      write.idempotencyKey,
+      fingerprint,
+      write.projectId,
+      write.history,
+      actor,
+      nowMs,
+    );
+    if (outcome.result === 'idempotency_conflict') {
+      return { outcome: 'idempotency_conflict', detail: 'this key already names a different history group' };
+    }
+    if (outcome.result === 'not_found') {
+      return { outcome: 'not_found', detail: `no project has the id "${write.projectId}"` };
+    }
+    const card = deps.projects.findCard(write.projectId);
+    if (card === undefined) {
+      return { outcome: 'not_found', detail: `no project has the id "${write.projectId}"` };
+    }
+    // The entries this command wrote, read back from the stored rows by their
+    // recorded ids, so the answer names exactly what was stored even on a replay.
+    const written = new Set(outcome.effect.entryIds);
+    return {
+      outcome: outcome.result,
+      operation: write.operation,
+      projectId: write.projectId,
+      effect: outcome.effect,
+      entries: card.history.filter((entry) => written.has(entry.id)),
+      currentCard: projectCardAnswer(card),
       author: actor,
     };
   }
@@ -1010,9 +1101,16 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
   let linkAction: LinkAction | null = null;
   let linkTarget: LinkTarget | null = null;
   let linkList: readonly ProjectLink[] = [];
+  let historyEntries: WriteForm['historyEntries'] = [];
   let context: WriteForm['context'] = null;
   if (write.operation === 'append_history') {
     proposedValue = write.text;
+  } else if (write.operation === 'append_history_entries') {
+    historyEntries = write.history.map((entry) => ({
+      text: entry.text,
+      occurredAt: entry.occurredAt,
+    }));
+    proposedValue = historyEntries;
   } else if (write.operation === 'update_current_state') {
     currentValue = card.currentState;
     proposedValue = write.text;
@@ -1087,6 +1185,7 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
     linkAction,
     linkTarget,
     linkList,
+    historyEntries,
     context,
   };
 }
@@ -1184,9 +1283,14 @@ export function readLinkCommand(raw: unknown): LinkCommand | 'invalid' {
  * Reads one write request from tool arguments.
  *
  * The project id is kept exactly as given. A blank id, a missing key or a value
- * that breaks the shared field rules is invalid input.
+ * that breaks the shared field rules is invalid input. `nowMs` is the server's
+ * clock, used only to refuse an event date in the future.
  */
-export function readWriteRequest(operation: WriteOperation, raw: unknown): NormalizedWrite | WriteAnswer {
+export function readWriteRequest(
+  operation: WriteOperation,
+  raw: unknown,
+  nowMs: number = Date.now(),
+): NormalizedWrite | WriteAnswer {
   if (!isPlainObject(raw)) {
     return { outcome: 'invalid_input', detail: 'the write arguments must be an object' };
   }
@@ -1216,6 +1320,22 @@ export function readWriteRequest(operation: WriteOperation, raw: unknown): Norma
       return { outcome: 'invalid_input', detail: 'text must be a non-empty history entry within the shared length limit' };
     }
     return { operation, projectId, idempotencyKey, text: command.text, mode, attestation };
+  }
+  if (operation === 'append_history_entries') {
+    const accepted = new Set(['projectId', 'idempotencyKey', 'mode', 'attestation', 'history']);
+    if (Object.keys(raw).some((key) => !accepted.has(key))) {
+      return { outcome: 'invalid_input', detail: 'the group append contains an unknown field' };
+    }
+    // The whole list is checked here, before any form: one malformed entry refuses
+    // the group instead of writing the rest.
+    const read = readAppendHistoryEntriesCommand(raw['history'], nowMs);
+    if (!read.ok) {
+      return {
+        outcome: 'invalid_input',
+        detail: read.reason === 'empty_list' ? read.detail : `history[${read.index}]: ${read.detail}`,
+      };
+    }
+    return { operation, projectId, idempotencyKey, history: read.command, mode, attestation };
   }
   if (operation === 'update_current_state') {
     const command = readFieldCommand('currentState', { value: raw['value'], expectedVersion: raw['expectedVersion'] });

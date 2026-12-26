@@ -10,9 +10,11 @@ import {
 } from './history.js';
 import {
   ADD_HISTORY_ENTRY_OPERATION,
+  APPEND_HISTORY_ENTRIES_OPERATION,
   CORRECT_HISTORY_ENTRY_OPERATION,
   DELETE_HISTORY_ENTRY_OPERATION,
   type AddHistoryCommand,
+  type AppendHistoryEntriesCommand,
   type CorrectHistoryCommand,
   type DeleteHistoryCommand,
 } from './history-request.js';
@@ -28,6 +30,7 @@ interface EntryRow {
   author_name: string | null;
   source: string;
   created_at: string;
+  occurred_at: string | null;
   updated_at: string | null;
 }
 
@@ -49,9 +52,15 @@ interface HistoryCommandRow {
   result_snapshot: string;
 }
 
+interface GroupCommandRow {
+  project_id: string;
+  request_fingerprint: string;
+  result_snapshot: string;
+}
+
 const SELECT_ENTRIES_SQL = `
   SELECT id, project_id, original_text, text, version, author_type, author_id,
-         author_name, source, created_at, updated_at
+         author_name, source, created_at, occurred_at, updated_at
   FROM project_history_entry
   WHERE project_id = ?
   ORDER BY created_at DESC, id ASC
@@ -59,7 +68,7 @@ const SELECT_ENTRIES_SQL = `
 
 const SELECT_ENTRY_SQL = `
   SELECT id, project_id, original_text, text, version, author_type, author_id,
-         author_name, source, created_at, updated_at
+         author_name, source, created_at, occurred_at, updated_at
   FROM project_history_entry
   WHERE project_id = ? AND id = ?
 `;
@@ -74,8 +83,8 @@ const SELECT_CORRECTIONS_SQL = `
 const INSERT_ENTRY_SQL = `
   INSERT INTO project_history_entry
     (id, project_id, original_text, text, version, author_type, author_id, author_name,
-     source, created_at, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     source, created_at, occurred_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
 const UPDATE_ENTRY_TEXT_SQL = `
@@ -101,6 +110,19 @@ const INSERT_HISTORY_COMMAND_SQL = `
     (owner_id, operation, idempotency_key, project_id, entry_id, request_fingerprint,
      result_snapshot, created_at)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+`;
+
+const SELECT_GROUP_COMMAND_SQL = `
+  SELECT project_id, request_fingerprint, result_snapshot
+  FROM project_history_group_command
+  WHERE owner_id = ? AND operation = ? AND idempotency_key = ?
+`;
+
+const INSERT_GROUP_COMMAND_SQL = `
+  INSERT INTO project_history_group_command
+    (owner_id, operation, idempotency_key, project_id, request_fingerprint,
+     result_snapshot, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?)
 `;
 
 const SELECT_PROJECT_EXISTS_SQL = 'SELECT id FROM projects WHERE id = ?';
@@ -156,6 +178,24 @@ export interface HistoryDeletionEffect {
   readonly deletedAt: string;
   readonly deletedBy: string;
 }
+
+/**
+ * The immutable effect one accepted group stored.
+ *
+ * It names exactly what that command wrote: the ordered ids of the entries it
+ * created, so a replay repeats the first answer with the same ids even after a
+ * later correction or deletion changed what the card now shows.
+ */
+export interface HistoryGroupEffect {
+  readonly projectId: string;
+  readonly entryIds: readonly string[];
+}
+
+/** One group command's answer. */
+export type HistoryGroupOutcome =
+  | { readonly result: 'applied' | 'replayed'; readonly effect: HistoryGroupEffect }
+  | { readonly result: 'idempotency_conflict' }
+  | { readonly result: 'not_found' };
 
 /** One deletion command's answer. */
 export type HistoryDeletionOutcome =
@@ -225,6 +265,9 @@ function isEntryView(value: unknown): value is ProjectHistoryEntryView {
     isAuthor(value['author']) &&
     (value['source'] === 'panel' || value['source'] === 'mcp') &&
     typeof value['createdAt'] === 'string' &&
+    // A snapshot written before event dates existed has no key, which is read as
+    // the `null` that entry stored: it has no event date of its own.
+    (value['occurredAt'] === undefined || isOptionalString(value['occurredAt'])) &&
     (lastCorrection === null || isCorrection(lastCorrection))
   );
 }
@@ -233,14 +276,16 @@ function isEntryView(value: unknown): value is ProjectHistoryEntryView {
  * Reads back the entry stored with a history command.
  *
  * Like the field snapshot, a shape that does not match means the register was
- * changed outside this code, and that must fail instead of answering success.
+ * changed outside this code, and that must fail instead of answering success. A
+ * snapshot written before event dates existed has no `occurredAt` key, which
+ * describes exactly that entry: it carries no event date.
  */
 function readHistorySnapshot(snapshot: string): ProjectHistoryEntryView {
   const parsed: unknown = JSON.parse(snapshot);
   if (!isEntryView(parsed)) {
     throw new Error('The stored history result does not match the entry shape.');
   }
-  return parsed;
+  return { ...parsed, occurredAt: parsed.occurredAt ?? null };
 }
 
 function isDeletionEffect(value: unknown): value is HistoryDeletionEffect {
@@ -263,6 +308,28 @@ function readDeletionSnapshot(snapshot: string): HistoryDeletionEffect {
   const parsed: unknown = JSON.parse(snapshot);
   if (!isDeletionEffect(parsed)) {
     throw new Error('The stored history result does not match the deletion shape.');
+  }
+  return parsed;
+}
+
+function isGroupEffect(value: unknown): value is HistoryGroupEffect {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const entryIds = value['entryIds'];
+  return (
+    typeof value['projectId'] === 'string' &&
+    value['projectId'].length > 0 &&
+    Array.isArray(entryIds) &&
+    entryIds.length > 0 &&
+    entryIds.every((id) => typeof id === 'string' && id.length > 0)
+  );
+}
+
+function readGroupSnapshot(snapshot: string): HistoryGroupEffect {
+  const parsed: unknown = JSON.parse(snapshot);
+  if (!isGroupEffect(parsed)) {
+    throw new Error('The stored history result does not match the group shape.');
   }
   return parsed;
 }
@@ -298,8 +365,71 @@ function toEntryView(row: EntryRow, corrections: readonly CorrectionRow[]): Proj
     author: toAuthor(row),
     source: row.source as HistorySource,
     createdAt: row.created_at,
+    occurredAt: row.occurred_at,
     lastCorrection: newest === undefined ? null : toCorrection(newest),
   };
+}
+
+/**
+ * One history entry a create writes together with its card.
+ *
+ * It names only what the accepted proposal said — the text and the event date, if
+ * any — and leaves the id, the version and the recording time to the insert, which
+ * is the only place those are produced.
+ */
+export interface InitialHistoryEntry {
+  readonly text: string;
+  /** The event as an ISO 8601 UTC string, or `null` when the entry has no date. */
+  readonly occurredAt: string | null;
+}
+
+/**
+ * Writes the history entries of a new card inside the create's own transaction.
+ *
+ * Each one becomes its own row with a new stable id, version 1, the stored creation
+ * author, the one recording time of the create and, when the proposal named it, its
+ * own event date. The rows are read back in the documented order, so the create
+ * stores exactly the ids the card will show.
+ *
+ * The caller runs this inside the create transaction, so a failure anywhere leaves
+ * neither the card nor a single entry behind.
+ */
+export function insertInitialHistory(
+  database: SqliteDatabase,
+  projectId: string,
+  entries: readonly InitialHistoryEntry[],
+  createdAt: string,
+  author: HistoryActor | undefined,
+  fallbackAuthorId: string,
+): string[] {
+  if (entries.length === 0) {
+    return [];
+  }
+  const authorType: HistoryAuthor['type'] = author?.type ?? (fallbackAuthorId === 'owner' ? 'owner' : 'agent');
+  const authorId = author?.id ?? fallbackAuthorId;
+  const authorName = authorType === 'agent' ? (author?.name ?? null) : null;
+  const source: HistorySource = author?.source ?? 'panel';
+  const insert = database.prepare(INSERT_ENTRY_SQL);
+  const ids: string[] = [];
+  for (const entry of entries) {
+    const entryId = randomUUID();
+    insert.run(
+      entryId,
+      projectId,
+      entry.text,
+      entry.text,
+      1,
+      authorType,
+      authorId,
+      authorName,
+      source,
+      createdAt,
+      entry.occurredAt,
+      null,
+    );
+    ids.push(entryId);
+  }
+  return ids;
 }
 
 /**
@@ -437,6 +567,9 @@ export class ProjectHistoryRepository {
           actor.name,
           actor.source,
           now,
+          // A single append describes progress that is happening now, so it
+          // carries no separate event date and reads by its recording time.
+          null,
           null,
         );
       const effect = this.entryEffect(projectId, entryId);
@@ -457,6 +590,104 @@ export class ProjectHistoryRepository {
     return apply.immediate();
   }
 
+  /** The stored fingerprint of one group command, or `undefined` when the key is unused. */
+  findGroupCommand(
+    ownerId: string,
+    idempotencyKey: string,
+  ): { readonly fingerprint: string } | undefined {
+    const existing = this.readGroupCommand(ownerId, idempotencyKey);
+    return existing === undefined ? undefined : { fingerprint: existing.request_fingerprint };
+  }
+
+  /**
+   * Writes one accepted group of entries inside the caller's transaction.
+   *
+   * Every entry becomes its own row with its own stable id, its own recording time
+   * and, when the group named one, its own event date. The rows, the group result
+   * and the register row share the caller's transaction, so a failure anywhere
+   * leaves neither a single entry nor a success record behind. An identical retry
+   * replays the stored ids; a changed group under the same key writes nothing.
+   *
+   * The caller holds the transaction: this method runs the statements, not a
+   * transaction of its own, so it can commit together with a form decision.
+   */
+  appendEntriesInTransaction(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    command: AppendHistoryEntriesCommand,
+    actor: HistoryActor,
+    nowMs: number,
+  ): HistoryGroupOutcome {
+    const existing = this.readGroupCommand(ownerId, idempotencyKey);
+    if (existing !== undefined) {
+      return this.replayGroup(existing, fingerprint);
+    }
+    if (!this.projectExists(projectId)) {
+      return { result: 'not_found' };
+    }
+
+    const now = new Date(nowMs).toISOString();
+    const insert = this.database.prepare(INSERT_ENTRY_SQL);
+    const entryIds: string[] = [];
+    for (const entry of command) {
+      const entryId = randomUUID();
+      insert.run(
+        entryId,
+        projectId,
+        entry.text,
+        entry.text,
+        1,
+        actor.type,
+        actor.id,
+        actor.name,
+        actor.source,
+        now,
+        entry.occurredAt,
+        null,
+      );
+      entryIds.push(entryId);
+    }
+
+    const effect: HistoryGroupEffect = { projectId, entryIds };
+    this.database
+      .prepare(INSERT_GROUP_COMMAND_SQL)
+      .run(ownerId, APPEND_HISTORY_ENTRIES_OPERATION, idempotencyKey, projectId, fingerprint, JSON.stringify(effect), now);
+
+    return { result: 'applied', effect };
+  }
+
+  /**
+   * Writes one accepted group in its own transaction.
+   *
+   * The panel never writes a group; this entry point exists so the shared service
+   * can be called and checked on its own, and it uses exactly the write the MCP
+   * tool runs inside its form's transaction.
+   */
+  appendEntries(
+    ownerId: string,
+    idempotencyKey: string,
+    fingerprint: string,
+    projectId: string,
+    command: AppendHistoryEntriesCommand,
+    actor: HistoryActor,
+    nowMs: number,
+  ): HistoryGroupOutcome {
+    const apply = this.database.transaction((): HistoryGroupOutcome =>
+      this.appendEntriesInTransaction(
+        ownerId,
+        idempotencyKey,
+        fingerprint,
+        projectId,
+        command,
+        actor,
+        nowMs,
+      ),
+    );
+    return apply.immediate();
+  }
+
   /**
    * Replaces the current text of one entry.
    *
@@ -464,6 +695,10 @@ export class ProjectHistoryRepository {
    * version go into a correction row, so the entry's original content and the
    * original author stay readable however many corrections follow. A command based
    * on an older version writes nothing and answers the server's current entry.
+   *
+   * The correction never touches the entry's event date: the event still happened
+   * when it happened, and the correction keeps its own recording time in the
+   * correction row.
    */
   correctEntry(
     ownerId: string,
@@ -612,6 +847,13 @@ export class ProjectHistoryRepository {
     return { result: 'replayed', effect: readDeletionSnapshot(existing.result_snapshot) };
   }
 
+  private replayGroup(existing: GroupCommandRow, fingerprint: string): HistoryGroupOutcome {
+    if (existing.request_fingerprint !== fingerprint) {
+      return { result: 'idempotency_conflict' };
+    }
+    return { result: 'replayed', effect: readGroupSnapshot(existing.result_snapshot) };
+  }
+
   private isDeleted(entryId: string): boolean {
     return this.database.prepare(SELECT_DELETION_SQL).get(entryId) !== undefined;
   }
@@ -628,6 +870,12 @@ export class ProjectHistoryRepository {
     return this.database
       .prepare(SELECT_HISTORY_COMMAND_SQL)
       .get(ownerId, operation, idempotencyKey) as HistoryCommandRow | undefined;
+  }
+
+  private readGroupCommand(ownerId: string, idempotencyKey: string): GroupCommandRow | undefined {
+    return this.database
+      .prepare(SELECT_GROUP_COMMAND_SQL)
+      .get(ownerId, APPEND_HISTORY_ENTRIES_OPERATION, idempotencyKey) as GroupCommandRow | undefined;
   }
 
   private registerCommand(

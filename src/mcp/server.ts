@@ -21,6 +21,7 @@ import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.
 import { writeChallengePurpose, type WriteDependencies, type WriteOperation } from './write.js';
 import { WriteConfirmationRepository, WRITE_CONFIRMATION_TTL_MS } from './write-confirmations.js';
 import {
+  APPEND_HISTORY_ENTRIES_TOOL_NAME,
   APPEND_HISTORY_TOOL_NAME,
   CHANGE_PROJECT_LINK_TOOL_NAME,
   COMPLETE_STEP_TOOL_NAME,
@@ -85,38 +86,32 @@ function success(payload: Record<string, unknown>): CallToolResult {
  * The shared content rules every MCP client receives.
  *
  * They live on the server rather than in one client's configuration, so any
- * client that registers or updates a project reads the same rules: what to
- * inspect before proposing a card, how to divide the text between the card's
- * fields, how to name the repository link, what belongs in the plan and the
- * steps, and how existing history becomes separate entries. Nothing here
- * depends on a particular engine or on `.codex` or `.cursor` files.
+ * client that registers or updates a project reads the same rules: how to divide
+ * the text between the card's fields, what belongs in the plan and the steps, how
+ * to name the repository link, and how existing history becomes separate entries.
+ * Nothing here depends on a particular engine or on `.codex` or `.cursor` files.
+ *
+ * The whole handshake instruction is kept well under the measured 4096-character
+ * limit of the clients, because a longer one is truncated before the model reads
+ * it. Rare repairs are answered by the tool that refuses them, not by this text.
  */
 export const PROJECT_CONTENT_GUIDANCE: readonly string[] = [
-  'Zasady treści są wspólne dla wszystkich klientów.',
-  'Rejestrując istniejący projekt na wyraźne polecenie, przed przygotowaniem propozycji sprawdź dostępne lokalne materiały: README, dokumentację lub specyfikację, plan wdrożenia i status, historię Git oraz rzeczywiste rezultaty.',
-  'Szukaj planu także w projektach bez formalnego workflow.',
-  'Informacje muszą wynikać z materiałów albo potwierdzenia właściciela; nie zgaduj dat, wykonania ani adresu.',
-  'description: po co jest projekt, jego zakres i główne elementy; dłuższy opis rozbij na krótkie akapity pustą linią.',
-  'currentState (także value w update_current_state): najpierw aktualny etap i postęp, potem tylko najważniejsze potwierdzone rezultaty i istniejące blokady, jeśli występują. Używaj krótkich grup i list z „•” lub „-”, każda pozycja w nowej linii.',
+  'Pola karty. description: po co jest projekt, jego zakres i główne elementy. currentState: aktualny etap i postęp teraz, potem tylko potwierdzone rezultaty i blokady, w krótkich grupach i listach z „•” lub „-”, każda pozycja w nowej linii.',
   [
     'Przykład samej treści currentState (bez cudzysłowów):',
     'Etap: przygotowanie materiałów kursu — 2 z 8 modułów gotowe.',
     '',
     'Gotowe:',
     '• Moduły 1 i 2 z ćwiczeniami oraz sprawdzianem wiedzy.',
-    '• Lokalna platforma czytelnika z zapisem postępu.',
     '',
     'Do zweryfikowania:',
     '• Jakość oceny LLM dla dłuższych modułów.',
   ].join('\n'),
   'Kolejne prace należą do planu i kroków, a szczegółowa chronologia do historii.',
-  'Przy kolejnych aktualizacjach currentState zachowaj aktualne istotne informacje i usuń te, które straciły aktualność.',
-  'links: jeśli repozytorium ma wiarygodny adres WWW (git remote albo dokumentacja), umieść go jako osobną pozycję z etykietą „Repozytorium”. Adres SSH typowego hostingu możesz przekształcić na HTTPS, gdy docelowy adres jest jednoznaczny; usuń dane uwierzytelniające i parametry z sekretami i użyj zweryfikowanego czystego URL. W dalszej pracy korzystaj z dotychczasowego mechanizmu dodawania linków. Adres zapisany wyłącznie w opisie nie uzupełnia linków karty.',
-  'plan: skrót głównych etapów i ich kolejności z istniejącego planu. steps: jedna pozycja na główny kamień milowy, zgodna z kolejnością planu, bez technicznych zadań, commitów ani podzadań. Stan done wymaga potwierdzonego wykonania całego kamienia; kamień w trakcie, niepotwierdzony lub przyszły jest open. Plan i kroki pomiń przy braku wiarygodnego źródła.',
-  'append_history_entry: jedna operacja tworzy jeden samodzielny wpis o istotnym wyniku, decyzji, blokadzie albo spójnym etapie prac. Odtwarzając istniejącą historię, rozdziel istotne wydarzenia i podaj ich rzeczywistą datę lub zakres dat w treści, jeśli są znane; dopisuj od najstarszego do najnowszego, odczytuj zapisane wpisy i kontynuuj tylko brakujące. Użyj odrębnych kluczy ponowienia dla różnych wpisów i tego samego klucza przy ponowieniu tego samego wpisu; czas utworzenia wpisu pozostaje rzeczywistym czasem rejestracji. Nie agreguj wielu odległych etapów w jeden wpis.',
-  'Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu; nie powtarza całej dotychczasowej historii ani nie przenosi do wpisu planowanych prac.',
-  'Utworzenie, powiązanie katalogu i późniejsze dopisanie historii mają dotychczasowe granice zgody: bez właściwego powiązania użyj trybu propose, a utworzenie karty nie nadaje automatycznie prawa do dalszych zapisów. Po przerwanej rejestracji użyj istniejącego ID i sprawdź aktualny stan karty przed uzupełnieniem brakujących wpisów.',
-  'Po wyraźnym zleceniu aktualizacji istniejącego projektu najpierw ustal i odczytaj dokładne ID karty, obejrzyj repozytorium lub README, plan wdrożenia i status, porównaj źródła z kartą i zaproponuj tylko potrzebne zmiany. Dłuższy opis rozbij na akapity. Plan i kroki opisują główne kamienie milowe; done wymaga udokumentowanego wykonania. Jeżeli krok już istnieje, użyj jego ID i dotychczasowego complete_project_step, gdy potwierdzone wykonanie uzasadnia tę zmianę. Przy braku wiarygodnego źródła zachowaj dotychczasowe dane. Bieżący stan, adres repozytorium i brakujące zdarzenia historii uzupełnij istniejącymi narzędziami. Chronioną propozycję opisu, planu lub brakujących kroków przygotuj przez update_project_context w ramach jawnego polecenia; każda taka propozycja wymaga zatwierdzenia. Rozpoznanie karty nie uruchamia automatycznej migracji treści ani tworzenia duplikatu. Zbędny wpis historii usuwa właściciel w osobnym przebiegu panelu.',
+  'links: umieść wiarygodny adres WWW, w tym repozytorium jako osobną pozycję z etykietą „Repozytorium”, bez danych uwierzytelniających. Adres zapisany wyłącznie w opisie nie uzupełnia linków karty.',
+  'plan: skrót głównych etapów. steps: jedna pozycja na główny kamień milowy w kolejności planu. Stan done wymaga potwierdzonego wykonania całego kamienia; kamień w trakcie, niepotwierdzony lub przyszły jest open.',
+  'Historia: append_history_entry i append_history_entries — jeden samodzielny wpis to jeden istotny wynik, decyzja, blokada albo spójny etap prac. Grupa zapisuje całą brakującą historię po jednej zgodzie. Odtwarzając historię, rozdziel istotne wydarzenia i dopisuj od najstarszego do najnowszego. Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu i nie powtarza całej historii.',
+  'Daty: znaną datę wydarzenia podaj w occurredAt — dzień YYYY-MM-DD albo pełny czas ze strefą, np. 2026-12-20T09:30:00Z. Sam dzień oznacza 12:00 w Europe/Warsaw, a wpis bez daty korzysta z czasu zapisu. Zachowaj datę lub zakres także w treści. Rejestrując istniejący projekt, sprawdź README, dokumentację, plan, status i historię Git; nie zgaduj dat, wykonania ani adresu.',
 ];
 
 /**
@@ -484,6 +479,20 @@ export function createProjectManagerMcpServer(options: {
   readonly requestStateCodec?: RequestStateCodec<PendingDecisionState>;
   readonly now?: () => number;
 }): McpServer {
+  /**
+   * Whether the context tools exist at all.
+   *
+   * The two context tools are registered only when the whole registry side of
+   * bindings is composed, so this is the single condition both the registration
+   * and the handshake instruction read. A build without it publishes neither the
+   * tools nor the sentence that names them, because an instruction that points at
+   * a tool the client cannot call is worse than no instruction at all.
+   */
+  const contextEnabled =
+    options.tokens !== undefined &&
+    options.devices !== undefined &&
+    options.bindings !== undefined &&
+    options.challenges !== undefined;
   const writesEnabled =
     options.tokens !== undefined &&
     options.devices !== undefined &&
@@ -507,24 +516,17 @@ export function createProjectManagerMcpServer(options: {
     {
       instructions: [
         writesEnabled
-          ? 'Project Manager udostępnia odczyt rejestru, tworzenie karty na wyraźne polecenie właściciela oraz kontrolowane zapisy postępu.'
+          ? 'Project Manager to rejestr projektów właściciela. „Dodaj ten projekt do bazy” oznacza pełną rejestrację: search_projects, przegląd README, planu, statusu i historii Git, a potem jedno create_project z opisem, stanem, planem, krokami, linkami i historią. Postęp zapisuj w istniejącej karcie. Powiązanie katalogu jest opcjonalne: gdy go brak, użyj trybu propose i dokończ zadanie. Nie pomijaj danych i nie odsyłaj właściciela do konsoli.'
           : 'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
-        'Użyj search_projects, żeby odnaleźć projekt po fragmencie nazwy (wielkość liter nie ma znaczenia, a znaki diakrytyczne muszą się zgadzać),',
-        'a potem read_project_card z dokładnym ID — także długim i bez zmian — żeby odczytać jego status, bieżący stan, opis, plan,',
-        'szczegóły i linki, kroki z wersjami, następny krok, historię oraz wersje bieżącego stanu, statusu, opisu, planu i kolejności kroków.',
-        'Wynik wyszukiwania z wieloma dopasowaniami nie wskazuje projektu samodzielnie.',
-        'Gdy katalog roboczy ma powiązanie zatwierdzone przez właściciela, get_context_challenge wskazuje wyzwanie dla projektu,',
-        'a read_project_context przyjmuje poświadczenie podpisane lokalnie przez urządzenie właściciela dla tego wyzwania.',
-        'Zweryfikowany wynik oznacza powiązanie katalogu (verificationMethod local_directory), nie tożsamość rozmowy.',
-        'Bez takiego poświadczenia projekt nadal da się odczytać po ID przez read_project_card, ale nie jest to zweryfikowane powiązanie.',
-        writesEnabled
-          ? 'Zapis w powiązanym katalogu: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state, complete_project_step albo change_project_link. Zmiana statusu, update_project_context i każdy zapis w projekcie wstrzymanym lub zakończonym wymagają formularza MCP. change_project_link zmienia lub usuwa istniejący link tylko po formularzu i jawnym poleceniu właściciela; dodanie poprawnego linku w zweryfikowanym projekcie planowanym lub w realizacji jest samodzielne. Tryb propose prosi właściciela o wskazanie karty i konkretnej zmiany bez tworzenia powiązania.'
+        'Użyj search_projects po fragmencie nazwy (wielkość liter nie ma znaczenia, znaki diakrytyczne muszą się zgadzać), a potem read_project_card z dokładnym ID, także długim i bez zmian. Wiele dopasowań nie wskazuje projektu samodzielnie.',
+        contextEnabled
+          ? 'Powiązanie katalogu: get_context_challenge wydaje wyzwanie, a read_project_context przyjmuje poświadczenie podpisane lokalnie. Wynik verified oznacza powiązanie katalogu (local_directory), nie tożsamość rozmowy.'
           : '',
         writesEnabled
-          ? 'Kartę twórz tylko na wyraźne polecenie właściciela. Najpierw wyszukaj istniejące tematy przez search_projects. create_project wymaga klucza ponowienia, nazwy i kind: idea albo ongoing. Pomysł bez statusu dostaje planned; prowadzony projekt wymaga jawnego statusu i niepustego bieżącego stanu. Opcjonalne sourceProjectId to dokładne ID istniejącej karty. Opcjonalne links to uporządkowana lista etykiet i bezwzględnych adresów http lub https, zapisywana razem z kartą; linki źródła nie są kopiowane automatycznie. Przy możliwym duplikacie narzędzie zwraca kandydatów i nie pokazuje formularza; świadome utworzenie odrębnej karty wymaga consideredCandidateIds z tej listy. Każde utworzenie wymaga formularza MCP z jednym polem decision. Wynik podaje nowe ID i mówi, że powiązanie katalogu jest osobnym etapem: dopiero na jawne polecenie użyj lokalnego request-bind z tym ID. Po nieudanym powiązaniu karta zostaje, a ponowienie dotyczy tylko powiązania. Nie zakładaj projektu przy wyszukaniu, odczycie, wyzwaniu ani nieznanym markerze. Nie podawaj ścieżki ani ID katalogu jako autoryzacji.'
+          ? 'Zapis: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state, complete_project_step albo change_project_link. Samodzielne w zweryfikowanym projekcie planowanym lub w realizacji: wpis postępu, zmiana stanu, wykonanie kroku i dodanie linku. Formularza MCP wymagają: utworzenie karty, zmiana statusu, update_project_context, append_history_entries, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Tryb propose prosi właściciela o wskazanie karty i zmiany bez tworzenia powiązania.'
           : '',
         writesEnabled
-          ? 'Linki: w projekcie planowanym lub w realizacji z ważnym poświadczeniem dodaj link samodzielnie przez change_project_link z action add i wersją details z odczytu karty. Zmianę lub usunięcie konkretnego linku wykonaj dopiero po poleceniu właściciela i zawsze przez formularz MCP; target musi wskazywać pozycję i dokładną parę etykiety i adresu z odczytanej listy. Ten sam link jest zwracany jako already_present. Nowy adres pod inną etykietą przy dodaniu oraz zmiana na adres innego istniejącego elementu to url_conflict z nazwanymi elementami — wtedy odczytaj kartę i zapytaj właściciela, zamiast dopisywać drugi wpis albo samodzielnie przepisywać etykietę. Zmiana etykiety wskazanego wystąpienia przy zachowaniu jego adresu jest dozwolona także przy powtarzającym się adresie i wymaga formularza. Nieistniejący cel to target_mismatch, a nieaktualna wersja sekcji to version_conflict z bieżącym tekstem i listą. Nie zmieniaj tekstu szczegółów ani pozostałych linków.'
+          ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState i historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty i wpisów; powiązanie jest osobnym etapem przez lokalnego request-bind i nie blokuje utworzenia.'
           : '',
         writesEnabled ? PROJECT_CONTENT_GUIDANCE.join(' ') : '',
       ]
@@ -554,7 +556,7 @@ export function createProjectManagerMcpServer(options: {
     {
       title: 'Odczytaj kartę projektu',
       description:
-        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, datą i autorem. `versions.currentState` i `versions.status` są wymagane przy zapisie stanu i statusu, `versions.details` przy zmianie linku, a `versions.description`, `versions.plan` i `versions.stepOrder` przy update_project_context. `detailsMeta` podaje autora i czas sekcji „Szczegóły i linki”. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem.',
+        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, autorem, czasem zapisu i datą wydarzenia (occurredAt), najnowsze wydarzenie na górze. `versions.currentState` i `versions.status` są wymagane przy zapisie stanu i statusu, `versions.details` przy zmianie linku, a `versions.description`, `versions.plan` i `versions.stepOrder` przy update_project_context. `detailsMeta` podaje autora i czas sekcji „Szczegóły i linki”. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem.',
       inputSchema: fromJsonSchema(READ_INPUT_SCHEMA),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -562,7 +564,7 @@ export function createProjectManagerMcpServer(options: {
   );
 
   const { tokens, devices, bindings, challenges } = options;
-  if (tokens !== undefined && devices !== undefined && bindings !== undefined && challenges !== undefined) {
+  if (contextEnabled && tokens !== undefined && devices !== undefined && bindings !== undefined && challenges !== undefined) {
     const now = options.now ?? Date.now;
     const context = { tokens, devices, bindings, challenges, now };
 
@@ -623,7 +625,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Poproś o wyzwanie zapisu',
         description:
-          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, update_current_state, complete_step, set_project_status, change_project_link, update_project_context. Wyzwanie odczytu nie autoryzuje zapisu.',
+          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, append_history_entries, update_current_state, complete_step, set_project_status, change_project_link, update_project_context. Wyzwanie odczytu nie autoryzuje zapisu.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {
@@ -636,6 +638,7 @@ export function createProjectManagerMcpServer(options: {
               type: 'string',
               enum: [
                 'append_history',
+                'append_history_entries',
                 'update_current_state',
                 'complete_step',
                 'set_project_status',
@@ -709,6 +712,49 @@ export function createProjectManagerMcpServer(options: {
             mode: { type: 'string', enum: ['bound', 'propose'] },
           },
           required: ['projectId', 'idempotencyKey', 'text'],
+          additionalProperties: false,
+        },
+      },
+      {
+        name: APPEND_HISTORY_ENTRIES_TOOL_NAME,
+        operation: 'append_history_entries',
+        title: 'Dopisz wpisy historii jako jedną grupę',
+        description:
+          'Dopisuje całą brakującą grupę wpisów historii do dokładnego ID projektu po jednej decyzji właściciela. Każdy wpis to jeden samodzielny wynik, decyzja, blokada albo spójny etap prac. Wymaga klucza ponowienia i co najmniej jednego wpisu; jeden wadliwy wpis unieważnia całość. Każdy status i tryb wymagają formularza MCP, także bound. Po odczycie karty dopisz tylko brakujące wydarzenia. occurredAt to data wydarzenia: dzień YYYY-MM-DD albo pełny czas ze strefą, np. 2026-12-20T09:30:00Z. Sam dzień oznacza 12:00 w Europe/Warsaw, a pominięte pole korzysta z czasu zapisu. Zachowaj datę lub zakres także w treści. Wynik podaje uporządkowane ID wpisów i osobną aktualną kartę. Bieżące pojedyncze wpisy dopisuje append_history_entry.',
+        schema: {
+          type: 'object',
+          properties: {
+            projectId: { type: 'string', minLength: 1 },
+            idempotencyKey: { type: 'string', minLength: 1 },
+            history: {
+              type: 'array',
+              minItems: 1,
+              description:
+                'Uporządkowana lista brakujących wpisów, od najstarszego. Każdy wpis to jeden samodzielny wynik, decyzja, blokada albo spójny etap prac; nie łącz odległych etapów i nie powtarzaj wpisów już zapisanych na karcie.',
+              items: {
+                type: 'object',
+                properties: {
+                  text: {
+                    type: 'string',
+                    minLength: 1,
+                    description:
+                      'Treść jednego samodzielnego wpisu. Zachowaj znaną datę lub zakres dat wydarzenia także tutaj, w zwykłym tekście.',
+                  },
+                  occurredAt: {
+                    type: 'string',
+                    minLength: 1,
+                    description:
+                      'Data wydarzenia: dzień YYYY-MM-DD albo pełny czas ISO ze strefą Z lub ±HH:MM. Sam dzień oznacza 12:00 w Europe/Warsaw. Pomiń, gdy data nie jest znana; nie zgaduj daty przyszłej.',
+                  },
+                },
+                required: ['text'],
+                additionalProperties: false,
+              },
+            },
+            attestation: { type: 'string', minLength: 1 },
+            mode: { type: 'string', enum: ['bound', 'propose'] },
+          },
+          required: ['projectId', 'idempotencyKey', 'history'],
           additionalProperties: false,
         },
       },
@@ -918,7 +964,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Utwórz kartę projektu',
         description:
-          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu i niepustego currentState. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów i nie otwiera formularza; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Opcjonalny plan to skrót głównych etapów, a steps to jedna pozycja na główny kamień milowy w kolejności planu, ze stanem open albo done; done tylko przy potwierdzonym wykonaniu całego kamienia. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności, a karta, plan, linki i kroki zapisują się razem po jednej akceptacji. Każde utworzenie wymaga formularza MCP. Wynik podaje nowe ID i oznacza powiązanie katalogu jako osobny etap. Narzędzie nie zapisuje markera i nie wiąże katalogu.',
+          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu i niepustego currentState oraz historii: wpisów w history od najstarszego albo jawnego historyUnavailableReason, gdy źródeł brak; bez obu odpowiedź needs_clarification nie otwiera formularza. Rejestracja istniejącego projektu obejmuje więc historię, a jedna zgoda tworzy kartę i wszystkie wpisy w jednej transakcji. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Opcjonalny plan to skrót głównych etapów, a steps to jedna pozycja na główny kamień milowy w kolejności planu, ze stanem open albo done; done tylko przy potwierdzonym wykonaniu całego kamienia. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności oraz każdy wpis historii z jego datą. Wynik podaje nowe ID i uporządkowane ID wpisów oraz oznacza powiązanie katalogu jako osobny etap. Narzędzie nie zapisuje markera i nie wiąże katalogu.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {
@@ -989,6 +1035,36 @@ export function createProjectManagerMcpServer(options: {
                 required: ['text', 'state'],
                 additionalProperties: false,
               },
+            },
+            history: {
+              type: 'array',
+              description:
+                'Historia rejestrowanego projektu: uporządkowane wpisy od najstarszego. Każdy wpis to jeden samodzielny wynik, decyzja, blokada albo spójny etap prac. Wpisów nie zatwierdza się pojedynczo: jedna zgoda obejmuje kartę i całą tę listę. Wymagana dla prowadzonego projektu, chyba że podasz historyUnavailableReason. Pomiń lub zostaw pustą listę dla pomysłu bez historii.',
+              items: {
+                type: 'object',
+                properties: {
+                  text: {
+                    type: 'string',
+                    minLength: 1,
+                    description:
+                      'Treść jednego samodzielnego wpisu. Zachowaj znaną datę lub zakres dat wydarzenia także tutaj, w zwykłym tekście.',
+                  },
+                  occurredAt: {
+                    type: 'string',
+                    minLength: 1,
+                    description:
+                      'Data wydarzenia: dzień YYYY-MM-DD albo pełny czas ISO ze strefą Z lub ±HH:MM. Sam dzień oznacza 12:00 w Europe/Warsaw, a pominięte pole korzysta z czasu zapisu. Pomiń, gdy data nie jest znana; nie zgaduj daty przyszłej.',
+                  },
+                },
+                required: ['text'],
+                additionalProperties: false,
+              },
+            },
+            historyUnavailableReason: {
+              type: 'string',
+              minLength: 1,
+              description:
+                'Jawny powód rejestracji prowadzonego projektu bez wpisów historii, gdy nie ma wiarygodnych źródeł. Do 500 znaków. Formularz pokazuje go właścicielowi jako uzasadnienie wyjątku. Nie łącz go z listą history i nie podawaj dla pomysłu.',
             },
           },
           required: ['idempotencyKey', 'name', 'kind'],

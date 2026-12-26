@@ -121,15 +121,18 @@ describe('MCP content guidance', () => {
     const surface = await readSurface();
     try {
       const instructions = surface.instructions;
-      // A.1: one history entry per event, with its real date in the text.
-      expect(instructions).toContain('append_history_entry');
-      expect(instructions).toContain('jeden samodzielny wpis');
+      expect(instructions.length).toBeLessThanOrEqual(4096);
+      expect(surface.tools).toHaveLength(13);
+      for (const operation of ['get_context_challenge', 'read_project_context', 'create_project']) {
+        expect(surface.tools.map(tool => tool.name)).toContain(operation);
+        expect(instructions).toContain(operation);
+      }
+      for (const word of ['search_projects', 'Git', 'create_project', 'historią', 'propose', 'opcjonalne']) {
+        expect(instructions.slice(0, 512)).toContain(word);
+      }
+      expect(instructions).toContain('append_history_entries');
       expect(instructions).toContain('od najstarszego do najnowszego');
-      // A.1 (revision 2): a routine later update describes only what is newly
-      // confirmed since the last entry.
-      expect(instructions).toContain(
-        'Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu',
-      );
+      expect(instructions).toContain('Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty');
       // A.1: the current state describes now, not the next work.
       expect(instructions).toContain('currentState');
       expect(instructions).toContain('Kolejne prace należą do planu i kroków');
@@ -144,8 +147,8 @@ describe('MCP content guidance', () => {
       // A.1: materials are checked before the proposal, and nothing is guessed.
       expect(instructions).toContain('historię Git');
       expect(instructions).toContain('nie zgaduj dat, wykonania ani adresu');
-      // A.1: registration does not grant a later write on its own.
-      expect(instructions).toContain('utworzenie karty nie nadaje automatycznie prawa do dalszych zapisów');
+      expect(instructions).toContain('Jedna zgoda obejmuje kartę i wpisy');
+      expect(instructions).not.toMatch(/Samodzielne[^.]*utworzenie karty/);
       // The example reaches the client as plain text with real line breaks.
       expect(instructions).toContain('Etap: przygotowanie materiałów kursu — 2 z 8 modułów gotowe.\n\nGotowe:');
       // The rules are shared, not tied to one engine's own files.

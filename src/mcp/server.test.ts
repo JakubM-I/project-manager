@@ -458,6 +458,42 @@ describe('MCP read server', () => {
       // not publish.
       expect(instructions).not.toContain('append_history_entry');
       expect(instructions).not.toContain('currentState');
+      expect(instructions).not.toContain(GET_CONTEXT_CHALLENGE_TOOL_NAME);
+      expect(instructions).not.toContain(READ_PROJECT_CONTEXT_TOOL_NAME);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it.each(['tokens', 'devices', 'bindings', 'challenges'] as const)(
+    'omits context instructions and tools without %s',
+    async (missing) => {
+      const partial: Parameters<typeof connect>[0] = { tokens, devices, bindings, challenges };
+      const options = { ...partial };
+      delete options[missing];
+      const client = await connect(options);
+      try {
+        const instructions = String(client.initializeResult()['instructions'] ?? '');
+        const listed = resultOf(await client.request('tools/list')) as unknown as { tools: { name: string }[] };
+        expect(listed.tools.map(tool => tool.name).sort()).toEqual([READ_PROJECT_CARD_TOOL_NAME, SEARCH_PROJECTS_TOOL_NAME]);
+        for (const tool of listed.tools) expect(instructions).toContain(tool.name);
+        for (const term of [GET_CONTEXT_CHALLENGE_TOOL_NAME, READ_PROJECT_CONTEXT_TOOL_NAME, 'create_project', 'Powiązanie katalogu:']) {
+          expect(instructions).not.toContain(term);
+        }
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  it('keeps context guidance for a read server with a binding registry', async () => {
+    const client = await connect({ tokens, devices, bindings, challenges });
+    try {
+      const instructions = String(client.initializeResult()['instructions'] ?? '');
+      const listed = resultOf(await client.request('tools/list')) as unknown as { tools: { name: string }[] };
+      expect(listed.tools).toHaveLength(4);
+      for (const tool of listed.tools) expect(instructions).toContain(tool.name);
+      expect(instructions).not.toContain('create_project');
     } finally {
       await client.close();
     }

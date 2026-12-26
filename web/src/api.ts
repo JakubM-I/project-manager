@@ -229,8 +229,11 @@ export interface ProjectHistoryCorrection {
  * One history entry as the card shows it.
  *
  * `text` is what readers see now and `originalText` is what its author wrote,
- * present only once a correction replaced it. `author` and `createdAt` always
- * describe the entry itself, never the correction.
+ * present only once a correction replaced it. `author`, `createdAt` and
+ * `occurredAt` always describe the entry itself, never the correction.
+ *
+ * `occurredAt` is when the described event happened, or `null` when the entry
+ * carries no event date; the card then shows and orders it by `createdAt`.
  */
 export interface ProjectHistoryEntryView {
   readonly id: string;
@@ -240,6 +243,7 @@ export interface ProjectHistoryEntryView {
   readonly author: HistoryAuthor;
   readonly source: HistorySource;
   readonly createdAt: string;
+  readonly occurredAt: string | null;
   readonly lastCorrection: ProjectHistoryCorrection | null;
 }
 
@@ -705,6 +709,9 @@ function readHistoryEntry(value: unknown): ProjectHistoryEntryView | null {
   const author = readHistoryAuthor(candidate['author']);
   const source = readHistorySource(candidate['source']);
   const lastCorrection = candidate['lastCorrection'];
+  // An answer from a server that stored no event date has no key, which is read
+  // as the `null` that entry carries: it is dated and ordered by its recording.
+  const occurredAt = candidate['occurredAt'] === undefined ? null : candidate['occurredAt'];
   if (
     typeof id !== 'string' ||
     id.length === 0 ||
@@ -714,6 +721,7 @@ function readHistoryEntry(value: unknown): ProjectHistoryEntryView | null {
     !Number.isSafeInteger(version) ||
     version < 1 ||
     typeof createdAt !== 'string' ||
+    !isOptionalString(occurredAt) ||
     author === null ||
     source === null
   ) {
@@ -726,7 +734,17 @@ function readHistoryEntry(value: unknown): ProjectHistoryEntryView | null {
   if (lastCorrection !== null && correction === null) {
     return null;
   }
-  return { id, text, originalText, version, author, source, createdAt, lastCorrection: correction };
+  return {
+    id,
+    text,
+    originalText,
+    version,
+    author,
+    source,
+    createdAt,
+    occurredAt,
+    lastCorrection: correction,
+  };
 }
 
 /** Reads one card answer including the version of every field and the step list. */

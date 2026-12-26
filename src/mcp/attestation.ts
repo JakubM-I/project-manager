@@ -34,6 +34,7 @@ export const ATTESTATION_MAX_CHARACTERS = 8192;
 export const ATTESTATION_PURPOSES = [
   'read_context',
   'append_history',
+  'append_history_entries',
   'update_current_state',
   'complete_step',
   'set_project_status',

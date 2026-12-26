@@ -854,6 +854,48 @@ describe('MCP write decision form (R5)', () => {
     bind: () => '',
   });
 
+  it('R3 write: checks dates, NUL and final UTF-8 form bytes', async () => {
+    const fixture = prepareFixture();
+    let index = 0;
+    async function propose(text: string, occurredAt = '2024-10-27T02:30:01.001+02:00') {
+      const result = await handleWriteTool({ deps, client: fixture.client, operation: 'append_history_entries', rawArguments: { projectId: fixture.projectId, mode: 'propose',
+        idempotencyKey: 'r3-' + index++, history: [
+          { text: 'Start', occurredAt: '2024-10-27T02:30:00+02:00' },
+          { text: 'Jesień', occurredAt: '2024-10-27T02:30:00+01:00' },
+          { text: 'Etap', occurredAt: '2024-10-27T02:30:01+02:00' },
+          { text, occurredAt },
+        ],
+      }, ctx: contextWith({}), capabilities: { elicitation: {} }, requestStateCodec: codec });
+      if ('inputRequests' in result) {
+        expect(text).not.toContain('\u0000');
+        return (result as { inputRequests: Record<string, { params: { message: string } }> }).inputRequests['confirmProjectWrite']?.params.message;
+      }
+      const body = JSON.parse((result as { content: { text: string }[] }).content[0]!.text);
+      expect(body.outcome).toBe('invalid_input');
+      return body.detail;
+    }
+    for (const bad of ['\u0000x', 'x\u0000y', 'x\u0000']) {
+      await propose(bad);
+    }
+    expect(database.prepare('SELECT count(*) AS n FROM mcp_write_confirmation WHERE decision IS NULL').get()).toEqual({ n: 0 });
+    const message = await propose('A\nB');
+    for (const part of ['02:30:00 UTC+02:00', '02:30:00 UTC+01:00', '02:30:01 UTC+02:00', '02:30:01.001 UTC+02:00', 'A\nB']) {
+      expect(message).toContain(part);
+    }
+    for (const [year, hour] of [['1969', '00'], ['1970', '00']] as const) {
+      for (const fraction of ['', '.001', '.999']) {
+        const iso = year + '-12-31T23:59:59' + fraction + 'Z';
+        const rendered = await propose('Archiwum', iso);
+        expect(rendered).toContain(hour + ':59:59' + fraction + ' UTC+01:00');
+      }
+    }
+    const pad = 16384 - Buffer.byteLength(message) + 3;
+    const value = '😀'.repeat(Math.floor(pad / 4)) + 'a'.repeat(pad % 4);
+    expect(Buffer.byteLength(await propose(value))).toBe(16384);
+    expect(await propose(value + 'a')).toContain('16385');
+    expect(historyCount(fixture.projectId)).toBe(0);
+  });
+
   function payloadOf(answer: unknown): Record<string, unknown> {
     return JSON.parse(
       (answer as { content: { text: string }[] }).content[0]?.text ?? '{}',
@@ -1933,4 +1975,94 @@ describe('MCP write form answers', () => {
     expect(payload.outcome).toBe('declined');
     expect(historyCount(projectId)).toBe(0);
   });
+});
+
+describe('M-005-TASK-007 group', () => {
+  it.each(['propose', 'bound'] as const)('requires a single decision and replays the group in %s', (mode) => {
+    const fixture = prepareFixture();
+    const operation = 'append_history_entries';
+    const write = readWriteRequest(operation, {
+      mode, projectId: fixture.projectId, idempotencyKey: 'group',
+      history: [{ text: 'A', occurredAt: '2024-01-02' }, { text: 'B' }],
+      ...(mode === 'bound' && { attestation: attest(fixture, operation, issueWriteChallenge(fixture, operation)) }),
+    }, NOW);
+    if ('outcome' in write) throw Error(write.outcome);
+    const pending = beginWrite(deps, fixture.client, write);
+    if (pending.outcome !== 'confirmation_required') throw Error(pending.outcome);
+    expect(historyCount(fixture.projectId)).toBe(0);
+    const result = resumeWrite(deps, fixture.client, write, pending.confirmationId, 'accepted');
+    expect(result.outcome).toBe('applied');
+    expect(historyCount(fixture.projectId)).toBe(2);
+    expect(beginWrite(deps, fixture.client, write)).toMatchObject({ outcome: 'replayed' });
+    expect(historyCount(fixture.projectId)).toBe(2);
+  });
+});
+
+describe('M-005-TASK-007 confirmation integrity', () => {
+  it('rejects a group that SQLite cannot store before showing the form', () => {
+    const fixture = prepareFixture();
+    const raw = {
+      mode: 'propose', projectId: fixture.projectId, idempotencyKey: 'control-char',
+      history: [{ text: 'Start' }, { text: '\u0000' }],
+    };
+    const write = readWriteRequest('append_history_entries', raw, NOW);
+    expect(write).toMatchObject({ outcome: 'invalid_input' });
+  });
+
+  it.each(['planned', 'active', 'paused', 'done'] as const)('closes the group after an order change in %s', status => {
+    const fixture = prepareFixture(status);
+    const raw = {
+      mode: 'propose', projectId: fixture.projectId, idempotencyKey: 'swap',
+      history: [{ text: 'Start', occurredAt: '2024-01-01' }, { text: 'Koniec', occurredAt: '2024-02-01' }],
+    };
+    const read = (history: typeof raw.history) => {
+      const parsed = readWriteRequest('append_history_entries', { ...raw, history }, NOW);
+      if ('outcome' in parsed) throw Error(parsed.outcome);
+      return parsed;
+    };
+    const write = read(raw.history);
+    const open = beginWrite(deps, fixture.client, write);
+    if (open.outcome !== 'confirmation_required') throw Error(open.outcome);
+    for (const proposal of [read([...raw.history].reverse()), write]) {
+      expect(resumeWrite(deps, fixture.client, proposal, open.confirmationId, 'accepted').outcome)
+        .toBe('invalid_confirmation');
+    }
+    expect(historyCount(fixture.projectId)).toBe(0);
+  });
+});
+
+describe('M-005-TASK-007 group reauthorization', () => {
+  it.each(['planned', 'active', 'paused', 'done'] as const)(
+    'checks the bound group purpose and live authority in %s',
+    status => {
+      const fixture = prepareFixture(status);
+      const operation = 'append_history_entries';
+      const make = (purpose: ChallengePurpose, key: string) => {
+        const challenge = issueWriteChallenge(fixture, purpose, clock);
+        const parsed = readWriteRequest(operation, {
+          projectId: fixture.projectId, idempotencyKey: key, mode: 'bound',
+          history: [{ text: 'A', occurredAt: '2024-02-29' }, { text: 'B' }],
+          attestation: attest(fixture, purpose, challenge, { issuedAtMs: clock, expiresAtMs: clock + 10_000 }),
+        }, clock);
+        if ('outcome' in parsed) throw Error(parsed.outcome);
+        return parsed;
+      };
+      const wrong = make('append_history', 'single-purpose');
+      expect(beginWrite(deps, fixture.client, wrong).outcome).toBe('unbound');
+      for (const decision of ['cancelled', 'expired', 'revoked'] as const) {
+        const write = make(operation, decision);
+        const pending = beginWrite(deps, fixture.client, write);
+        if (pending.outcome !== 'confirmation_required') throw Error(pending.outcome);
+        if (decision === 'expired') clock += 11_000;
+        if (decision === 'revoked') devices.revoke(fixture.deviceId, clock);
+        const result = resumeWrite(deps, fixture.client, write, pending.confirmationId,
+          decision === 'cancelled' ? 'cancelled' : 'accepted');
+        expect(result.outcome).toBe(
+          decision === 'cancelled' ? 'cancelled' : decision === 'expired' ? 'authorization_expired' : 'unbound',
+        );
+        expect(historyCount(fixture.projectId)).toBe(0);
+        expect(deps.history.findGroupCommand(fixture.client.tokenId, decision)).toBeUndefined();
+      }
+    },
+  );
 });

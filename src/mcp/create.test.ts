@@ -19,6 +19,7 @@ import { beginCreate, readCreateRequest, resumeCreate, type CreateDependencies }
 import { CreateConfirmationRepository } from './create-confirmations.js';
 import {
   CREATE_CONFIRMATION_KEY,
+  createConfirmationMessage,
   handleCreateTool,
   type PendingCreateState,
   type PendingDecisionState,
@@ -193,6 +194,7 @@ describe('MCP create', () => {
       idempotencyKey: 'derived-1',
       name: 'Kopia katalogu',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Osobny stan',
       sourceProjectId: source.project.id,
@@ -297,6 +299,75 @@ describe('MCP create', () => {
       reason: 'possible_duplicate',
     });
     expect(projectCount()).toBe(1);
+  });
+
+  it('R3 create: checks dates, NUL and final UTF-8 form bytes', async () => {
+    const codec = createRequestStateCodec<PendingDecisionState>({
+      key: Buffer.alloc(32, 9),
+      ttlSeconds: 600,
+      bind: () => '',
+    });
+    function contextWith(
+      inputResponses: Record<string, unknown>,
+      requestState?: PendingCreateState,
+    ): ServerContext {
+      return {
+        sessionId: 'session-1',
+        mcpReq: {
+          id: 1,
+          method: 'tools/call',
+          signal: new AbortController().signal,
+          requestState: <T,>() => requestState as T | undefined,
+          inputResponses,
+          send: (() => Promise.resolve({})) as unknown as ServerContext['mcpReq']['send'],
+          notify: () => Promise.resolve(),
+          log: () => Promise.resolve(),
+          elicitInput: () => Promise.reject(new Error('not used')),
+          requestSampling: () => Promise.reject(new Error('not used')),
+        },
+        http: { authInfo: { token: '', clientId: '', scopes: [] } },
+      } as ServerContext;
+    }
+
+    const client = issueClient();
+    let index = 0;
+    async function propose(text: string, occurredAt = '2024-10-27T02:30:01.001+02:00') {
+      const result = await handleCreateTool({ deps, client, rawArguments: { name: 'Test R3', kind: 'idea',
+        idempotencyKey: 'r3-' + index++, history: [
+          { text: 'Start', occurredAt: '2024-10-27T02:30:00+02:00' },
+          { text: 'Jesień', occurredAt: '2024-10-27T02:30:00+01:00' },
+          { text: 'Etap', occurredAt: '2024-10-27T02:30:01+02:00' },
+          { text, occurredAt },
+        ],
+      }, ctx: contextWith({}), capabilities: { elicitation: {} }, requestStateCodec: codec });
+      if ('inputRequests' in result) {
+        expect(text).not.toContain('\u0000');
+        return (result as { inputRequests: Record<string, { params: { message: string } }> }).inputRequests[CREATE_CONFIRMATION_KEY]?.params.message;
+      }
+      const body = JSON.parse((result as { content: { text: string }[] }).content[0]!.text);
+      expect(body.outcome).toBe('invalid_input');
+      return body.detail;
+    }
+    for (const bad of ['\u0000x', 'x\u0000y', 'x\u0000']) {
+      await propose(bad);
+    }
+    expect(database.prepare('SELECT count(*) AS n FROM mcp_create_confirmation WHERE decision IS NULL').get()).toEqual({ n: 0 });
+    const message = await propose('A\nB');
+    for (const part of ['02:30:00 UTC+02:00', '02:30:00 UTC+01:00', '02:30:01 UTC+02:00', '02:30:01.001 UTC+02:00', 'A\nB']) {
+      expect(message).toContain(part);
+    }
+    for (const [year, hour] of [['1969', '00'], ['1970', '00']] as const) {
+      for (const fraction of ['', '.001', '.999']) {
+        const iso = year + '-12-31T23:59:59' + fraction + 'Z';
+        const rendered = await propose('Archiwum', iso);
+        expect(rendered).toContain(hour + ':59:59' + fraction + ' UTC+01:00');
+      }
+    }
+    const pad = 16384 - Buffer.byteLength(message) + 3;
+    const value = '😀'.repeat(Math.floor(pad / 4)) + 'a'.repeat(pad % 4);
+    expect(Buffer.byteLength(await propose(value))).toBe(16384);
+    expect(await propose(value + 'a')).toContain('16385');
+    expect(projectCount()).toBe(0);
   });
 
   it('offers one R5 decision field and writes only with accept plus the positive value', async () => {
@@ -434,6 +505,7 @@ describe('MCP create', () => {
         idempotencyKey: 'form-plan-1',
         name: 'Kurs',
         kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
         status: 'active',
         currentState: 'Etap: 2 z 8 modułów gotowe.',
         plan: '1. Moduły 1–2\n2. Moduły 3–8',
@@ -447,6 +519,7 @@ describe('MCP create', () => {
       requestStateCodec: codec,
     })) as { inputRequests?: Record<string, { params?: { message?: string } }> };
     const message = started.inputRequests?.[CREATE_CONFIRMATION_KEY]?.params?.message ?? '';
+    expect(message).toContain('Powód braku historii: „Brak archiwum”');
     expect(message).toContain('Plan nowej karty:');
     expect(message).toContain('1. Moduły 1–2\n2. Moduły 3–8');
     expect(message).toContain('Kroki nowej karty:');
@@ -463,6 +536,7 @@ describe('MCP create', () => {
       idempotencyKey: 'null-plan-1',
       name: 'Kurs',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       plan: null,
@@ -503,8 +577,10 @@ describe('MCP create', () => {
 
     // The equivalent forms replay the same stored effect and create no second card.
     for (const equivalent of [
-      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
-      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', plan: '  ', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
+      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
+      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', plan: '  ', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
     ]) {
       const replay = beginCreate(deps, client, parse(equivalent));
       expect(replay.outcome).toBe('replayed');
@@ -525,6 +601,7 @@ describe('MCP create', () => {
           idempotencyKey: 'null-plan-1',
           name: 'Kurs',
           kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
           status: 'active',
           currentState: 'Etap: 2 z 8 modułów gotowe.',
           plan: 'Etap 1',
@@ -545,6 +622,7 @@ describe('MCP create', () => {
       idempotencyKey: 'null-resume-1',
       name: 'Kurs',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       plan: null,
@@ -562,6 +640,7 @@ describe('MCP create', () => {
       idempotencyKey: 'null-resume-1',
       name: 'Kurs',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       steps: [
@@ -583,6 +662,7 @@ describe('MCP create', () => {
       idempotencyKey: 'null-resume-2',
       name: 'Inny kurs',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Etap: 1 z 4.',
       plan: null,
@@ -595,6 +675,7 @@ describe('MCP create', () => {
       idempotencyKey: 'null-resume-2',
       name: 'Inny kurs',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Etap: 1 z 4.',
       plan: 'Etap 1\nEtap 2',
@@ -884,6 +965,7 @@ describe('MCP create', () => {
       idempotencyKey: 'snapshot-1',
       name: 'Pochodna',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Osobny stan',
       sourceProjectId: source.project.id,
@@ -946,6 +1028,7 @@ describe('MCP create', () => {
       idempotencyKey: 'snapshot-1',
       name: 'Inna pochodna',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Osobny stan',
       sourceProjectId: source.project.id,
@@ -959,6 +1042,7 @@ describe('MCP create', () => {
       idempotencyKey: 'state-1',
       name: 'Prowadzony',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Stan od agenta',
     });
@@ -1059,6 +1143,7 @@ describe('MCP create', () => {
       idempotencyKey: 'plan-steps-1',
       name: 'Kurs',
       kind: 'ongoing',
+      historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       description: 'Materiały kursu.\n\nPlatforma czytelnika.',
@@ -1200,4 +1285,95 @@ describe('MCP create', () => {
     }
     expect(projectCount()).toBe(1);
   });
+});
+
+describe('M-005-TASK-007 registration', () => {
+  it('gives an explicit next action before opening a form without sources', () => {
+    const raw = { name: 'Test', idempotencyKey: 'missing', kind: 'ongoing', status: 'active', currentState: 'W toku' };
+    expect(beginCreate(deps, issueClient(), parse(raw))).toMatchObject({
+      outcome: 'needs_clarification', reason: 'missing_history', next: expect.any(String),
+    });
+  });
+
+  it('requires a nonblank reason when supplied, even with usable history', () => {
+    expect(readCreateRequest({
+      idempotencyKey: 'empty-reason', name: 'Test', kind: 'ongoing', status: 'active',
+      currentState: 'Stan', history: [{ text: 'Start' }], historyUnavailableReason: '  ',
+    })).toMatchObject({ outcome: 'invalid_input' });
+  });
+
+  it('stores the whole history once, separates event time and preserves chronological reads', () => {
+    const client = issueClient();
+    const history = [
+      { text: 'Zima', occurredAt: '2024-02-29' },
+      { text: 'Lato', occurredAt: '2024-07-12' },
+      { text: 'Bez daty' },
+    ];
+    const raw = { name: 'Daty', idempotencyKey: 'dates', kind: 'ongoing', status: 'active', currentState: 'Stan', history };
+    const request = parse(raw);
+    const open = beginCreate(deps, client, request);
+    if (open.outcome !== 'confirmation_required') throw Error(open.outcome);
+    expect(projectCount()).toBe(0);
+    const result = resumeCreate(deps, client, request, open.confirmationId, 'accepted');
+    if (result.outcome !== 'created') throw Error(result.outcome);
+    const rows = projects.findCard(result.projectId)!.history;
+    expect(rows.map(row => row.occurredAt)).toEqual([null, '2024-07-12T10:00:00.000Z', '2024-02-29T11:00:00.000Z']);
+    expect(rows.map(row => row.id).reverse()).toEqual(result.historyEntryIds);
+    expect(new Set(rows.map(row => row.createdAt))).toEqual(new Set([new Date(clock).toISOString()]));
+    expect(beginCreate(deps, client, request)).toMatchObject({ outcome: 'replayed', historyEntryIds: result.historyEntryIds });
+    expect(beginCreate(deps, client, parse({ ...raw, history: history.reverse() })).outcome).toBe('idempotency_conflict');
+  });
+});
+
+it('preserves the original 011 snapshot shape on a legacy create retry', () => {
+  const client = issueClient();
+  const request = parse({ idempotencyKey: 'legacy-011', name: 'Karta 011', kind: 'idea' });
+  const pending = beginCreate(deps, client, request);
+  if (pending.outcome !== 'confirmation_required') throw Error(pending.outcome);
+  expect(resumeCreate(deps, client, request, pending.confirmationId, 'accepted').outcome).toBe('created');
+  database.prepare(
+    "UPDATE project_create_command SET result_snapshot = json_remove(result_snapshot, '$.historyEntryIds') WHERE idempotency_key = ?",
+  ).run(request.idempotencyKey);
+  const retry = beginCreate(deps, client, request);
+  if (retry.outcome !== 'replayed') throw Error(retry.outcome);
+  expect(projectCount()).toBe(1);
+  expect(retry.snapshot).not.toHaveProperty('historyEntryIds');
+});
+
+it('distinguishes both occurrences of Warsaw 02:30 in the owner decision', () => {
+  const client = issueClient();
+  const proposal = (occurredAt: string) => {
+    const request = parse({
+      name: 'Zmiana czasu', idempotencyKey: 'autumn', kind: 'ongoing', status: 'active',
+      currentState: 'Gotowe', history: [{ text: 'Wdrożenie', occurredAt }],
+    });
+    const pending = beginCreate(deps, client, request);
+    if (pending.outcome !== 'confirmation_required') throw Error(pending.outcome);
+    return { request, pending, message: createConfirmationMessage(pending.form) };
+  };
+  const summer = proposal('2024-10-27T02:30:00+02:00');
+  const winter = proposal('2024-10-27T02:30:00+01:00');
+  expect(summer.pending.form.history[0]?.occurredAt).toBe('2024-10-27T00:30:00.000Z');
+  expect(winter.pending.form.history[0]?.occurredAt).toBe('2024-10-27T01:30:00.000Z');
+  expect(resumeCreate(deps, client, winter.request, summer.pending.confirmationId, 'accepted').outcome)
+    .toBe('invalid_confirmation');
+  expect(projectCount()).toBe(0);
+  expect(summer.message).not.toEqual(winter.message);
+});
+
+it('refuses embedded NUL in initial history before the form', () => {
+  expect(readCreateRequest({
+    name: 'Historia', kind: 'idea', idempotencyKey: 'nul',
+    history: [{ text: 'Start' }, { text: '\u0000' }],
+  })).toMatchObject({ outcome: 'invalid_input' });
+});
+
+it('shows positive milliseconds for event times before the Unix epoch', () => {
+  const request = parse({
+    name: 'Archiwum', kind: 'idea', idempotencyKey: 'before-epoch',
+    history: [{ text: 'Start', occurredAt: '1969-12-31T23:59:59.999Z' }],
+  });
+  const pending = beginCreate(deps, issueClient(), request);
+  if (pending.outcome !== 'confirmation_required') throw Error(pending.outcome);
+  expect(createConfirmationMessage(pending.form)).toContain('00:59:59.999 UTC+01:00');
 });

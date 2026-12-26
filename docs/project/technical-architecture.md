@@ -4,7 +4,7 @@ version: 1
 status: ready-for-implementation-planning
 stage: architecture
 created: 2026-12-12
-updated: 2026-12-22
+updated: 2026-12-26
 sources:
   - docs/project/functional-spec.md
   - docs/project/design-source/
@@ -143,7 +143,8 @@ flowchart LR
 ### Uzupełnienie rejestracji i historii w M-005 (2026-12-20)
 
 - Reguły jakości treści są wspólne dla klientów i znajdują się w instrukcjach MCP oraz opisach narzędzi `create_project`, `append_history_entry` i `update_current_state`. Istniejące tekstowe pola przechowują nowe linie; panel zachowuje je w widoku. Używać czytelnych akapitów i krótkich list w zwykłym tekście.
-- Opcjonalne `plan` i `steps` przy tworzeniu należą do normalizowanego payloadu, natywnego formularza i atomowej transakcji tworzenia. Wykorzystują dotychczasowe tabele pól i kroków, wersje początkowe, autora z uwierzytelnionego klienta i rzeczywisty czas zapisu. Stan początkowy wykonanych kroków opisuje potwierdzone wykonanie, a metadane czasu dotyczą rejestracji. Zachować odciski żądań bez nowych pól oraz niezmienny snapshot przy ponowieniu. W istniejącej karcie agent nadal korzysta tylko z uzgodnionych operacji. Historyczne zdarzenia dopisuje pojedynczo, zachowując ich daty w treści i rzeczywisty czas rejestracji w metadanych.
+- Opcjonalne `plan` i `steps` przy tworzeniu należą do normalizowanego payloadu, natywnego formularza i atomowej transakcji tworzenia. Wykorzystują dotychczasowe tabele pól i kroków, wersje początkowe, autora z uwierzytelnionego klienta i rzeczywisty czas zapisu. Stan początkowy wykonanych kroków opisuje potwierdzone wykonanie, a metadane czasu dotyczą rejestracji. Zachować odciski żądań bez nowych pól oraz niezmienny snapshot przy ponowieniu. M-005-TASK-007 rozszerza tę transakcję o historię początkową.
+- **M-005-TASK-007.** Osobne `append_history_entries` stosuje wzorzec chronionej komendy `update_project_context` z własnym celem poświadczenia, jednym potwierdzeniem i jednym wynikiem całej listy. Zapis początkowy i zbiorczy korzystają ze wspólnej walidacji oraz zapisu osobnych wpisów w transakcji wywołującego. Migracja 012 dodaje opcjonalny czas wydarzenia UTC. Historia korzysta z czasu wydarzenia lub zastępczo czasu zapisu, malejąco, następnie ID rosnąco. Rejestr aktywności mierzy rzeczywisty czas operacji. Zachować stare wyniki ponowień, dane i logiczne usunięcia. Kontrakt MCP rozszerza się z 12 do 13 narzędzi.
 - Usuwanie wpisu historii stanowi odrębną chronioną komendę panelu z dokładnym ID wpisu i oczekiwaną wersją. Wymaga sesji właściciela i dotychczasowych kontroli mutacji, transakcji, ochrony przed konfliktem oraz idempotencji. Usunięcie logiczne zachowuje zapis decyzji i możliwość bezpiecznej odpowiedzi na ponowienie dawnego polecenia. Wspólne projekcje historii i aktywności pomijają usunięty wpis i jego korekty. Usunięty wpis nie jest dostępny do ponownej korekty; ponowienie starego polecenia nie wskrzesza wpisu. Nie udostępnia się operacji usuwania historii przez MCP.
 
 ### Uzupełnianie istniejącej karty przez MCP — 2026-12-22
