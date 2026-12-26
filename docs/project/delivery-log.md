@@ -1018,3 +1018,15 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: deployment required
 - Impact and action: M-005 in-progress. Target MCP trials require migration 012 and updated server.
 - Next action: cc-task-spec M-005-TASK-003.
+
+## DL-079 - M-005-TASK-007 / production rollout
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-26
+- Verification evidence: [Zima production](zima-production.md#m-005-task-007--produkcja-2026-12-26). Both migration checks preserved 21 tables of original data. Post-update backup passed. Existing credential read a project and discovered 13 tools.
+- Delivery decision: production 220fff3 active with schema 012 and matching local helper.
+- Deviations: none
+- Downstream implications: client verification
+- Impact and action: M-005 in-progress. Owner updates existing Claude client.
+- Next action: cc-task-spec M-005-TASK-003.
