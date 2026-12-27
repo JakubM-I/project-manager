@@ -1,8 +1,8 @@
 ---
 artifact: project-status
 version: 1
-project_status: active
-current_stage: task-specification
+project_status: complete
+current_stage: complete
 created: 2026-12-10
 updated: 2026-12-27
 related:
@@ -27,9 +27,9 @@ related:
 
 ## Current State
 
-- Current stage: Task Specification
-- Next action: owner selects the next scope after M-005 completion. Production runs 0a42c28, schema 013.
-- Blockers: Off-device backup deferred by owner until an external drive is installed.
+- Current stage: Complete
+- Next action: Maintain production 0a42c28 (schema 013). Revisit off-device backup when the external drive is installed.
+- Blockers: None for the accepted scope.
 
 ## Stage Register
 
@@ -53,6 +53,8 @@ related:
 | agy | Yes / 1.5.13 | verified-by-request | gemini-4-neon-high | passed | Yes | 2026-12-10 20:13:00 +01:00 |
 
 ## Recent Updates
+
+- 2026-12-27 - Main preparation and implementation complete (M-001–M-007). [Verification summary](project-verification-report.md#zamknięcie-głównego-zakresu-2026-12-27), [delivery log](delivery-log.md#dl-090---m-005-task-010--revision-1) and [production](zima-production.md). Owner reconfirmed external backup deferral until a second drive is available. Cursor MCP remains optional (DL-081).
 
 - 2026-12-27 - Owner asked Claude Code to specify and implement M-005-TASK-010 in one session. Direct mode passed 436 local tests, an HTTP probe and one fresh Claude Code session. Deployed with 602e1e3. Restart writes verified in both clients.
 

@@ -5,7 +5,7 @@ status: completed
 stage: project-verification
 verification_mode: initial
 created: 2026-12-15
-updated: 2026-12-15
+updated: 2026-12-27
 sources:
   - docs/project/functional-spec.md
   - docs/project/screen-spec.md
@@ -19,6 +19,14 @@ tags: [mac, owner-panel, sqlite, project-verification]
 ---
 
 # Project Verification Report
+
+## Zamknięcie głównego zakresu 2026-12-27
+
+[Plan](implementation-plan.md) potwierdza zakończenie M-001–M-005 oraz odbiór M-006 i M-007 z 18 grudnia. Poniższy raport dokumentuje pierwotny odbiór panelu na Macu. Późniejsze próby uzupełniają go o środowisko produkcyjne i klientów MCP.
+
+- [Próba na Zimie](zima-rehearsal.md) oraz [wdrożenia](zima-production.md) obejmują odtworzenie bazy, restart i kopie. Produkcja 0a42c28 zachowała dane 23 tabel schematu 013.
+- [DL-090](delivery-log.md#dl-090---m-005-task-010--revision-1) zamyka integrację Codexa i Claude Code. Po wdrożeniu 0a42c28 właściciel potwierdził zatrzymanie Codexa przy sprzecznych ID. Odczyt historii potwierdził jeden wpis po wyjaśnieniu konfliktu. [Wyniki prób](../tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md).
+- Właściciel odłożył kopię na drugim nośniku do instalacji dysku. Integracja MCP Cursora pozostaje opcjonalna zgodnie z DL-081. Obie decyzje pozwalają zamknąć główny zakres.
 
 ## Verification Scope And Limitations
 
