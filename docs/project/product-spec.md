@@ -4,7 +4,7 @@ version: 1
 status: ready-for-design-and-architecture
 stage: product-functional-spec
 created: 2026-12-10
-updated: 2026-12-22
+updated: 2026-12-27
 sources:
   - docs/project/brief.md
 related:
@@ -61,6 +61,12 @@ Rejestr do znalezienia projektu po nazwie lub statusie i przejścia do jego kart
 ### Karta projektu
 
 Wspólne miejsce do opisania celu i bieżącego stanu, sprawdzenia kolejnego kroku, śledzenia opcjonalnego planu oraz przejrzenia historii. Właściciel może uzupełnić dane samodzielnie.
+
+### Zmiany danych i samodzielna praca agentów (decyzje 2026-12-27)
+
+[Decyzje właściciela](../mcp-autonomous-writes.md) wyznaczają docelowe zasady MCP i mają pierwszeństwo przed wcześniejszym wymogiem wiązania katalogu. Po wdrożeniu każdy aktywny token pozwoli dopisywać postęp w zakresie sekcji 4.1. Agent ustala kartę na podstawie pliku projektu i sprawdza zgodność danych. Właściciel akceptuje ryzyko odziedziczenia ID przez kopię. Powiązanie pozostaje opcjonalne.
+
+Właściciel może ustalić, kto i kiedy zmienił dane, dzięki osobnemu logowi technicznemu. Serwer przechowuje go przez 30 dni od zapisu i codziennie usuwa starsze pozycje. Historia postępu pozostaje na karcie. Pierwszy etap obejmuje zapis logu. Podgląd i ewentualne przywracanie wartości przewidziano do oceny przy pracach nad panelem.
 
 ### MCP
 

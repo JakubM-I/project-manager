@@ -4,7 +4,7 @@ version: 1
 status: ready-for-design-and-architecture
 stage: product-functional-spec
 created: 2026-12-10
-updated: 2026-12-26
+updated: 2026-12-27
 sources:
   - docs/project/brief.md
 related:
@@ -167,6 +167,13 @@ Właściciel wskazuje temat i zleca jego dodanie. Agent sprawdza istniejące pro
 ### Flow-004 - Nowy projekt na podstawie kopii katalogu
 
 Agent odczytuje z kopii ID źródłowej karty i korzysta z jej zapisów jako kontekstu. Na polecenie właściciela tworzy osobny wpis, zapisuje odwołanie do projektu źródłowego i po zleceniu powiązania zapisuje nowe ID w kopii katalogu. Przy nieudanym powiązaniu zgłasza ID nowej karty i stan operacji zgodnie z AC-018. Dotychczasowy katalog i karta źródłowa zachowują swoje powiązanie. Kryterium AC-022.
+
+### Uzupełnienie F-005 i operacji panelu z 2026-12-27
+
+**Obowiązująca kolejność zmian.** [Decyzje właściciela](../mcp-autonomous-writes.md) §4.1–4.3 po wdrożeniu M-005-TASK-009/010 zastąpią wymóg wiązania i formularza w dotychczasowym zakresie AC-013, AC-018, AC-022–024 i Flow-002. Wiązanie pozostanie opcjonalne. AC-014 dla obecnej wersji zamknięto w zakresie DL-082. Przy braku potwierdzenia poprzedniej nazwy w dostępnym logu agent pyta właściciela. W M-005-TASK-008 obowiązują dotychczasowe zasady dostępu.
+
+- AC-026 - Każda rzeczywista zmiana danych karty z panelu i MCP zapisuje w tej samej transakcji czas serwera, projekt, autora, źródło, operację, element i zakres danych opisany w §4.4. Odrzucenie, wycofanie zmiany i ponowienie nie tworzą pozycji. Awaria zapisu logu wycofuje zmianę. Dla wcześniejszych kart rejestracja zaczyna się przy wdrożeniu. Pierwsza aktualizacja zawiera dotychczasowe wartości zmienianych pól.
+- AC-027 - Raz dziennie serwer usuwa z aktywnej bazy wyłącznie pozycje logu starsze niż 30 dni od zapisu. Na granicy 30 dni pozycja pozostaje. Data wydarzenia nie wpływa na retencję. Historia, stan kart i ochrona przed ponowieniem pozostają nienaruszone. Panel i MCP nie udostępniają treści ani operacji na logu.
 
 ## Screens Or Interaction Areas
 

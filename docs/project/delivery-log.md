@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-26
+updated: 2026-12-27
 related:
   - docs/project/implementation-plan.md
 ---
@@ -1042,3 +1042,39 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: M-005 in-progress
 - Impact and action: Claude Code prerequisite for M-005-TASK-005 satisfied. Cursor and final acceptance remain.
 - Next action: cc-task-spec M-005-TASK-004.
+
+## DL-081 - M-005-TASK-004 / optional Cursor MCP integration
+
+- Milestone: M-005
+- Outcome: deferred
+- Date: 2026-12-26
+- Verification evidence: Owner uses Codex and Claude Code for project work and assigns coding to Cursor.
+- Delivery decision: keep Cursor MCP as a future option outside milestone completion and release criteria.
+- Deviations: M-005-TASK-005 now depends only on M-005-TASK-003. Cursor retains its coding role.
+- Downstream implications: scope change
+- Impact and action: M-005 in-progress. AC-014 remains required.
+- Next action: review the autonomous write proposal before specifying M-005-TASK-005.
+
+## DL-082 - M-005-TASK-005 / owner closure of real-project checks
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-27
+- Verification evidence: Owner reported editing an entry on a real project and explicitly closed current trials.
+- Delivery decision: accept the limited trial for the deployed version by owner decision.
+- Deviations: no separate contract. Directory binding, fresh-session lookup, Flow-003 and autonomous progress across sessions were not independently demonstrated by the reported edit.
+- Downstream implications: scope change
+- Impact and action: M-005 in-progress. [Updated requirements](../mcp-autonomous-writes.md) move the new write path and restart checks to M-005-TASK-008. Existing production rules remain in force until rollout.
+- Next action: reconcile AC-014, AC-022–024 and ADR-004 with the owner decisions before task specification.
+
+## DL-083 - M-005-TASK-008 / revision 1
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-27
+- Verification evidence: [Task history](../tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md#verification-result--m-005-task-008--revision-1). `npm run typecheck`, `npm run build`, `npm test` (416/416 including five Codex regressions in src/projects/change-log.test.ts), `git diff --check` and artifact validation passed. Initial sandbox listen EPERM on localhost was resolved by running the suite with loopback access. Synthetic, local checks after build in ignored .local-data/verification/m005-task008-r1/: `node http.mjs`, `node clock.mjs` and Vitest in that directory for bound.test.ts. Compared 22 pre-existing tables, checked two panel sessions and two MCP clients, 13 tools, no secrets in sampled rows, fault injection, idempotency, exact expiry and timer cleanup. Daily timer exercised with controlled clock and callback. No UI change.
+- Delivery decision: accept transactional technical change logging and daily retention of 30 days in active SQLite. DL-082 scope split applied in the Task Delivery Register. No expansion of MCP permissions.
+- Deviations: no separate Cursor report. Isolated Zima rehearsal remains a pre-production requirement.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-009 may use retained name changes. Ask the owner when evidence is unavailable or expired. Codex and owner must rehearse backup, restore, migration 012 → 013 and restart on isolated Zima before production. Current production remains at 012.
+- Next action: `cc-task-spec M-005-TASK-009`.

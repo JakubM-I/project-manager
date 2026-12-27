@@ -22,6 +22,13 @@ import {
   type StepTextCommand,
 } from './step-request.js';
 import type { HistoryActor } from './history.js';
+import {
+  changeActorOf,
+  logAddition,
+  logUpdate,
+  readStepLogState,
+  readStepOrderIds,
+} from './change-log.js';
 
 interface StepRow {
   id: string;
@@ -523,7 +530,9 @@ export class ProjectStepRepository {
     projectId: string,
     command: AddStepCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, ADD_STEP_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -545,6 +554,22 @@ export class ProjectStepRepository {
         .prepare(INSERT_STEP_SQL)
         .run(stepId, projectId, position, command.text, 'open', 0, now, ownerId, null, null, null, null);
       this.writeOrderVersion(projectId, now, ownerId);
+      const stored = readStepLogState(this.database, projectId, stepId);
+      if (stored === undefined) {
+        throw new Error('The step disappeared inside its own write transaction.');
+      }
+      logAddition(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: ADD_STEP_OPERATION,
+        },
+        'step',
+        stepId,
+        stored,
+      );
       const effect = this.stepEffect(projectId, stepId);
       this.registerCommand(ownerId, ADD_STEP_OPERATION, idempotencyKey, projectId, fingerprint, effect, now);
 
@@ -563,7 +588,9 @@ export class ProjectStepRepository {
     stepId: string,
     command: StepTextCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, STEP_TEXT_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -575,10 +602,28 @@ export class ProjectStepRepository {
         return refused;
       }
 
+      const before = readStepLogState(this.database, projectId, stepId);
       const now = new Date(nowMs).toISOString();
       this.database
         .prepare(UPDATE_STEP_TEXT_SQL)
         .run(command.text, command.expectedVersion + 1, now, ownerId, 'owner', null, projectId, stepId);
+      const after = readStepLogState(this.database, projectId, stepId);
+      if (before === undefined || after === undefined) {
+        throw new Error('The step disappeared inside its own write transaction.');
+      }
+      logUpdate(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: STEP_TEXT_OPERATION,
+        },
+        'step',
+        stepId,
+        { text: before.text },
+        { text: after.text },
+      );
       const effect = this.stepEffect(projectId, stepId);
       this.registerCommand(ownerId, STEP_TEXT_OPERATION, idempotencyKey, projectId, fingerprint, effect, now);
 
@@ -627,6 +672,7 @@ export class ProjectStepRepository {
         return refused;
       }
 
+      const before = readStepLogState(this.database, projectId, stepId);
       const now = new Date(nowMs).toISOString();
       const done = command.state === 'done';
       this.database
@@ -645,6 +691,23 @@ export class ProjectStepRepository {
           projectId,
           stepId,
         );
+      const after = readStepLogState(this.database, projectId, stepId);
+      if (before === undefined || after === undefined) {
+        throw new Error('The step disappeared inside its own write transaction.');
+      }
+      logUpdate(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: STEP_STATE_OPERATION,
+        },
+        'step',
+        stepId,
+        { state: before.state },
+        { state: after.state },
+      );
       const effect = this.stepEffect(projectId, stepId);
       this.registerCommand(ownerId, STEP_STATE_OPERATION, idempotencyKey, projectId, fingerprint, effect, now);
 
@@ -669,7 +732,9 @@ export class ProjectStepRepository {
     projectId: string,
     command: StepOrderCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, STEP_ORDER_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -684,6 +749,7 @@ export class ProjectStepRepository {
         id: string;
         position: number;
       }[];
+      const beforeIds = stored.map((row) => row.id);
       const currentVersion = readStepVersion(this.database, projectId);
       if (currentVersion.version !== command.expectedVersion) {
         return {
@@ -715,6 +781,20 @@ export class ProjectStepRepository {
 
       const now = new Date(nowMs).toISOString();
       const orderVersion = this.writeOrderVersion(projectId, now, ownerId);
+      const afterIds = readStepOrderIds(this.database, projectId);
+      logUpdate(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: STEP_ORDER_OPERATION,
+        },
+        'step_order',
+        projectId,
+        { stepIds: beforeIds },
+        { stepIds: afterIds },
+      );
       const effect: ProjectStepCommandEffect = {
         kind: 'order',
         stepIds: [...command.stepIds],

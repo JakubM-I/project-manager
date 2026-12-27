@@ -4,7 +4,7 @@ version: 1
 status: ready-for-task-specification
 stage: implementation-plan
 created: 2026-12-12
-updated: 2026-12-26
+updated: 2026-12-27
 sources:
   - docs/project/functional-spec.md
   - docs/project/asset-manifest.md
@@ -176,9 +176,15 @@ Task Delivery Register:
 - [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) — usuwanie pojedynczego wpisu historii z panelu właściciela; depends on: M-005-TASK-006; status: accepted
 - [M-005-TASK-007](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md) — atomowa rejestracja projektu z historią, zbiorcze uzupełnianie historii, daty wydarzeń i skrócenie instrukcji MCP ([decyzje właściciela](../mcp-registration-improvements.md)); depends on: M-005-TASK-002; status: accepted
 - M-005-TASK-003 — konfiguracja i odbiór Claude Code na docelowym MCP; depends on: M-005-TASK-007; status: accepted (DL-080)
-- M-005-TASK-004 — konfiguracja i odbiór Cursor na docelowym MCP; depends on: M-005-TASK-007; status: planned
-- M-005-TASK-005 — rzeczywisty projekt i świeże sesje Codexa, końcowy odbiór; depends on: M-005-TASK-003, M-005-TASK-004; status: planned
-- Completion rule: poprawki zaakceptowane przez `cc-task-verify`, wdrożone na Zimie, zgodność klientów udokumentowana i AC-014 przyjęte przez właściciela. Żadna otwarta implikacja nie blokuje odbioru.
+- M-005-TASK-005 — próba na rzeczywistym projekcie zakończona decyzją właściciela po edycji wpisu (DL-082). Właściciel przyjął ograniczony zakres AC-014 dla obecnej wersji; depends on: M-005-TASK-003; status: accepted
+- [M-005-TASK-008](../tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md) — wspólny log zmian kart z panelu i MCP oraz retencja 30 dni ([decyzje](../mcp-autonomous-writes.md) §4.4 i §6.8–9). Log musi działać przed rozszerzeniem praw zapisu; depends on: M-005-TASK-005; status: accepted
+- M-005-TASK-009 — identyfikacja karty, marker formatu 2, adres panelu, wyszukiwanie repozytorium i sprawdzenie poprzedniej nazwy. Wymaga zapisanego logu; depends on: M-005-TASK-008; status: planned
+- M-005-TASK-010 — tryb direct i reguły formularzy, zgodność bound i propose, odbiór sekcji 6 w Codexie i Claude Code po restarcie i w nowych sesjach. Wymaga jednoznacznego wskazania karty; depends on: M-005-TASK-009; status: planned
+- Completion rule: poprawki zaakceptowane przez `cc-task-verify`, wdrożone na Zimie, odbiór Claude Code i Codexa udokumentowany i próba rzeczywistego projektu przyjęta w zakresie DL-082. M-005-TASK-010 wymaga osobnego odbioru w Codexie i Claude Code. Żadna otwarta implikacja nie blokuje odbioru.
+
+**Plan na później poza główną ścieżką (DL-081).** Właściciel prowadzi projekty w Codexie i Claude Code. Cursor wykonuje zlecone prace programistyczne. Integrację MCP Cursora można podjąć niezależnie po decyzji właściciela. Odbiór M-005 i dalsze etapy mogą zakończyć się wcześniej.
+
+- M-005-TASK-004 — konfiguracja i odbiór Cursora na docelowym MCP z osobnym poświadczeniem i sprawdzeniem potwierdzeń. Wymaga M-005-TASK-007. Status: planned.
 
 ### M-006 - Przygotowanie Zimy i próba odtworzenia
 

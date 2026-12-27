@@ -18,6 +18,13 @@ import {
   type CorrectHistoryCommand,
   type DeleteHistoryCommand,
 } from './history-request.js';
+import {
+  changeActorOf,
+  logAddition,
+  logDeletion,
+  logUpdate,
+  readHistoryLogState,
+} from './change-log.js';
 
 interface EntryRow {
   id: string;
@@ -572,6 +579,22 @@ export class ProjectHistoryRepository {
           null,
           null,
         );
+      const stored = readHistoryLogState(this.database, projectId, entryId);
+      if (stored === undefined) {
+        throw new Error('The history entry disappeared inside its own write transaction.');
+      }
+      logAddition(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(actor),
+          operation: ADD_HISTORY_ENTRY_OPERATION,
+        },
+        'history',
+        entryId,
+        stored,
+      );
       const effect = this.entryEffect(projectId, entryId);
       this.registerCommand(
         ownerId,
@@ -648,6 +671,22 @@ export class ProjectHistoryRepository {
         null,
       );
       entryIds.push(entryId);
+      const stored = readHistoryLogState(this.database, projectId, entryId);
+      if (stored === undefined) {
+        throw new Error('The history entry disappeared inside its own write transaction.');
+      }
+      logAddition(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(actor),
+          operation: APPEND_HISTORY_ENTRIES_OPERATION,
+        },
+        'history',
+        entryId,
+        stored,
+      );
     }
 
     const effect: HistoryGroupEffect = { projectId, entryIds };
@@ -735,11 +774,25 @@ export class ProjectHistoryRepository {
 
       const now = new Date(nowMs).toISOString();
       const version = row.version + 1;
+      const beforeText = row.text;
       // The correction records what it replaced, before the entry takes the new text.
       this.database
         .prepare(INSERT_CORRECTION_SQL)
         .run(entryId, version, row.text, actor.type, actor.id, actor.name, actor.source, now);
       this.database.prepare(UPDATE_ENTRY_TEXT_SQL).run(command.text, version, now, projectId, entryId);
+      logUpdate(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(actor),
+          operation: CORRECT_HISTORY_ENTRY_OPERATION,
+        },
+        'history',
+        entryId,
+        { text: beforeText },
+        { text: command.text },
+      );
       const effect = this.entryEffect(projectId, entryId);
       this.registerCommand(
         ownerId,
@@ -774,7 +827,9 @@ export class ProjectHistoryRepository {
     entryId: string,
     command: DeleteHistoryCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): HistoryDeletionOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): HistoryDeletionOutcome => {
       const existing = this.readCommand(ownerId, DELETE_HISTORY_ENTRY_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -798,8 +853,24 @@ export class ProjectHistoryRepository {
         };
       }
 
+      const visible = readHistoryLogState(this.database, projectId, entryId);
+      if (visible === undefined) {
+        throw new Error('The history entry disappeared inside its own write transaction.');
+      }
       const now = new Date(nowMs).toISOString();
       this.database.prepare(INSERT_DELETION_SQL).run(entryId, ownerId, now);
+      logDeletion(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: DELETE_HISTORY_ENTRY_OPERATION,
+        },
+        'history',
+        entryId,
+        visible,
+      );
       const effect: HistoryDeletionEffect = {
         entryId,
         version: row.version,

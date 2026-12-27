@@ -1,7 +1,7 @@
 import type { Server } from 'node:http';
 import { createApp } from './app.js';
 import { OwnerRepository } from './auth/sessions.js';
-import { loadConfig } from './config.js';
+import { loadConfig, type AppConfig } from './config.js';
 import { openDatabase, type SqliteDatabase } from './db/database.js';
 import {
   prepareMigrations,
@@ -11,6 +11,10 @@ import {
 import { ProjectRepository } from './projects/repository.js';
 import { ProjectHistoryRepository } from './projects/history-repository.js';
 import { ProjectStepRepository } from './projects/step-repository.js';
+import {
+  CHANGE_LOG_CLEANUP_INTERVAL_MS,
+  cleanupProjectChangeLog,
+} from './projects/change-log.js';
 import { createMcpApp, type McpApp } from './mcp/app.js';
 import { createHelperRouter } from './mcp/helper-routes.js';
 import { OwnerApprovalRepository } from './mcp/approvals.js';
@@ -23,6 +27,35 @@ interface RunningServer {
   readonly server: Server;
   readonly database: SqliteDatabase;
   readonly mcp: McpApp | undefined;
+  readonly retentionTimer: NodeJS.Timeout;
+}
+
+/**
+ * Removes expired change-log rows. A failure is reported without card data and
+ * does not stop the next scheduled attempt.
+ */
+function runChangeLogCleanup(database: SqliteDatabase): void {
+  try {
+    cleanupProjectChangeLog(database, Date.now());
+  } catch {
+    console.error('[project-manager] change log cleanup failed.');
+  }
+}
+
+/**
+ * Runs retention once after migrations and then every 24 hours.
+ *
+ * The timer is unreferenced so it cannot keep the process alive, and it lives
+ * only in this server process: application construction and the CLI commands
+ * never start it.
+ */
+function startChangeLogRetention(database: SqliteDatabase): NodeJS.Timeout {
+  runChangeLogCleanup(database);
+  const timer = setInterval(() => {
+    runChangeLogCleanup(database);
+  }, CHANGE_LOG_CLEANUP_INTERVAL_MS);
+  timer.unref();
+  return timer;
 }
 
 /**
@@ -47,6 +80,24 @@ function startServer(): RunningServer {
     throw error;
   }
 
+  const retentionTimer = startChangeLogRetention(database);
+
+  try {
+    return startListening(config, database, retentionTimer);
+  } catch (error) {
+    clearInterval(retentionTimer);
+    if (database.open) {
+      database.close();
+    }
+    throw error;
+  }
+}
+
+function startListening(
+  config: AppConfig,
+  database: SqliteDatabase,
+  retentionTimer: NodeJS.Timeout,
+): RunningServer {
   const owners = new OwnerRepository(database);
   const projects = new ProjectRepository(database);
   const steps = new ProjectStepRepository(database);
@@ -98,6 +149,7 @@ function startServer(): RunningServer {
   );
 
   server.on('error', (error) => {
+    clearInterval(retentionTimer);
     database.close();
     fail(error);
   });
@@ -108,7 +160,7 @@ function startServer(): RunningServer {
     );
   });
 
-  return { server, database, mcp };
+  return { server, database, mcp, retentionTimer };
 }
 
 let shuttingDown = false;
@@ -125,11 +177,13 @@ function shutdown(
   server: Server,
   database: SqliteDatabase,
   mcp: McpApp | undefined,
+  retentionTimer: NodeJS.Timeout,
 ): void {
   if (shuttingDown) {
     return;
   }
   shuttingDown = true;
+  clearInterval(retentionTimer);
 
   console.info(`[project-manager] received ${signal}, shutting down.`);
 
@@ -162,11 +216,11 @@ function fail(error: unknown): never {
 }
 
 try {
-  const { server, database, mcp } = startServer();
+  const { server, database, mcp, retentionTimer } = startServer();
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
-      shutdown(signal, server, database, mcp);
+      shutdown(signal, server, database, mcp, retentionTimer);
     });
   }
 } catch (error) {

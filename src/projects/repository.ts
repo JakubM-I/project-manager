@@ -17,6 +17,20 @@ import { fieldCommandOperation } from './field-request.js';
 import { computeLinkChange, type LinkCommand, type LinkTarget } from './link-request.js';
 import { compareActivityItems, readProjectChanges } from './change-repository.js';
 import {
+  changeActorOf,
+  logAddition,
+  logDeletion,
+  logLinkListReplacement,
+  logUpdate,
+  panelChangeActor,
+  readHistoryLogState,
+  readLinkLogStates,
+  readProjectLogState,
+  readStepLogState,
+  type ChangeLogCommand,
+  type ProjectLogState,
+} from './change-log.js';
+import {
   FIELD_STORAGE_NAMES,
   PROJECT_FIELDS,
   fieldFromStorageName,
@@ -865,6 +879,24 @@ function fieldValueOf(row: ProjectRow, field: ProjectField, links: readonly Proj
   }
 }
 
+/** The stored domain value of one card field, in the log's own payload. */
+function fieldLogValue(state: ProjectLogState, field: ProjectField): string | null {
+  switch (field) {
+    case 'name':
+      return state.name;
+    case 'status':
+      return state.status;
+    case 'description':
+      return state.description;
+    case 'currentState':
+      return state.currentState;
+    case 'plan':
+      return state.plan;
+    case 'details':
+      return state.details;
+  }
+}
+
 /** The value one command writes, in the shape stored for the field. */
 function commandValueOf(command: ProjectFieldCommand): ProjectFieldValue {
   switch (command.field) {
@@ -1159,6 +1191,13 @@ export class ProjectRepository {
     // A new project's order starts at version 0, which is the same stored state
     // the migration writes for every project that existed before it.
     initializeStepOrder(this.database, id);
+    this.logCreatedProject(
+      id,
+      nowMs,
+      author === undefined ? panelChangeActor(ownerId) : changeActorOf(author),
+      stepList.map((step) => step.id),
+      historyEntryIds,
+    );
     const summary = stepList.length === 0 ? emptyStepSummary() : summarizeSteps(stepList);
     this.database
       .prepare(INSERT_CREATE_COMMAND_SQL)
@@ -1265,6 +1304,8 @@ export class ProjectRepository {
         updatedByType: writer.type,
         updatedByName: writer.name,
       };
+      const beforeState = readProjectLogState(this.database, projectId);
+      const beforeLinks = command.field === 'details' ? readLinkLogStates(this.database, projectId) : [];
 
       this.writeFieldValue(projectId, command, value);
       this.database
@@ -1289,6 +1330,42 @@ export class ProjectRepository {
           JSON.stringify({ projectId, field: command.field, value, version }),
           updatedAt,
         );
+
+      const afterState = readProjectLogState(this.database, projectId);
+      if (beforeState === undefined || afterState === undefined) {
+        throw new Error('The project disappeared inside its own write transaction.');
+      }
+      const logCommand: ChangeLogCommand = {
+        projectId,
+        recordedAtMs: nowMs,
+        actor: changeActorOf(writer),
+        operation,
+      };
+      if (command.field === 'details') {
+        logUpdate(
+          this.database,
+          logCommand,
+          'project',
+          projectId,
+          { details: beforeState.details },
+          { details: afterState.details },
+        );
+        logLinkListReplacement(
+          this.database,
+          logCommand,
+          beforeLinks,
+          readLinkLogStates(this.database, projectId),
+        );
+      } else {
+        logUpdate(
+          this.database,
+          logCommand,
+          'project',
+          projectId,
+          { [command.field]: fieldLogValue(beforeState, command.field) },
+          { [command.field]: fieldLogValue(afterState, command.field) },
+        );
+      }
 
       const card = this.findCard(projectId);
       if (card === undefined) {
@@ -1375,6 +1452,10 @@ export class ProjectRepository {
       }
 
       const updatedAt = new Date(nowMs).toISOString();
+      const beforeState = {
+        description: card.description,
+        plan: card.plan,
+      };
       const effect: {
         projectId: string;
         description?: { value: string | null; version: ProjectFieldVersion };
@@ -1471,6 +1552,30 @@ export class ProjectRepository {
           JSON.stringify(effect),
           updatedAt,
         );
+
+      const logCommand: ChangeLogCommand = {
+        projectId,
+        recordedAtMs: nowMs,
+        actor: changeActorOf(writer),
+        operation: UPDATE_PROJECT_CONTEXT_OPERATION,
+      };
+      logUpdate(
+        this.database,
+        logCommand,
+        'project',
+        projectId,
+        beforeState,
+        { description: written.description, plan: written.plan },
+      );
+      if (effect.appendedSteps !== undefined) {
+        for (const step of effect.appendedSteps) {
+          const stored = readStepLogState(this.database, projectId, step.id);
+          if (stored === undefined) {
+            throw new Error('The appended step disappeared inside its own write transaction.');
+          }
+          logAddition(this.database, logCommand, 'step', step.id, stored);
+        }
+      }
 
       return { result: 'applied', card: written, effect };
     });
@@ -1607,6 +1712,8 @@ export class ProjectRepository {
           updatedAt,
         );
 
+      this.logLinkCommand(projectId, nowMs, changeActorOf(writer), command, links, computed.links);
+
       const card = this.findCard(projectId);
       if (card === undefined) {
         throw new Error('The project disappeared inside its own link transaction.');
@@ -1615,6 +1722,113 @@ export class ProjectRepository {
     });
 
     return apply.immediate();
+  }
+
+  /**
+   * Logs the card and the initial collections of one create, in input order.
+   *
+   * The card payload keeps the project's own fields and leaves links, steps and
+   * history to their own addition rows.
+   */
+  private logCreatedProject(
+    projectId: string,
+    recordedAtMs: number,
+    actor: ChangeLogCommand['actor'],
+    stepIds: readonly string[],
+    historyEntryIds: readonly string[],
+  ): void {
+    const stored = readProjectLogState(this.database, projectId);
+    if (stored === undefined) {
+      throw new Error('The project disappeared inside its own create transaction.');
+    }
+    const command: ChangeLogCommand = {
+      projectId,
+      recordedAtMs,
+      actor,
+      operation: CREATE_PROJECT_OPERATION,
+    };
+    logAddition(this.database, command, 'project', projectId, {
+      name: stored.name,
+      status: stored.status,
+      description: stored.description,
+      currentState: stored.currentState,
+      plan: stored.plan,
+      details: stored.details,
+      source: stored.source,
+      createdAt: stored.createdAt,
+    });
+    readLinkLogStates(this.database, projectId).forEach((link, position) => {
+      logAddition(this.database, command, 'link', String(position), link);
+    });
+    for (const stepId of stepIds) {
+      const step = readStepLogState(this.database, projectId, stepId);
+      if (step === undefined) {
+        throw new Error('The initial step disappeared inside its own create transaction.');
+      }
+      logAddition(this.database, command, 'step', stepId, step);
+    }
+    for (const entryId of historyEntryIds) {
+      const entry = readHistoryLogState(this.database, projectId, entryId);
+      if (entry === undefined) {
+        throw new Error('The initial history entry disappeared inside its own create transaction.');
+      }
+      logAddition(this.database, command, 'history', entryId, entry);
+    }
+  }
+
+  /** Logs one link command against the actual target, not the shifted neighbours. */
+  private logLinkCommand(
+    projectId: string,
+    recordedAtMs: number,
+    actor: ChangeLogCommand['actor'],
+    command: LinkCommand,
+    before: readonly ProjectLink[],
+    after: readonly ProjectLink[],
+  ): void {
+    const logCommand: ChangeLogCommand = {
+      projectId,
+      recordedAtMs,
+      actor,
+      operation: LINK_COMMAND_OPERATION,
+    };
+    if (command.action === 'add') {
+      const added = after[after.length - 1];
+      if (added === undefined) {
+        throw new Error('The added link disappeared inside its own write transaction.');
+      }
+      logAddition(this.database, logCommand, 'link', String(after.length - 1), {
+        label: added.label,
+        url: added.url,
+      });
+      return;
+    }
+    const target = command.target;
+    if (target === null) {
+      throw new Error('The link command lost its target inside its own write transaction.');
+    }
+    const previous = before[target.position];
+    if (previous === undefined) {
+      throw new Error('The targeted link disappeared inside its own write transaction.');
+    }
+    if (command.action === 'remove') {
+      logDeletion(this.database, logCommand, 'link', String(target.position), {
+        label: previous.label,
+        url: previous.url,
+      });
+      return;
+    }
+    const next = after[target.position];
+    if (next === undefined) {
+      throw new Error('The updated link disappeared inside its own write transaction.');
+    }
+    logUpdate(
+      this.database,
+      logCommand,
+      'link',
+      String(target.position),
+      { label: previous.label, url: previous.url },
+      { label: next.label, url: next.url },
+    );
   }
 
   /** Replaces the ordered link list of one project, keeping the text untouched. */

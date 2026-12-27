@@ -4,7 +4,7 @@ version: 1
 project_status: active
 current_stage: task-specification
 created: 2026-12-10
-updated: 2026-12-26
+updated: 2026-12-27
 related:
   - AGENTS.md
   - CLAUDE.md
@@ -28,7 +28,7 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: Prepare M-005-TASK-004 (Cursor) with `cc-task-spec` after owner acceptance of Claude Code (DL-080).
+- Next action: `cc-task-spec M-005-TASK-009` for project identification and marker format 2 (DL-083).
 - Blockers: Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
@@ -41,7 +41,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-005-TASK-007](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md) | 2026-12-26 | Revision 5 accepted (DL-078). |
+| Task Specification / Delivery | in-progress | [M-005-TASK-008](../tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md) | 2026-12-27 | Revision 1 accepted (DL-083). |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -54,6 +54,10 @@ related:
 
 ## Recent Updates
 
+- 2026-12-27 - Accepted M-005-TASK-008 revision 1. SQLite 013 verified locally. Production remains on 012 (DL-083).
+- 2026-12-27 - Owner confirmed 30-day retention. Prepared M-005-TASK-008 revision 1 for Cursor.
+- 2026-12-27 - Owner closed M-005-TASK-005 after editing an entry on a real project. Autonomous writes have separate acceptance (DL-082).
+- 2026-12-26 - Owner deferred Cursor MCP outside the main delivery path. Cursor continues assigned coding work (DL-081).
 - 2026-12-26 - M-005-TASK-003 accepted by owner after production checks in Claude Code (DL-080).
 - 2026-12-26 - Zima production 220fff3 verified with 13 tools and schema 012 (DL-079).
 - 2026-12-26 - M-005-TASK-007 revision 5 accepted after Safari review (DL-078).

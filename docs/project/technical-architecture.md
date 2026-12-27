@@ -4,7 +4,7 @@ version: 1
 status: ready-for-implementation-planning
 stage: architecture
 created: 2026-12-12
-updated: 2026-12-26
+updated: 2026-12-27
 sources:
   - docs/project/functional-spec.md
   - docs/project/design-source/
@@ -114,6 +114,12 @@ flowchart LR
 - Klucz ponowienia jest powiązany z uwierzytelnionym klientem i operacją. Wynik, zmiany domenowe i odpowiednie wpisy aktywności utrwalają się atomowo. Ponowienie tego samego polecenia zwraca poprzedni rezultat. Zmienione dane pod tym samym kluczem są odrzucane. W szczególności nie powstaje drugi projekt po utracie odpowiedzi.
 - Włączyć klucze obce, WAL na lokalnym systemie plików i ograniczony czas oczekiwania na blokadę. Schemat i migracje są wersjonowane. Start po błędzie migracji zatrzymuje zapisy. Brak trwałego usuwania projektów i eksportu z panelu odpowiada zakresowi V1.
 - Kopie tworzyć przez mechanizm spójnego snapshotu SQLite. Przeniesienie na Zimę zachowuje ID, dane, historię i referencje. Sesje przeglądarki i oczekujące potwierdzenia nie są przenoszone jako aktywne. Szczegóły rotacji poświadczeń i zakres kopii operacyjnej opisać razem z procedurą odtworzenia. [SQLite Online Backup API](https://sqlite.org/backup.html)
+
+### Log zmian projektu i retencja (2026-12-27)
+
+M-005-TASK-008 realizuje AC-026 i AC-027. Migracja 013 dodaje pustą tabelę SQLite z indeksem czasu zapisu i indeksem projektu, rodzaju zmiany i czasu. Warstwa repozytoriów dopisuje zmiany elementów w transakcji polecenia. Źródło i autor pochodzą z sesji lub uwierzytelnionego klienta MCP. Zapisujemy tylko jawnie wybrane dane domenowe. Log dziedziczy ochronę i kopie bazy. Proces serwera po migracjach i co 24 godziny usuwa pozycje starsze niż 30 × 24 godziny UTC. Kopie mają osobną retencję. Brak nowej usługi, narzędzia MCP i zmian wizualnych.
+
+**Kolejność względem ADR-004 i R-02.** W TASK-008 zachować obecne poświadczenia i potwierdzenia. W M-005-TASK-009 przygotować marker formatu 2 i rozpoznawanie karty. Dopiero M-005-TASK-010 zmieni domyślną autoryzację zgodnie z [decyzjami właściciela](../mcp-autonomous-writes.md#41-zapis-i-formularz). Serwer nie potwierdzi wtedy katalogu dla direct. Właściciel akceptuje ryzyko skopiowania markera. Powiązania bound zachowują własne kontrole. Wygasły wpis logu nie stanowi dowodu nazwy.
 
 ## API, Contracts, And Integration Boundaries
 
