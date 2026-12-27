@@ -1,7 +1,7 @@
 ---
 artifact: cursor-task-spec
 version: 1
-status: implementation-reported
+status: accepted
 stage: task-specification
 task_id: TASK-010
 task_ref: M-005-TASK-010
@@ -156,3 +156,36 @@ Token, ponowienie, istnienie karty, nazwa, status i wersja są sprawdzane ponown
 - Natywny Claude Code: świeża sesja `claude -p` z modelem Sonnet, w katalogu z plikiem formatu 2 i bez wiązania, zapisała wpis i bieżący stan właściwej karty. Zero formularzy i powiązań.
 - Zmiany zachowania: grupa wpisów w `bound` nie wymaga formularza w projekcie planowanym lub w realizacji. Awaria samodzielnego zapisu zwraca `unavailable` bez treści błędu bazy. Zapis bez `mode` i bez poświadczenia zwraca `invalid_input` o brakującej nazwie zamiast `unbound`.
 - Do zrobienia: niezależny przegląd, próba DL-083, wdrożenie TASK-008–010 na Zimie i T10-7 w Codexie i Claude Code, także po restarcie Maca. Wymagają udziału właściciela.
+
+### Verification Result — M-005-TASK-010 / revision 1
+
+- Outcome: blocked (2026-12-27). Local T10-1–6 passed on 2814a83. Typecheck, build, 436/436 tests with loopback, HTTP probe on temporary SQLite including Claude Code, restart, replay and revocation (403) passed.
+- DL-083 pending. Archive SHA-256 1b54f241059fb75f87630b57068e59d4ba78023706563d84f1722d878b6103d8 matches wrapper and includes 013. SSH zima-agent denied authentication. Owner console required for isolated rehearsal, then deployment and T10-7 in both clients including Mac restart.
+- Separate TASK-008 issue outside revision 1. assertRequiredMigrations accepted 001–012 without 013. Require 013 and test incomplete builds before release. Regenerate and rehearse the corrected package.
+
+### 2026-12-27 - Zima 602e1e3
+
+Poprawka TASK-008 wymaga 013 przed otwarciem bazy. 437/437 testów, build i typecheck OK. DL-083 PASS na danych syntetycznych, restart i odtworzenie 013 OK. Obraz próby i produkcji ma ten sam identyfikator sha256:4c7505e6c85c59dbc48e98413416d5a9432e12ead6b7e07e5b90085a989a0238.
+
+Obraz project-manager:mcp-accepted-602e1e3 aktywny. Kopie 164327Z i 164337Z zweryfikowane, migracja 012 → 013 zachowała dane 22 tabel, 5 projektów i 3 tokeny MCP. Integralność i klucze obce OK. Zachowane project-manager-pre-mcp-602e1e3 i /srv/AppData/project-manager/db-pre-mcp-602e1e3. Kopia pm-20261227T164340Z.sqlite OK, timer aktywny. HTTPS panel i healthz 200, API bez sesji 401, MCP bez tokenu 403. Z tokenem 13 narzędzi i odczyt karty OK. Do odbioru pozostaje T10-7 w obu klientach.
+
+### T10-7 — 2026-12-27
+
+Właściciel potwierdził zapis historii w obu klientach przed restartem Maca i po nim. Claude Code utworzył plik po potwierdzeniu. Codex dopisał wpis w nowej sesji. Odczyt karty TEST – odbiór Claude Code (7cc742b0-6891-4365-a70f-36edf65cddb9) potwierdził po restarcie po jednej parze A/B przez MCP od Codexa (18:11:48 UTC) i Claude Code (18:12:38 UTC). Do sprawdzenia §6.5 po zmianie nazwy i przy sprzecznych danych.
+
+### T10-7 §6.5 — wynik prób właściciela
+
+Zmiana nazwy i aktualizacja pliku zaliczone. Próba konfliktu w test-projektu-kopia niezaliczona w Codexie. Agent rozpoznał różne ID w projectUrl i projectId, wybrał projectId na podstawie nazwy i zgłosił zapis. Opis read_project_card wymaga pytania i wstrzymania zapisu przy sprzeczności. Nie ustalono, jakie instrukcje widziała tamta sesja. Odbiór zablokowany do ponownej próby z pytaniem i zerem zapisów przed odpowiedzią właściciela.
+
+### T10-7 §6.5 — ponowna próba na 0a42c28
+
+Codex wskazał oba ID i poprosił o wybór. Przed odpowiedzią właściciela odczyt MCP karty TEST – odbiór MCP (7cc742b0-6891-4365-a70f-36edf65cddb9) zwrócił 15 wpisów, zero wystąpień „Codex – próba konfliktu ID po poprawce”. Kryterium wstrzymania zapisu zaliczone.
+
+Po wyjaśnieniu konfliktu odczyt test-projektu-kopia/.project-manager.json potwierdził zgodność nazwy, projectId i projectUrl z kartą MCP. Historia wzrosła z 15 do 16 wpisów. Dokładnie jeden wpis „Codex – próba konfliktu ID po poprawce”, autor Codex. Próba zaliczona.
+
+### Verification Result — M-005-TASK-010 / revision 1 — DL-090
+
+- Outcome: accepted (2026-12-27). Zastępuje blokadę DL-089.
+- T10-1–6: przegląd reguł direct, bound i propose, 437/437 testów, typecheck, build i próba HTTP. Kontrola startowa 602e1e3 wymaga 013. Próba DL-083 i wdrożenia opisane w [raporcie Zimy](../../project/zima-production.md).
+- T10-7: nowe sesje obu klientów, zapis po restarcie Maca, zmiana nazwy i ponowiona próba sprzecznych ID udokumentowane powyżej. 0a42c28 przekazuje regułę przez server/discover. Ręczna próba initialize zwróciła 404. Zachowanie Codexa potwierdzono bezpośrednio w nowej sesji.
+- Zakres środowiska: schemat 013 z TASK-008, bez nowych ustawień dla TASK-010. Brak blokad odbioru.

@@ -1138,3 +1138,27 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: pending
 - Impact and action: M-005 in-progress. TASK-010 may use the identity contract. Require owner clarification on ambiguous evidence. Codex and owner retain the DL-083 isolated Zima rehearsal before production. Optional Cursor onboarding stays separate under DL-081.
 - Next action: `cc-task-spec M-005-TASK-010` after the accepted task checkpoint.
+
+## DL-089 - M-005-TASK-010 / revision 1
+
+- Milestone: M-005
+- Outcome: blocked
+- Date: 2026-12-27
+- Verification evidence: [Task history](../tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md#verification-result--m-005-task-010--revision-1). 436/436 and HTTP passed locally. SSH authentication failed.
+- Delivery decision: pending DL-083, deployment and T10-7.
+- Deviations: Claude Code implemented revision 1.
+- Downstream implications: pending
+- Impact and action: require migration 013 at startup in a separate TASK-008 correction. M-005 in-progress.
+- Next action: owner and Codex to rehearse the release candidate on isolated Zima.
+
+## DL-090 - M-005-TASK-010 / revision 1
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-27
+- Verification evidence: [Task history](../tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md). 437/437 tests, typecheck, build, HTTP, isolated Zima restore, schema 013, rollout and production backup passed. Both clients wrote after Mac restart. Codex paused on conflicting IDs and wrote once after clarification.
+- Delivery decision: accept revision 1 including 0a42c28. DL-089 resolved.
+- Deviations: Claude Code implementation, Codex startup checks and MCP guidance correction.
+- Downstream implications: none
+- Impact and action: M-005 complete. All nine required tasks accepted including Claude Code (DL-080) and real project (DL-082). Cursor remains optional under DL-081. M-006 and M-007 already delivered.
+- Next action: owner selects follow-up scope.

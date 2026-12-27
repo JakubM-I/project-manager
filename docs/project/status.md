@@ -28,7 +28,7 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: review M-005-TASK-010, then rehearse TASK-008–010 on isolated Zima (DL-083), deploy, and run native client checks with the owner. Production remains on 220fff3, schema 012.
+- Next action: owner selects the next scope after M-005 completion. Production runs 0a42c28, schema 013.
 - Blockers: Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
@@ -41,7 +41,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-005-TASK-010](../tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md) | 2026-12-27 | Revision 1 implemented locally. Rehearsal, rollout and native client checks pending. |
+| Task Specification / Delivery | complete | [M-005-TASK-010](../tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md) | 2026-12-27 | M-005 complete (DL-090). Both clients passed restart writes. Rename and conflict retest passed. |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -54,7 +54,7 @@ related:
 
 ## Recent Updates
 
-- 2026-12-27 - Owner asked Claude Code to specify and implement M-005-TASK-010 in one session. Direct mode passed 436 local tests, an HTTP probe and one fresh Claude Code session. Not accepted or deployed yet.
+- 2026-12-27 - Owner asked Claude Code to specify and implement M-005-TASK-010 in one session. Direct mode passed 436 local tests, an HTTP probe and one fresh Claude Code session. Deployed with 602e1e3. Restart writes verified in both clients.
 
 - 2026-12-27 - Accepted M-005-TASK-009 revision 5 (DL-088). M-005 remains in-progress.
 

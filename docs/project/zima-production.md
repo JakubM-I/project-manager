@@ -100,3 +100,13 @@ Na Zimie działa obraz `project-manager:mcp-accepted-220fff3` z lokalnego commit
 - Poprzedni kontener project-manager-pre-mcp-220fff3 i db-pre-mcp-220fff3 zachowane. Przy powrocie uwzględnić zapisy po przełączeniu. Kopia po wdrożeniu pm-20261226T192634Z.sqlite OK, timer aktywny, usługa success.
 - HTTPS z Maca: panel i healthz 200, API bez sesji 401, MCP bez tokena 403. Dotychczasowe poświadczenie działa, 13 narzędzi, historia w create_project, append_history_entries i odczyt istniejącej karty. Helper current na Macu przełączony z 2c69b7f na 220fff3, status no_binding w katalogu repozytorium. Próby bez zapisu do kart. Dowody lokalne .local-data/verification/m005-task007-production/.
 - Właściciel korzysta już z Claude na produkcji. Aktualizacja klienta i formalny odbiór Claude Code pozostają osobnym etapem.
+
+### 2026-12-27 - Zima 602e1e3
+
+Poprawka TASK-008 wymaga 013 przed otwarciem bazy. 437/437 testów, build i typecheck OK. DL-083 PASS na danych syntetycznych, restart i odtworzenie 013 OK. Obraz próby i produkcji ma ten sam identyfikator sha256:4c7505e6c85c59dbc48e98413416d5a9432e12ead6b7e07e5b90085a989a0238.
+
+Obraz project-manager:mcp-accepted-602e1e3 aktywny. Kopie 164327Z i 164337Z zweryfikowane, migracja 012 → 013 zachowała dane 22 tabel, 5 projektów i 3 tokeny MCP. Integralność i klucze obce OK. Zachowane project-manager-pre-mcp-602e1e3 i /srv/AppData/project-manager/db-pre-mcp-602e1e3. Kopia pm-20261227T164340Z.sqlite OK, timer aktywny. HTTPS panel i healthz 200, API bez sesji 401, MCP bez tokenu 403. Z tokenem 13 narzędzi i odczyt karty OK. Do odbioru pozostaje T10-7 w obu klientach.
+
+### 2026-12-27 — 0a42c28
+
+Aktywny project-manager:mcp-accepted-0a42c28, proxy działa. Schemat 013 bez migracji, 23 tabele zachowane, 5 projektów, 3 tokeny. Kopia po zmianie pm-20261227T183725Z.sqlite OK. Poprzedni kontener project-manager-pre-mcp-0a42c28 i katalog db-pre-mcp-0a42c28 zachowane. HTTPS healthz i panel 200, API bez sesji 401, MCP bez tokenu 403. server/discover zwraca regułę konfliktu ID, tools/list 13 narzędzi. Ręczna próba initialize zwróciła 404. Pozostaje próba w nowej sesji Codexa.
