@@ -19,6 +19,15 @@ import type { DirectoryBindingRepository } from './bindings.js';
 import type { BindingChallengeRepository } from './challenges.js';
 import { LOCAL_DIRECTORY_VERIFICATION, readVerifiedContext, type ContextFailure, type ContextReadAnswer } from './context.js';
 import type { McpDeviceRepository } from './devices.js';
+import {
+  APPEND_STEPS_GUIDANCE,
+  CURRENT_STATE_GUIDANCE,
+  CURRENT_STATE_UPDATE_GUIDANCE,
+  DESCRIPTION_GUIDANCE,
+  PLAN_GUIDANCE,
+  REPOSITORY_LINK_GUIDANCE,
+  STEPS_GUIDANCE,
+} from './field-guidance.js';
 import { projectCardAnswer, readProjectId, readProjectName } from './read.js';
 import {
   panelOrigin,
@@ -94,9 +103,10 @@ function success(payload: Record<string, unknown>): CallToolResult {
  * The shared content rules every MCP client receives.
  *
  * They live on the server rather than in one client's configuration, so any
- * client that registers or updates a project reads the same rules: how to divide
- * the text between the card's fields, what belongs in the plan and the steps, how
- * to name the repository link, and how existing history becomes separate entries.
+ * client that registers or updates a project reads the same rules: how the card
+ * relates to the project's own documents, and how existing history becomes
+ * separate entries. What belongs in one field is said by that field's schema
+ * description, from the shared texts in `field-guidance.ts`.
  * Nothing here depends on a particular engine or on `.codex` or `.cursor` files.
  *
  * The whole handshake instruction is kept well under the measured 4096-character
@@ -104,20 +114,7 @@ function success(payload: Record<string, unknown>): CallToolResult {
  * it. Rare repairs are answered by the tool that refuses them, not by this text.
  */
 export const PROJECT_CONTENT_GUIDANCE: readonly string[] = [
-  'Pola karty. description: po co jest projekt, jego zakres i główne elementy. currentState: aktualny etap i postęp teraz, potem tylko potwierdzone rezultaty i blokady, w krótkich grupach i listach z „•” lub „-”, każda pozycja w nowej linii.',
-  [
-    'Przykład samej treści currentState (bez cudzysłowów):',
-    'Etap: przygotowanie materiałów kursu — 2 z 8 modułów gotowe.',
-    '',
-    'Gotowe:',
-    '• Moduły 1 i 2 z ćwiczeniami oraz sprawdzianem wiedzy.',
-    '',
-    'Do zweryfikowania:',
-    '• Jakość oceny LLM dla dłuższych modułów.',
-  ].join('\n'),
-  'Kolejne prace należą do planu i kroków, a szczegółowa chronologia do historii.',
-  'links: umieść wiarygodny adres WWW, w tym repozytorium jako osobną pozycję z etykietą „Repozytorium”, bez danych uwierzytelniających. Adres zapisany wyłącznie w opisie nie uzupełnia linków karty.',
-  'plan: skrót głównych etapów. steps: jedna pozycja na główny kamień milowy w kolejności planu. Stan done wymaga potwierdzonego wykonania całego kamienia; kamień w trakcie, niepotwierdzony lub przyszły jest open.',
+  'Każde pole wypełnij według jego opisu w narzędziu. Karta ma wystarczyć do wznowienia pracy bez otwierania repozytorium. Przed zapisem porównaj ją z dokumentacją projektu. Przy rejestracji Plan i Kroki zawierają te same kamienie milowe w tej samej kolejności. Później Kroki mogą mieć dodatkowe pozycje właściciela.',
   'Historia: append_history_entry i append_history_entries — jeden samodzielny wpis to jeden istotny wynik, decyzja, blokada albo spójny etap prac. Grupa zapisuje całą brakującą historię naraz. Odtwarzając historię, rozdziel istotne wydarzenia i dopisuj od najstarszego do najnowszego. Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu i nie powtarza całej historii.',
   'Daty: znaną datę wydarzenia podaj w occurredAt — dzień YYYY-MM-DD albo pełny czas ze strefą, np. 2026-12-20T09:30:00Z. Sam dzień oznacza 12:00 w Europe/Warsaw, a wpis bez daty korzysta z czasu zapisu. Zachowaj datę lub zakres także w treści. Rejestrując istniejący projekt, sprawdź README, dokumentację, plan, status i historię Git; nie zgaduj dat, wykonania ani adresu.',
 ];
@@ -673,7 +670,7 @@ export function createProjectManagerMcpServer(options: {
           ? 'Zapis: podaj projectId i projectName z pliku lub karty; mode pomiń. Samodzielne w projekcie planowanym lub w realizacji: append_history_entry, append_history_entries, update_current_state, complete_project_step i dodanie linku przez change_project_link. Formularza MCP wymagają: utworzenie karty, zmiana statusu, update_project_context, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Przy name_mismatch nic nie zapisano: previous — popraw nazwę w pliku i ponów, unknown — zapytaj właściciela. propose zawsze prosi o formularz, bound wymaga get_write_challenge i attest.'
           : '',
         writesEnabled
-          ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState i historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty, wpisów i gotowy projectUrl; nie składaj adresu sam. Po zapisie utwórz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Powiązanie jest osobnym, opcjonalnym etapem i nie blokuje utworzenia.'
+          ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, opisu, niepustego currentState, planu i kroków albo planUnavailableReason oraz historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty, wpisów i gotowy projectUrl; nie składaj adresu sam. Po zapisie utwórz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Powiązanie jest osobnym, opcjonalnym etapem i nie blokuje utworzenia.'
           : '',
         writesEnabled ? PROJECT_CONTENT_GUIDANCE.join(' ') : '',
       ]
@@ -917,7 +914,7 @@ export function createProjectManagerMcpServer(options: {
         operation: 'update_current_state',
         title: 'Zaktualizuj bieżący stan',
         description:
-          'Zapisuje bieżący stan na podstawie oczekiwanej wersji pola. Konflikt zwraca aktualną wartość i wersję. Zapis jest samodzielny w projekcie planowanym lub w realizacji; w pozostałych wymaga formularza. Stan opisuje teraz: aktualny etap i postęp, potem potwierdzone rezultaty i istniejące blokady, w krótkich grupach i listach z nowymi liniami. Kolejne prace należą do planu i kroków, a chronologia do historii.',
+          'Zapisuje bieżący stan na podstawie oczekiwanej wersji pola. Konflikt zwraca aktualną wartość i wersję. Zapis jest samodzielny w projekcie planowanym lub w realizacji; w pozostałych wymaga formularza.',
         schema: {
           type: 'object',
           properties: {
@@ -926,8 +923,7 @@ export function createProjectManagerMcpServer(options: {
             idempotencyKey: { type: 'string', minLength: 1 },
             value: {
               type: ['string', 'null'],
-              description:
-                'Nowy bieżący stan: najpierw aktualny etap i postęp, potem tylko najważniejsze potwierdzone rezultaty i istniejące blokady. Krótkie grupy i listy z „•” lub „-”, każda pozycja w nowej linii. Zachowaj aktualne istotne informacje i usuń te, które straciły aktualność; kolejnych prac i szczegółowej chronologii tu nie umieszczaj.',
+              description: `${CURRENT_STATE_UPDATE_GUIDANCE} ${CURRENT_STATE_GUIDANCE}`,
             },
             expectedVersion: { type: 'integer', minimum: 0 },
             attestation: { type: 'string', minLength: 1 },
@@ -995,6 +991,7 @@ export function createProjectManagerMcpServer(options: {
             expectedVersion: { type: 'integer', minimum: 0 },
             link: {
               type: 'object',
+              description: REPOSITORY_LINK_GUIDANCE,
               properties: {
                 label: { type: 'string', minLength: 1 },
                 url: { type: 'string', minLength: 1 },
@@ -1033,8 +1030,7 @@ export function createProjectManagerMcpServer(options: {
             idempotencyKey: { type: 'string', minLength: 1 },
             description: {
               type: 'object',
-              description:
-                'Opcjonalna zmiana opisu. value to pełny nowy tekst; null albo pusty tekst czyści pole. expectedVersion to versions.description z odczytu karty. Dłuższy opis rozbij na krótkie akapity pustą linią.',
+              description: `Opcjonalna zmiana opisu. value to pełny nowy tekst; null albo pusty tekst czyści pole. expectedVersion to versions.description z odczytu karty. ${DESCRIPTION_GUIDANCE}`,
               properties: {
                 value: { type: ['string', 'null'] },
                 expectedVersion: { type: 'integer', minimum: 0 },
@@ -1044,8 +1040,7 @@ export function createProjectManagerMcpServer(options: {
             },
             plan: {
               type: 'object',
-              description:
-                'Opcjonalna zmiana planu. value to skrót głównych etapów; null albo pusty tekst czyści pole. expectedVersion to versions.plan z odczytu karty. Pomiń, gdy nie ma wiarygodnego źródła.',
+              description: `Opcjonalna zmiana planu. value to pełny nowy tekst; null albo pusty tekst czyści pole. expectedVersion to versions.plan z odczytu karty. ${PLAN_GUIDANCE}`,
               properties: {
                 value: { type: ['string', 'null'] },
                 expectedVersion: { type: 'integer', minimum: 0 },
@@ -1055,8 +1050,7 @@ export function createProjectManagerMcpServer(options: {
             },
             appendSteps: {
               type: 'object',
-              description:
-                'Opcjonalne dopisanie brakujących kamieni milowych na końcu obecnej listy. expectedOrderVersion to versions.stepOrder. steps ma co najmniej jedną pozycję z text i state open albo done; done tylko przy udokumentowanym wykonaniu. Nie powtarzaj tekstu istniejącego kroku.',
+              description: `Opcjonalne dopisanie kroków na końcu obecnej listy. expectedOrderVersion to versions.stepOrder. Nie powtarzaj tekstu istniejącego kroku. ${APPEND_STEPS_GUIDANCE} ${STEPS_GUIDANCE}`,
               properties: {
                 expectedOrderVersion: { type: 'integer', minimum: 0 },
                 steps: {
@@ -1125,7 +1119,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Utwórz kartę projektu',
         description:
-          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu i niepustego currentState oraz historii: wpisów w history od najstarszego albo jawnego historyUnavailableReason, gdy źródeł brak; bez obu odpowiedź needs_clarification nie otwiera formularza. Rejestracja istniejącego projektu obejmuje więc historię, a jedna zgoda tworzy kartę i wszystkie wpisy w jednej transakcji. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Opcjonalny plan to skrót głównych etapów, a steps to jedna pozycja na główny kamień milowy w kolejności planu, ze stanem open albo done; done tylko przy potwierdzonym wykonaniu całego kamienia. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności oraz każdy wpis historii z jego datą. Wynik created albo replayed podaje nowe ID, uporządkowane ID wpisów oraz ten sam projectUrl na głównym poziomie i w currentCard. Agent nie składa adresu sam. Po skutecznym utworzeniu zapisz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"} danymi serwera; narzędzie samo nie zapisuje markera i nie wiąże katalogu. Po zapisie odczytaj kartę ponownie z aktualną nazwą. Przy wyraźnym zleceniu utworzenia kopii jako nowego projektu podmień dane wyłącznie w kopii po zatwierdzeniu nowej karty. Do poprawnego zapisu pliku wstrzymaj postęp. Po awarii podaj ID i ponów wyłącznie zapis pliku. Powiązanie katalogu pozostaje osobnym, opcjonalnym etapem.',
+          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState, opisu, planu i kroków albo jawnego planUnavailableReason oraz historii: wpisów w history od najstarszego albo jawnego historyUnavailableReason, gdy źródeł brak. Przy brakach albo różnicy między kamieniami Planu i Krokami odpowiedź needs_clarification mówi, co poprawić, i nie otwiera formularza. Rejestracja istniejącego projektu obejmuje więc historię, a jedna zgoda tworzy kartę i wszystkie wpisy w jednej transakcji. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Treść każdego pola określa jego opis. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności oraz każdy wpis historii z jego datą. Wynik created albo replayed podaje nowe ID, uporządkowane ID wpisów oraz ten sam projectUrl na głównym poziomie i w currentCard. Agent nie składa adresu sam. Po skutecznym utworzeniu zapisz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"} danymi serwera; narzędzie samo nie zapisuje markera i nie wiąże katalogu. Po zapisie odczytaj kartę ponownie z aktualną nazwą. Przy wyraźnym zleceniu utworzenia kopii jako nowego projektu podmień dane wyłącznie w kopii po zatwierdzeniu nowej karty. Do poprawnego zapisu pliku wstrzymaj postęp. Po awarii podaj ID i ponów wyłącznie zapis pliku. Powiązanie katalogu pozostaje osobnym, opcjonalnym etapem.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {
@@ -1135,13 +1129,11 @@ export function createProjectManagerMcpServer(options: {
             status: { type: 'string', enum: ['planned', 'active', 'paused', 'done'] },
             description: {
               type: ['string', 'null'],
-              description:
-                'Opcjonalny opis: po co jest projekt, jego zakres i główne elementy. Dłuższy opis rozbij na krótkie akapity za pomocą pustej linii (\\n\\n).',
+              description: `Wymagany dla prowadzonego projektu. ${DESCRIPTION_GUIDANCE}`,
             },
             currentState: {
               type: ['string', 'null'],
-              description:
-                'Wymagany dla prowadzonego projektu: aktualny etap i postęp, a potem tylko najważniejsze potwierdzone rezultaty i istniejące blokady. Krótkie grupy i listy z „•” lub „-”, każda pozycja w nowej linii. Kolejne prace należą do planu i kroków, a szczegółowa chronologia do historii.',
+              description: `Wymagany dla prowadzonego projektu. ${CURRENT_STATE_GUIDANCE}`,
             },
             sourceProjectId: {
               type: 'string',
@@ -1156,8 +1148,7 @@ export function createProjectManagerMcpServer(options: {
             },
             links: {
               type: 'array',
-              description:
-                'Opcjonalne, uporządkowane linki nowej karty: etykieta i bezwzględny adres http lub https. Kolejność jest zachowana, a każdy link jest pokazany na formularzu.',
+              description: `Opcjonalne, uporządkowane linki nowej karty: etykieta i bezwzględny adres http lub https. Kolejność jest zachowana, a każdy link jest pokazany na formularzu. ${REPOSITORY_LINK_GUIDANCE}`,
               items: {
                 type: 'object',
                 properties: {
@@ -1170,32 +1161,33 @@ export function createProjectManagerMcpServer(options: {
             },
             plan: {
               type: ['string', 'null'],
-              description:
-                'Opcjonalny plan nowej karty: skrót głównych etapów i ich kolejności z istniejącego planu projektu. Akapity i listy zapisz zwykłym tekstem z rzeczywistymi nowymi liniami. Pomiń, gdy nie ma wiarygodnego źródła.',
+              description: `Wymagany dla prowadzonego projektu, chyba że podasz planUnavailableReason. ${PLAN_GUIDANCE}`,
             },
             steps: {
               type: 'array',
-              description:
-                'Opcjonalne, uporządkowane kamienie milowe nowej karty, zgodne z kolejnością planu. Jedna pozycja na główny kamień, bez technicznych zadań, commitów ani podzadań. Stan done tylko przy potwierdzonym wykonaniu całego kamienia; kamień w trakcie, niepotwierdzony lub przyszły jest open. Kolejność jest zachowana, a każdy krok jest pokazany na formularzu.',
+              description: `Wymagane dla prowadzonego projektu, chyba że podasz planUnavailableReason. ${STEPS_GUIDANCE}`,
               items: {
                 type: 'object',
                 properties: {
                   text: {
                     type: 'string',
                     minLength: 1,
-                    description:
-                      'Nazwa jednego głównego kamienia milowego. Bez technicznych zadań, commitów ani podzadań.',
+                    description: 'Nazwa kamienia milowego, taka sama jak w Planie.',
                   },
                   state: {
                     type: 'string',
                     enum: ['open', 'done'],
-                    description:
-                      'done tylko przy potwierdzonym wykonaniu całego kamienia; kamień w trakcie, niepotwierdzony lub przyszły jest open.',
                   },
                 },
                 required: ['text', 'state'],
                 additionalProperties: false,
               },
+            },
+            planUnavailableReason: {
+              type: 'string',
+              minLength: 1,
+              description:
+                'Jawny powód rejestracji prowadzonego projektu bez planu i kroków, gdy nie ma wiarygodnego planu. Do 500 znaków. Formularz pokazuje go właścicielowi. Nie łącz go z planem ani krokami i nie podawaj dla pomysłu.',
             },
             history: {
               type: 'array',

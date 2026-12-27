@@ -79,6 +79,9 @@ function parse(raw: Record<string, unknown>) {
   return parsed;
 }
 
+/** What a registration outside these scenarios needs besides its history. */
+const NO_PLAN = { description: 'Opis projektu.', planUnavailableReason: 'Brak planu' };
+
 function projectCount(): number {
   return (database.prepare('SELECT COUNT(*) AS count FROM projects').get() as { count: number }).count;
 }
@@ -194,6 +197,7 @@ describe('MCP create', () => {
       idempotencyKey: 'derived-1',
       name: 'Kopia katalogu',
       kind: 'ongoing',
+      ...NO_PLAN,
       historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Osobny stan',
@@ -507,8 +511,9 @@ describe('MCP create', () => {
         kind: 'ongoing',
       historyUnavailableReason: 'Brak archiwum',
         status: 'active',
+        description: 'Kurs dla zespołu.',
         currentState: 'Etap: 2 z 8 modułów gotowe.',
-        plan: '1. Moduły 1–2\n2. Moduły 3–8',
+        plan: '1. Moduły 1–2\nPodstawy.\n\n2. Moduły 3–4\nĆwiczenia.',
         steps: [
           { text: 'Moduły 1–2', state: 'done' },
           { text: 'Moduły 3–4', state: 'open' },
@@ -521,7 +526,7 @@ describe('MCP create', () => {
     const message = started.inputRequests?.[CREATE_CONFIRMATION_KEY]?.params?.message ?? '';
     expect(message).toContain('Powód braku historii: „Brak archiwum”');
     expect(message).toContain('Plan nowej karty:');
-    expect(message).toContain('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(message).toContain('1. Moduły 1–2\nPodstawy.\n\n2. Moduły 3–4\nĆwiczenia.');
     expect(message).toContain('Kroki nowej karty:');
     expect(message).toContain('1. Wykonany — Moduły 1–2');
     expect(message).toContain('2. Otwarty — Moduły 3–4');
@@ -535,8 +540,7 @@ describe('MCP create', () => {
     const create = parse({
       idempotencyKey: 'null-plan-1',
       name: 'Kurs',
-      kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum',
+      kind: 'idea',
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       plan: null,
@@ -577,10 +581,8 @@ describe('MCP create', () => {
 
     // The equivalent forms replay the same stored effect and create no second card.
     for (const equivalent of [
-      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
-      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', plan: '  ', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
+      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'idea', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
+      { idempotencyKey: 'null-plan-1', name: 'Kurs', kind: 'idea', status: 'active', currentState: 'Etap: 2 z 8 modułów gotowe.', plan: '  ', links: [{ label: 'Repozytorium', url: 'https://github.com/a/kurs' }], steps: [{ text: 'Moduły 1–2', state: 'done' }, { text: 'Moduły 3–8', state: 'open' }] },
     ]) {
       const replay = beginCreate(deps, client, parse(equivalent));
       expect(replay.outcome).toBe('replayed');
@@ -600,8 +602,7 @@ describe('MCP create', () => {
         parse({
           idempotencyKey: 'null-plan-1',
           name: 'Kurs',
-          kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum',
+          kind: 'idea',
           status: 'active',
           currentState: 'Etap: 2 z 8 modułów gotowe.',
           plan: 'Etap 1',
@@ -621,8 +622,7 @@ describe('MCP create', () => {
     const opened = parse({
       idempotencyKey: 'null-resume-1',
       name: 'Kurs',
-      kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum',
+      kind: 'idea',
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       plan: null,
@@ -639,8 +639,7 @@ describe('MCP create', () => {
     const resumed = parse({
       idempotencyKey: 'null-resume-1',
       name: 'Kurs',
-      kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum',
+      kind: 'idea',
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       steps: [
@@ -661,8 +660,7 @@ describe('MCP create', () => {
     const second = parse({
       idempotencyKey: 'null-resume-2',
       name: 'Inny kurs',
-      kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum',
+      kind: 'idea',
       status: 'active',
       currentState: 'Etap: 1 z 4.',
       plan: null,
@@ -674,8 +672,7 @@ describe('MCP create', () => {
     const withPlan = parse({
       idempotencyKey: 'null-resume-2',
       name: 'Inny kurs',
-      kind: 'ongoing',
-      historyUnavailableReason: 'Brak archiwum',
+      kind: 'idea',
       status: 'active',
       currentState: 'Etap: 1 z 4.',
       plan: 'Etap 1\nEtap 2',
@@ -965,6 +962,7 @@ describe('MCP create', () => {
       idempotencyKey: 'snapshot-1',
       name: 'Pochodna',
       kind: 'ongoing',
+      ...NO_PLAN,
       historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Osobny stan',
@@ -1028,6 +1026,7 @@ describe('MCP create', () => {
       idempotencyKey: 'snapshot-1',
       name: 'Inna pochodna',
       kind: 'ongoing',
+      ...NO_PLAN,
       historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Osobny stan',
@@ -1042,6 +1041,7 @@ describe('MCP create', () => {
       idempotencyKey: 'state-1',
       name: 'Prowadzony',
       kind: 'ongoing',
+      ...NO_PLAN,
       historyUnavailableReason: 'Brak archiwum',
       status: 'active',
       currentState: 'Stan od agenta',
@@ -1139,6 +1139,8 @@ describe('MCP create', () => {
 
   it('shows the exact plan and every milestone on the form and stores them with one acceptance', () => {
     const client = issueClient();
+    const plan =
+      'Moduły 1–2\nPodstawy.\n\nPlatforma czytelnika\nDostęp do kursu.\n\nModuły 3–4\nĆwiczenia.\n\nModuły 5–8\nTematy zaawansowane.';
     const create = parse({
       idempotencyKey: 'plan-steps-1',
       name: 'Kurs',
@@ -1147,7 +1149,7 @@ describe('MCP create', () => {
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       description: 'Materiały kursu.\n\nPlatforma czytelnika.',
-      plan: '1. Moduły 1–2\n2. Moduły 3–8',
+      plan,
       steps: [
         { text: 'Moduły 1–2', state: 'done' },
         { text: 'Platforma czytelnika', state: 'done' },
@@ -1162,7 +1164,7 @@ describe('MCP create', () => {
       return;
     }
     // The form names exactly the accepted content, in the accepted order.
-    expect(pending.form.plan).toBe('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(pending.form.plan).toBe(plan);
     expect(pending.form.steps).toEqual([
       { text: 'Moduły 1–2', state: 'done' },
       { text: 'Platforma czytelnika', state: 'done' },
@@ -1177,17 +1179,17 @@ describe('MCP create', () => {
       return;
     }
     const card = projects.findCard(created.projectId);
-    expect(card?.plan).toBe('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(card?.plan).toBe(plan);
     expect(card?.versions.plan.version).toBe(0);
     expect(card?.steps).toEqual({
       total: 4,
       done: 2,
       nextStep: { id: card?.stepList[2]?.id ?? '', text: 'Moduły 3–4' },
     });
-    expect(created.currentCard.plan).toBe('1. Moduły 1–2\n2. Moduły 3–8');
+    expect(created.currentCard.plan).toBe(plan);
     expect(created.currentCard.steps).toEqual(card?.steps);
     expect(created.snapshot).toMatchObject({
-      plan: '1. Moduły 1–2\n2. Moduły 3–8',
+      plan,
       steps: { total: 4, done: 2, nextStep: { text: 'Moduły 3–4' } },
       stepList: [
         { text: 'Moduły 1–2', state: 'done' },
@@ -1289,7 +1291,7 @@ describe('MCP create', () => {
 
 describe('M-005-TASK-007 registration', () => {
   it('gives an explicit next action before opening a form without sources', () => {
-    const raw = { name: 'Test', idempotencyKey: 'missing', kind: 'ongoing', status: 'active', currentState: 'W toku' };
+    const raw = { ...NO_PLAN, name: 'Test', idempotencyKey: 'missing', kind: 'ongoing', status: 'active', currentState: 'W toku' };
     expect(beginCreate(deps, issueClient(), parse(raw))).toMatchObject({
       outcome: 'needs_clarification', reason: 'missing_history', next: expect.any(String),
     });
@@ -1309,7 +1311,7 @@ describe('M-005-TASK-007 registration', () => {
       { text: 'Lato', occurredAt: '2024-07-12' },
       { text: 'Bez daty' },
     ];
-    const raw = { name: 'Daty', idempotencyKey: 'dates', kind: 'ongoing', status: 'active', currentState: 'Stan', history };
+    const raw = { ...NO_PLAN, name: 'Daty', idempotencyKey: 'dates', kind: 'ongoing', status: 'active', currentState: 'Stan', history };
     const request = parse(raw);
     const open = beginCreate(deps, client, request);
     if (open.outcome !== 'confirmation_required') throw Error(open.outcome);
@@ -1344,7 +1346,7 @@ it('distinguishes both occurrences of Warsaw 02:30 in the owner decision', () =>
   const client = issueClient();
   const proposal = (occurredAt: string) => {
     const request = parse({
-      name: 'Zmiana czasu', idempotencyKey: 'autumn', kind: 'ongoing', status: 'active',
+      ...NO_PLAN, name: 'Zmiana czasu', idempotencyKey: 'autumn', kind: 'ongoing', status: 'active',
       currentState: 'Gotowe', history: [{ text: 'Wdrożenie', occurredAt }],
     });
     const pending = beginCreate(deps, client, request);

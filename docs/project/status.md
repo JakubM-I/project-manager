@@ -1,8 +1,8 @@
 ---
 artifact: project-status
 version: 1
-project_status: complete
-current_stage: complete
+project_status: active
+current_stage: implementation
 created: 2026-12-10
 updated: 2026-12-27
 related:
@@ -27,8 +27,9 @@ related:
 
 ## Current State
 
-- Current stage: Complete
-- Next action: Maintain production 0a42c28 (schema 013). Revisit off-device backup when the external drive is installed.
+- Main scope: Complete (M-001–M-007, 2026-12-27)
+- Current stage: Task Specification / Delivery, post-V1 development (M-008)
+- Next action: Independent verification of [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) revision 1, then Zima rollout and T1-10 in both clients. Production remains on 0a42c28 (schema 013). Revisit off-device backup when the external drive is installed.
 - Blockers: None for the accepted scope.
 
 ## Stage Register
@@ -41,7 +42,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | complete | [M-005-TASK-010](../tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md) | 2026-12-27 | M-005 complete (DL-090). Both clients passed restart writes. Rename and conflict retest passed. |
+| Task Specification / Delivery | in-progress | [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) | 2026-12-27 | M-008 opened after V1, first task implementation-reported. Main scope delivered: M-005 complete (DL-090). Both clients passed restart writes. Rename and conflict retest passed. |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -53,6 +54,10 @@ related:
 | agy | Yes / 1.5.13 | verified-by-request | gemini-4-neon-high | passed | Yes | 2026-12-10 20:13:00 +01:00 |
 
 ## Recent Updates
+
+- 2026-12-27 - Claude Code implemented M-008-TASK-001 revision 1 on owner request. 452 local tests and an HTTP probe passed. Not deployed, independent verification pending.
+
+- 2026-12-27 - Owner opened post-V1 development as [M-008](implementation-plan.md#m-008---jakość-kart-projektów) and approved M-008-TASK-001 revision 1, prepared in Claude Code. The main scope remains complete.
 
 - 2026-12-27 - Main preparation and implementation complete (M-001–M-007). [Verification summary](project-verification-report.md#zamknięcie-głównego-zakresu-2026-12-27), [delivery log](delivery-log.md#dl-090---m-005-task-010--revision-1) and [production](zima-production.md). Owner reconfirmed external backup deferral until a second drive is available. Cursor MCP remains optional (DL-081).
 

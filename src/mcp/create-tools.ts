@@ -149,6 +149,9 @@ export function createConfirmationMessage(form: CreateForm): string {
     lines.push(form.plan);
   } else {
     lines.push('Plan nowej karty: brak.');
+    if (form.planUnavailableReason !== null) {
+      lines.push(`Powód braku planu i kroków: ${quoted(form.planUnavailableReason)}.`);
+    }
   }
 
   // Every milestone is shown in the order the card will keep, with its state

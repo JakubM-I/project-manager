@@ -187,6 +187,9 @@ export type McpCreateInputGap =
  */
 export const HISTORY_UNAVAILABLE_REASON_MAX_CHARACTERS = 500;
 
+/** The same limit for the reason a registration names when it has no plan. */
+export const PLAN_UNAVAILABLE_REASON_MAX_CHARACTERS = 500;
+
 export interface McpCreateProjectInput extends CreateProjectInput {
   readonly kind: McpCreateKind;
   readonly sourceProjectId: string | null;
@@ -216,6 +219,13 @@ export interface McpCreateProjectInput extends CreateProjectInput {
    * holds any malformed entry refuses the whole proposal instead of dropping it.
    */
   readonly steps: readonly CreateProjectStep[];
+  /**
+   * The explicit reason the owner accepts a registration without plan and steps.
+   *
+   * It covers both fields, because the steps name the plan's milestones. It is
+   * `null` whenever the proposal carries either of them.
+   */
+  readonly planUnavailableReason: string | null;
   /**
    * The ordered entries the new card starts with.
    *
@@ -261,6 +271,7 @@ const MCP_ACCEPTED_FIELDS = new Set([
   'links',
   'plan',
   'steps',
+  'planUnavailableReason',
   'history',
   'historyUnavailableReason',
   'idempotencyKey',
@@ -482,16 +493,16 @@ function readInitialHistory(
 }
 
 /**
- * Reads the optional explicit reason for a registration without history.
+ * Reads the optional explicit reason for a registration without history or plan.
  *
  * Only an absent field is the documented absence. A field that is present but
  * trims to nothing is refused rather than read as absence: the owner's exception
  * is the sentence the form shows, so an empty one would let a registration pass
- * the history rule without saying anything the owner could accept. A present
+ * its rule without saying anything the owner could accept. A present
  * value must be well-formed text within its own short limit, so the reason stays
  * a sentence rather than a second description.
  */
-function readHistoryUnavailableReason(value: unknown): string | null | typeof INVALID {
+function readUnavailableReason(value: unknown, maxCharacters: number): string | null | typeof INVALID {
   if (value === undefined) {
     return null;
   }
@@ -502,7 +513,7 @@ function readHistoryUnavailableReason(value: unknown): string | null | typeof IN
   if (trimmed.length === 0) {
     return INVALID;
   }
-  if (characterCount(trimmed) > HISTORY_UNAVAILABLE_REASON_MAX_CHARACTERS) {
+  if (characterCount(trimmed) > maxCharacters) {
     return INVALID;
   }
   return trimmed;
@@ -663,6 +674,32 @@ export function readMcpCreateProjectInput(body: unknown, nowMs: number = Date.no
     };
   }
 
+  const planUnavailableReason = readUnavailableReason(
+    body['planUnavailableReason'],
+    PLAN_UNAVAILABLE_REASON_MAX_CHARACTERS,
+  );
+  if (planUnavailableReason === INVALID) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail: `a supplied planUnavailableReason must be non-blank text within ${PLAN_UNAVAILABLE_REASON_MAX_CHARACTERS} characters after trimming; omit the field instead of sending an empty reason`,
+    };
+  }
+  if (kind === 'idea' && planUnavailableReason !== null) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail: 'planUnavailableReason describes a registration without a plan; an idea does not name it',
+    };
+  }
+  if (planUnavailableReason !== null && (plan !== null || steps.length > 0)) {
+    return {
+      ok: false,
+      gap: 'invalid_input',
+      detail: 'planUnavailableReason and a plan or steps describe different cards; name only one of them',
+    };
+  }
+
   const history = readInitialHistory(body['history'], nowMs);
   if (history === INVALID) {
     // A refused event date names its own rule; a refused entry names the text one.
@@ -670,7 +707,10 @@ export function readMcpCreateProjectInput(body: unknown, nowMs: number = Date.no
     return { ok: false, gap: 'invalid_input', detail };
   }
 
-  const historyUnavailableReason = readHistoryUnavailableReason(body['historyUnavailableReason']);
+  const historyUnavailableReason = readUnavailableReason(
+    body['historyUnavailableReason'],
+    HISTORY_UNAVAILABLE_REASON_MAX_CHARACTERS,
+  );
   if (historyUnavailableReason === INVALID) {
     return {
       ok: false,
@@ -709,6 +749,7 @@ export function readMcpCreateProjectInput(body: unknown, nowMs: number = Date.no
       links,
       plan,
       steps,
+      planUnavailableReason,
       history,
       historyUnavailableReason,
     },
@@ -743,8 +784,8 @@ function refusedHistoryDetail(value: unknown, nowMs: number): string {
  * version still matches. The MCP digest names the kind, the source and the
  * agreed candidate set as well as the shared create fields.
  *
- * The initial links, plan, steps, history and the stated reason for a
- * registration without history are appended in their exact order when the
+ * The initial links, plan, steps, history and the stated reasons for a
+ * registration without a plan or history are appended in their exact order when the
  * proposal carries any. A proposal without links keeps the digest it had before
  * links existed, and a proposal without a plan, steps or history keeps the digest
  * it had before those fields existed, so an older request stored under a key still
@@ -766,6 +807,9 @@ export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): 
     ...(input.steps.length === 0
       ? []
       : [['steps', input.steps.map((step) => [step.text, step.state] as const)] as const]),
+    ...(input.planUnavailableReason === null
+      ? []
+      : [['planUnavailableReason', input.planUnavailableReason] as const]),
     ...(input.history.length === 0
       ? []
       : [['history', input.history.map((entry) => [entry.text, entry.occurredAt] as const)] as const]),

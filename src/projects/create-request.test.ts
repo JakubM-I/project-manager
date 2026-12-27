@@ -27,6 +27,7 @@ describe('MCP create input', () => {
       input: {
         history: [],
         historyUnavailableReason: null,
+        planUnavailableReason: null,
         name: 'Pomysł',
         kind: 'idea',
         status: 'planned',
@@ -110,6 +111,7 @@ describe('MCP create input', () => {
       input: {
         history: [],
         historyUnavailableReason: null,
+        planUnavailableReason: null,
         name: 'Kurs',
         kind: 'ongoing',
         status: 'active',

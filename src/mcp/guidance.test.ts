@@ -13,6 +13,15 @@ import { DirectoryBindingRepository } from './bindings.js';
 import { BindingChallengeRepository } from './challenges.js';
 import { McpDeviceRepository } from './devices.js';
 import { CREATE_PROJECT_TOOL_NAME } from './create-tools.js';
+import {
+  APPEND_STEPS_GUIDANCE,
+  CURRENT_STATE_GUIDANCE,
+  CURRENT_STATE_UPDATE_GUIDANCE,
+  DESCRIPTION_GUIDANCE,
+  PLAN_GUIDANCE,
+  REPOSITORY_LINK_GUIDANCE,
+  STEPS_GUIDANCE,
+} from './field-guidance.js';
 import { createProjectManagerMcpServer } from './server.js';
 import { McpClientTokenRepository } from './tokens.js';
 import { WriteConfirmationRepository } from './write-confirmations.js';
@@ -121,7 +130,8 @@ describe('MCP content guidance', () => {
     const surface = await readSurface();
     try {
       const instructions = surface.instructions;
-      expect(instructions.length).toBeLessThanOrEqual(4096);
+      // Shorter than the 4088 characters it had before the field rules moved out.
+      expect(instructions.length).toBeLessThan(4088);
       expect(surface.tools).toHaveLength(13);
       for (const operation of ['get_context_challenge', 'read_project_context', 'create_project']) {
         expect(surface.tools.map(tool => tool.name)).toContain(operation);
@@ -139,24 +149,19 @@ describe('MCP content guidance', () => {
       expect(instructions).toContain('unknown — zapytaj właściciela');
       expect(instructions).toContain('od najstarszego do najnowszego');
       expect(instructions).toContain('Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty');
-      // A.1: the current state describes now, not the next work.
-      expect(instructions).toContain('currentState');
-      expect(instructions).toContain('Kolejne prace należą do planu i kroków');
-      expect(instructions).toContain('Gotowe:');
-      expect(instructions).toContain('• Moduły 1 i 2 z ćwiczeniami oraz sprawdzianem wiedzy.');
-      // A.1: the repository is a link, never only description text.
-      expect(instructions).toContain('„Repozytorium”');
-      expect(instructions).toContain('Adres zapisany wyłącznie w opisie nie uzupełnia linków karty');
-      // A.1: plan and steps stay at milestone level with a confirmed state.
-      expect(instructions).toContain('kamień milowy');
-      expect(instructions).toContain('Stan done wymaga potwierdzonego wykonania całego kamienia');
+      // M-008-TASK-001: the fields describe themselves, so the shared text only
+      // points at them and names what holds between two fields.
+      expect(instructions).toContain('Każde pole wypełnij według jego opisu w narzędziu.');
+      expect(instructions).toContain('Przy rejestracji Plan i Kroki zawierają te same kamienie milowe w tej samej kolejności.');
+      expect(instructions).toContain('Później Kroki mogą mieć dodatkowe pozycje właściciela.');
+      expect(instructions).toContain('planUnavailableReason');
+      expect(instructions).not.toContain('Gotowe:');
+      expect(instructions).not.toContain('„Repozytorium”');
       // A.1: materials are checked before the proposal, and nothing is guessed.
       expect(instructions).toContain('historię Git');
       expect(instructions).toContain('nie zgaduj dat, wykonania ani adresu');
       expect(instructions).toContain('Jedna zgoda obejmuje kartę i wpisy');
       expect(instructions).not.toMatch(/Samodzielne[^.]*utworzenie karty/);
-      // The example reaches the client as plain text with real line breaks.
-      expect(instructions).toContain('Etap: przygotowanie materiałów kursu — 2 z 8 modułów gotowe.\n\nGotowe:');
       // The rules are shared, not tied to one engine's own files.
       expect(instructions).not.toContain('.codex');
       expect(instructions).not.toContain('.cursor');
@@ -173,7 +178,6 @@ describe('MCP content guidance', () => {
       expect(create?.inputSchema?.properties).toHaveProperty('steps');
       const stepItem = create?.inputSchema?.properties?.['steps']?.items?.properties ?? {};
       expect(Object.keys(stepItem).sort()).toEqual(['state', 'text']);
-      expect(create?.description).toContain('kamień milowy');
       expect(create?.description).toContain('Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności');
 
       const history = surface.tools.find((tool) => tool.name === APPEND_HISTORY_TOOL_NAME);
@@ -186,8 +190,40 @@ describe('MCP content guidance', () => {
       );
 
       const state = surface.tools.find((tool) => tool.name === UPDATE_CURRENT_STATE_TOOL_NAME);
-      expect(state?.description).toContain('Kolejne prace należą do planu i kroków');
       expect(state?.inputSchema?.properties?.['value']?.description).toContain('aktualny etap i postęp');
+    } finally {
+      await surface.close();
+    }
+  });
+
+  it('publishes one definition of each field in every tool that writes it', async () => {
+    const surface = await readSurface();
+    try {
+      const field = (tool: string, name: string): string =>
+        surface.tools.find((entry) => entry.name === tool)?.inputSchema?.properties?.[name]?.description ?? '';
+
+      for (const tool of ['create_project', 'update_project_context']) {
+        expect(field(tool, 'description')).toContain(DESCRIPTION_GUIDANCE);
+        expect(field(tool, 'plan')).toContain(PLAN_GUIDANCE);
+      }
+      expect(field('create_project', 'steps')).toContain(STEPS_GUIDANCE);
+      expect(field('update_project_context', 'appendSteps')).toContain(STEPS_GUIDANCE);
+      expect(field('update_project_context', 'appendSteps')).toContain(APPEND_STEPS_GUIDANCE);
+      expect(field('create_project', 'currentState')).toContain(CURRENT_STATE_GUIDANCE);
+      expect(field(UPDATE_CURRENT_STATE_TOOL_NAME, 'value')).toContain(CURRENT_STATE_GUIDANCE);
+      // A new session has to read the stored state before it replaces it.
+      expect(field(UPDATE_CURRENT_STATE_TOOL_NAME, 'value')).toContain(CURRENT_STATE_UPDATE_GUIDANCE);
+      expect(CURRENT_STATE_UPDATE_GUIDANCE).toContain('read_project_card');
+      // The example keeps its real line breaks.
+      expect(CURRENT_STATE_GUIDANCE).toContain('2 z 8 modułów gotowe.\n\nGotowe:\n• Moduły 1 i 2');
+      expect(field('create_project', 'links')).toContain(REPOSITORY_LINK_GUIDANCE);
+      expect(field('change_project_link', 'link')).toContain(REPOSITORY_LINK_GUIDANCE);
+
+      // The old wording asked for a summary and contradicted the plan rule.
+      expect(JSON.stringify(surface)).not.toMatch(/skrót głównych etapów/i);
+      for (const tool of surface.tools) {
+        expect(tool.description?.length ?? 0, tool.name).toBeLessThanOrEqual(4096);
+      }
     } finally {
       await surface.close();
     }

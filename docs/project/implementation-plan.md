@@ -11,6 +11,7 @@ sources:
   - docs/project/technical-architecture.md
   - docs/project/design-source/
   - ../ai-playground/app.js
+  - docs/mcp-card-content.md
 related:
   - docs/project/brief.md
   - docs/project/product-spec.md
@@ -217,6 +218,29 @@ Task Delivery Register:
 **Wskazówka do specyfikacji zadań.** Przełączenie oddzielić od wcześniejszej próby. Wejście w rzeczywiste dane wymaga ustalonej kopii, dowodu odtworzenia i zgody właściciela na wykonanie migracji.
 
 **Wynik M-007 (2026-12-18).** Pozytywny odbiór samodzielnej instancji produkcyjnej. Właściciel wybrał pustą bazę, potwierdził logowanie i działanie po restarcie. [Raport produkcyjny](zima-production.md). Integracje MCP i kopia na drugi fizyczny nośnik pozostają odłożone zgodnie z decyzjami właściciela.
+
+## Rozwój po V1
+
+Główny zakres (M-001–M-007) ukończono 27.12.2026. Poniższe etapy rozwijają działającą aplikację i nie otwierają ponownie jego odbioru. Zachowują numerację `M-`, ponieważ `R-` oznacza w tym workflow etapy poprawek po weryfikacji.
+
+### M-008 - Jakość kart projektów
+
+**Cel.** Karta zapisana przez agenta wystarcza do wznowienia pracy bez otwierania repozytorium.
+
+**Zakres i wynik.** Pełny opis z technologiami, Plan i Kroki oparte na tych samych kamieniach milowych oraz trwała informacja o ukończeniu głównego zakresu. Zasady treści przechodzą z instrukcji serwera do opisów pól, a serwer sprawdza kompletność i zgodność przy rejestracji. Następnie technologie otrzymują osobne pole. [Uzgodnione zasady](../mcp-card-content.md).
+
+**Zależności i przygotowanie.** M-005 i M-007 są zaakceptowane. Pierwsze zadanie nie wymaga migracji. Zakres pola technologii w bazie, panelu i MCP trzeba ustalić przed jego specyfikacją.
+
+**Ślad wymagań.** F-005, AC-021, AC-025.
+
+**Weryfikacja.** Testy lokalne, wdrożenie na Zimie po sprawdzonej kopii i rejestracja projektu testowego w nowych sesjach Codexa i Claude Code, bez podpowiedzi o treści pól. Potem uzupełnienie karty Project Managera za zgodą właściciela.
+
+Task Delivery Register:
+
+- Delivery status: in-progress
+- [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) — definicje pól, krótsza instrukcja serwera oraz kontrola kompletności i zgodności przy rejestracji; depends on: M-005-TASK-010; status: implementation-reported
+- M-008-TASK-002 — osobne pole technologii w bazie, panelu i MCP; depends on: M-008-TASK-001; status: planned
+- Completion rule: oba zadania zaakceptowane przez `cc-task-verify`, wdrożone na Zimie i sprawdzone w obu klientach. Karta Project Managera jest uzupełniona według nowych zasad.
 
 ## Dependency Map
 

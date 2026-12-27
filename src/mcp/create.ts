@@ -18,6 +18,7 @@ import {
   type CreateConfirmationRecord,
 } from './create-confirmations.js';
 import { formMessageSize, FORM_MESSAGE_MAX_BYTES } from './form-size.js';
+import { planStepsDifference } from './plan-steps.js';
 import { projectCardAnswer, type McpProjectCardAnswer } from './read.js';
 import { panelOrigin, projectCardUrl, UNROUTABLE_PROJECT_URL_DETAIL } from './project-url.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
@@ -59,11 +60,16 @@ export interface CreateForm {
   readonly plan: string | null;
   /** Every milestone the new card will start with, in the order it will show. */
   readonly steps: readonly CreateProjectStep[];
+  /** The stated reason for a registration without plan and steps, or `null`. */
+  readonly planUnavailableReason: string | null;
   /** Every history entry the new card will start with, in the order it will keep. */
   readonly history: readonly CreateProjectHistoryEntry[];
   /** The owner's stated reason for a registration without history, or `null`. */
   readonly historyUnavailableReason: string | null;
 }
+
+/** One part an ongoing registration must carry before the owner sees a form. */
+export type RegistrationPart = 'description' | 'plan' | 'steps' | 'history';
 
 export type CreateAnswer =
   | {
@@ -94,6 +100,8 @@ export type CreateAnswer =
         | 'missing_status'
         | 'missing_current_state'
         | 'missing_history'
+        | 'incomplete_registration'
+        | 'plan_steps_mismatch'
         | 'possible_duplicate'
         | 'truncated_candidates'
         | 'unknown_source'
@@ -108,6 +116,8 @@ export type CreateAnswer =
        * accepted ways of answering it.
        */
       readonly next?: string;
+      /** Every part an incomplete registration still lacks. */
+      readonly missing?: readonly RegistrationPart[];
       readonly candidates?: readonly ProjectSearchMatch[];
       readonly truncated?: boolean;
       readonly totalMatches?: number;
@@ -198,6 +208,9 @@ function decisionPayload(
       : {
           steps: create.input.steps.map((step) => [step.text, step.state] as const),
         }),
+    ...(create.input.planUnavailableReason === null
+      ? {}
+      : { planUnavailableReason: create.input.planUnavailableReason }),
     // The history and the reason for its absence are part of the same decision:
     // the form that showed the entries can never create a card with other ones.
     // A proposal without either keeps the payload it had before they existed.
@@ -232,6 +245,7 @@ function formOf(
     links: [...create.input.links],
     plan: create.input.plan,
     steps: create.input.steps.map((step) => ({ text: step.text, state: step.state })),
+    planUnavailableReason: create.input.planUnavailableReason,
     history: create.input.history.map((entry) => ({
       text: entry.text,
       occurredAt: entry.occurredAt,
@@ -415,37 +429,85 @@ export function readCreateRequest(
 }
 
 /**
- * The history one registration must carry, or the clarification it needs first.
+ * What a registration of an ongoing project still lacks, or `undefined`.
  *
- * A registration of an ongoing project names either its entries or the owner's
- * explicit reason that there are no sources. Neither is something a form can
- * settle, because the owner would be accepting a card with a gap the agent left,
- * so the answer asks for the missing part before any form opens. An idea keeps
- * the history optional, and an empty list is not the same statement as the reason:
- * only the reason is an accepted exception.
+ * The owner accepts the card as a whole, so a gap the agent left is never put on
+ * the form: the answer asks for the missing parts first. All of them are named at
+ * once, so one more call can settle them. The description has no exception,
+ * because the project itself is always a source for it. The plan with its steps
+ * and the history each accept an explicit reason instead. An idea keeps every
+ * part optional.
  *
- * The answer names the next step as well as the reason, so a client that reads
- * only the short fields still knows to check the sources and to answer with one of
- * the two accepted variants.
+ * Once nothing is missing, the steps must name exactly the plan's milestones.
+ * This is a rule of registration only: a later update and the panel may hold
+ * steps the owner added on purpose.
  */
-export function missingRegistrationHistory(
-  create: NormalizedCreate,
-): CreateAnswer | undefined {
-  if (create.input.kind !== 'ongoing') {
+export function registrationGap(create: NormalizedCreate): CreateAnswer | undefined {
+  const input = create.input;
+  if (input.kind !== 'ongoing') {
     return undefined;
   }
-  if (create.input.history.length > 0 || create.input.historyUnavailableReason !== null) {
+
+  const missing: RegistrationPart[] = [];
+  if (input.description === null) {
+    missing.push('description');
+  }
+  if (input.planUnavailableReason === null) {
+    if (input.plan === null) {
+      missing.push('plan');
+    }
+    if (input.steps.length === 0) {
+      missing.push('steps');
+    }
+  }
+  if (input.history.length === 0 && input.historyUnavailableReason === null) {
+    missing.push('history');
+  }
+
+  if (missing.length === 1 && missing[0] === 'history') {
+    return {
+      outcome: 'needs_clarification',
+      reason: 'missing_history',
+      detail:
+        'registering an ongoing project needs its history: pass history entries ordered from the oldest, or historyUnavailableReason when there are no sources the owner accepts',
+      next: `Check the available local sources (README, documentation, plan, status, Git history and real results) and call create_project again with ${MISSING_PART_ACTIONS.history}. Do not open a form until one of the two is supplied.`,
+    };
+  }
+  if (missing.length > 0) {
+    return {
+      outcome: 'needs_clarification',
+      reason: 'incomplete_registration',
+      detail: `registering an ongoing project still needs: ${missing.join(', ')}`,
+      missing,
+      next: `Check the available local sources (README, documentation, implementation plan, status, configuration, code and Git history) and call create_project again with every missing part: ${missing.map((part) => MISSING_PART_ACTIONS[part]).join('; ')}. Nothing was opened or written.`,
+    };
+  }
+
+  if (input.plan === null) {
+    return undefined;
+  }
+  const difference = planStepsDifference(
+    input.plan,
+    input.steps.map((step) => step.text),
+  );
+  if (difference === undefined) {
     return undefined;
   }
   return {
     outcome: 'needs_clarification',
-    reason: 'missing_history',
-    detail:
-      'registering an ongoing project needs its history: pass history entries ordered from the oldest, or historyUnavailableReason when there are no sources the owner accepts',
-    next:
-      'Check the available local sources (README, documentation, plan, status, Git history and real results) and call create_project again with history entries ordered from the oldest, each with its occurredAt when the date is known; when there are no usable sources, send historyUnavailableReason with the owner\'s stated reason instead. Do not open a form until one of the two is supplied.',
+    reason: 'plan_steps_mismatch',
+    detail: difference,
+    next: 'Compare both fields with the project\'s implementation plan and call create_project again. In the plan the milestone name is the first line of its block, its description follows directly below, and an empty line only separates milestones. The steps repeat exactly those names in the same order. Nothing was opened or written.',
   };
 }
+
+const MISSING_PART_ACTIONS: Record<RegistrationPart, string> = {
+  description: 'description written from the project itself',
+  plan: 'plan with every milestone, or planUnavailableReason instead of plan and steps when there is no reliable plan',
+  steps: 'steps with one entry for each milestone of the plan',
+  history:
+    'history entries ordered from the oldest, each with its occurredAt when the date is known; when there are no usable sources, send historyUnavailableReason with the owner\'s stated reason instead',
+};
 
 export function beginCreate(
   deps: CreateDependencies,
@@ -463,11 +525,10 @@ export function beginCreate(
   }
 
   // A durable replay is answered first, so an ongoing registration stored before
-  // this version still answers with its card. Only a new command must carry the
-  // history the owner decided.
-  const missingHistory = missingRegistrationHistory(create);
-  if (missingHistory !== undefined) {
-    return missingHistory;
+  // this version still answers with its card. Only a new command must be complete.
+  const gap = registrationGap(create);
+  if (gap !== undefined) {
+    return gap;
   }
 
   const inspected = inspectProposal(deps, create);
@@ -658,12 +719,11 @@ function commitConfirmed(
       };
     }
 
-    // The accepted form already named the history, so a proposal that lost it can
-    // never be committed through that decision.
-    const missingHistory = missingRegistrationHistory(create);
-    if (missingHistory !== undefined) {
+    // A form opened before a rule existed can never commit a card that breaks it.
+    const gap = registrationGap(create);
+    if (gap !== undefined) {
       closeConfirmation(deps, confirmation, 'invalid', nowMs);
-      return missingHistory;
+      return gap;
     }
 
     const inspected = inspectProposal(deps, create);
