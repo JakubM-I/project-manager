@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -18,6 +18,16 @@ afterEach(() => {
     database.close();
   }
   rmSync(directory, { recursive: true, force: true });
+});
+
+it('rejects a release missing migration 013 before applying migrations', () => {
+  const source = resolve('migrations');
+  for (const migration of prepareMigrations(source)) {
+    if (migration.version !== '013') {
+      copyFileSync(join(source, migration.fileName), join(directory, migration.fileName));
+    }
+  }
+  expect(() => prepareMigrations(directory)).toThrow('Required migration 013 is missing');
 });
 
 function apply(upTo?: string): void {
