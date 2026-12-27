@@ -4,6 +4,8 @@ import {
   fromJsonSchema,
   McpServer,
   type CallToolResult,
+  type jsonSchemaValidator,
+  type JsonSchemaValidator,
   type RequestStateCodec,
   type ServerContext,
 } from '@modelcontextprotocol/server';
@@ -11,12 +13,18 @@ import type { SqliteDatabase } from '../db/database.js';
 import type { ProjectHistoryRepository } from '../projects/history-repository.js';
 import type { ProjectRepository } from '../projects/repository.js';
 import { PROJECT_SEARCH_LIMIT, readSearchFragment } from '../projects/search.js';
+import { readRepositoryUrl } from '../projects/repository-url.js';
 import type { ProjectStepRepository } from '../projects/step-repository.js';
 import type { DirectoryBindingRepository } from './bindings.js';
 import type { BindingChallengeRepository } from './challenges.js';
 import { LOCAL_DIRECTORY_VERIFICATION, readVerifiedContext, type ContextFailure, type ContextReadAnswer } from './context.js';
 import type { McpDeviceRepository } from './devices.js';
-import { projectCardAnswer, readProjectId } from './read.js';
+import { projectCardAnswer, readProjectId, readProjectName } from './read.js';
+import {
+  panelOrigin,
+  projectCardUrl,
+  UNROUTABLE_PROJECT_URL_DETAIL,
+} from './project-url.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
 import { writeChallengePurpose, type WriteDependencies, type WriteOperation } from './write.js';
 import { WriteConfirmationRepository, WRITE_CONFIRMATION_TTL_MS } from './write-confirmations.js';
@@ -143,10 +151,15 @@ export const SEARCH_INPUT_SCHEMA = {
       type: 'string',
       minLength: 1,
       description:
-        'Fragment nazwy projektu. Dopasowanie ignoruje wielkość liter, ale zachowuje znaki diakrytyczne: „łÓDŹ” znajdzie „Łódź”, a „lodz” nie. Szuka we wszystkich statusach.',
+        'Fragment nazwy projektu. Dopasowanie ignoruje wielkość liter, ale zachowuje znaki diakrytyczne: „łÓDŹ” znajdzie „Łódź”, a „lodz” nie. Szuka we wszystkich statusach. Podaj dokładnie jedno z query albo repositoryUrl.',
+    },
+    repositoryUrl: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'Pełny, oczyszczony adres repozytorium (HTTPS, HTTP, ssh://git@host/ścieżka albo git@host:ścieżka). Porównuje wyłącznie linki z etykietą „Repozytorium”. Podaj dokładnie jedno z query albo repositoryUrl.',
     },
   },
-  required: ['query'],
   additionalProperties: false,
 } as const;
 
@@ -167,10 +180,33 @@ export const READ_INPUT_SCHEMA = {
       description:
         'Dokładne ID projektu, takie jak na karcie w panelu i w wyniku wyszukiwania. Przekaż je bez zmian, także gdy jest długie: nie jest dopasowywane po nazwie ani skracane.',
     },
+    projectName: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'Opcjonalna nazwa z pliku projektu. Serwer porównuje ją z bieżącą nazwą karty i z rzeczywistą zmianą nazwy z ostatnich 30 dni. Nie przycinaj jej. Wynik nameMatch nie jest poświadczeniem.',
+    },
   },
   required: ['projectId'],
   additionalProperties: false,
 } as const;
+
+/**
+ * Lets the two read handlers answer `invalid_input` themselves.
+ *
+ * The published schema stays closed and typed. The SDK would otherwise turn a
+ * wrong type, an empty value or an extra key into a protocol error before the
+ * handler runs. Other tools keep the default validator.
+ */
+const READ_TOOL_ARGUMENT_VALIDATOR: jsonSchemaValidator = {
+  getValidator<T>(): JsonSchemaValidator<T> {
+    return (input) => ({
+      valid: true,
+      data: input as T,
+      errorMessage: undefined,
+    });
+  },
+};
 
 /** Reads the single declared string argument of one tool call. */
 function readStringArgument(rawArguments: unknown, key: string): unknown {
@@ -178,6 +214,18 @@ function readStringArgument(rawArguments: unknown, key: string): unknown {
     return undefined;
   }
   return (rawArguments as Record<string, unknown>)[key];
+}
+
+function argumentRecord(rawArguments: unknown): Record<string, unknown> | undefined {
+  if (rawArguments === null || typeof rawArguments !== 'object' || Array.isArray(rawArguments)) {
+    return undefined;
+  }
+  return rawArguments as Record<string, unknown>;
+}
+
+function hasArgument(rawArguments: unknown, key: string): boolean {
+  const record = argumentRecord(rawArguments);
+  return record !== undefined && Object.prototype.hasOwnProperty.call(record, key);
 }
 
 /**
@@ -198,39 +246,94 @@ function runRead(read: () => CallToolResult): CallToolResult {
   }
 }
 
-/** The search tool: a name fragment in, bounded matches out. */
+function searchMatches(result: {
+  readonly matches: readonly { readonly id: string; readonly name: string; readonly status: string }[];
+}): readonly { readonly id: string; readonly name: string; readonly status: string }[] {
+  return result.matches.map((match) => ({
+    id: match.id,
+    name: match.name,
+    status: match.status,
+  }));
+}
+
+/** The search tool: a name fragment or one repository address in, bounded matches out. */
 function searchProjects(projects: ProjectRepository, rawArguments: unknown): CallToolResult {
-  const fragment = readSearchFragment(readStringArgument(rawArguments, 'query'));
-  if (fragment === undefined) {
-    return failure(
-      'invalid_input',
-      'query must be a non-empty name fragment without control characters',
-    );
+  const record = argumentRecord(rawArguments);
+  if (record === undefined) {
+    return failure('invalid_input', 'search_projects needs exactly one of query or repositoryUrl');
+  }
+  const keys = Object.keys(record);
+  if (keys.some((key) => key !== 'query' && key !== 'repositoryUrl')) {
+    return failure('invalid_input', 'search_projects accepts only query or repositoryUrl');
+  }
+  const hasQuery = hasArgument(rawArguments, 'query');
+  const hasRepository = hasArgument(rawArguments, 'repositoryUrl');
+  if (hasQuery === hasRepository) {
+    return failure('invalid_input', 'search_projects needs exactly one of query or repositoryUrl');
+  }
+
+  if (hasQuery) {
+    const fragment = readSearchFragment(readStringArgument(rawArguments, 'query'));
+    if (fragment === undefined) {
+      return failure(
+        'invalid_input',
+        'query must be a non-empty name fragment without control characters',
+      );
+    }
+
+    return runRead(() => {
+      const result = projects.searchProjects(fragment, PROJECT_SEARCH_LIMIT);
+      return success({
+        query: fragment,
+        limit: PROJECT_SEARCH_LIMIT,
+        totalMatches: result.totalMatches,
+        truncated: result.truncated,
+        // The caller is told the limit dropped matches, so it never treats a
+        // shortened list as the complete set of names that matched.
+        ...(result.truncated && {
+          detail: `the answer is limited to ${PROJECT_SEARCH_LIMIT} matches; narrow the fragment to see the rest`,
+        }),
+        matches: searchMatches(result),
+      });
+    });
+  }
+
+  const canonical = readRepositoryUrl(readStringArgument(rawArguments, 'repositoryUrl'));
+  if (canonical === undefined) {
+    return failure('invalid_input', 'repositoryUrl must be a supported repository address');
   }
 
   return runRead(() => {
-    const result = projects.searchProjects(fragment, PROJECT_SEARCH_LIMIT);
+    const result = projects.searchProjectsByRepository(canonical, PROJECT_SEARCH_LIMIT);
     return success({
-      query: fragment,
+      repositoryUrl: canonical.httpsUrl,
       limit: PROJECT_SEARCH_LIMIT,
       totalMatches: result.totalMatches,
       truncated: result.truncated,
-      // The caller is told the limit dropped matches, so it never treats a
-      // shortened list as the complete set of names that matched.
       ...(result.truncated && {
-        detail: `the answer is limited to ${PROJECT_SEARCH_LIMIT} matches; narrow the fragment to see the rest`,
+        detail: `the answer is limited to ${PROJECT_SEARCH_LIMIT} matches; narrow the address to see the rest`,
       }),
-      matches: result.matches.map((match) => ({
-        id: match.id,
-        name: match.name,
-        status: match.status,
-      })),
+      matches: searchMatches(result),
     });
   });
 }
 
 /** The card tool: one exact id in, the owner's context out. */
-function readProjectCard(projects: ProjectRepository, rawArguments: unknown): CallToolResult {
+function readProjectCard(
+  projects: ProjectRepository,
+  rawArguments: unknown,
+  options: { readonly now: () => number; readonly publicOrigin?: string; readonly port?: number },
+): CallToolResult {
+  const record = argumentRecord(rawArguments);
+  if (record === undefined) {
+    return failure(
+      'invalid_input',
+      'projectId must be the exact stored id as a non-blank string, for example the id from search_projects',
+    );
+  }
+  if (Object.keys(record).some((key) => key !== 'projectId' && key !== 'projectName')) {
+    return failure('invalid_input', 'read_project_card accepts only projectId and optional projectName');
+  }
   const projectId = readProjectId(readStringArgument(rawArguments, 'projectId'));
   if (projectId === undefined) {
     return failure(
@@ -238,14 +341,40 @@ function readProjectCard(projects: ProjectRepository, rawArguments: unknown): Ca
       'projectId must be the exact stored id as a non-blank string, for example the id from search_projects',
     );
   }
+  const wantsNameMatch = hasArgument(rawArguments, 'projectName');
+  const projectName = wantsNameMatch ? readProjectName(readStringArgument(rawArguments, 'projectName')) : undefined;
+  if (wantsNameMatch && projectName === undefined) {
+    return failure(
+      'invalid_input',
+      'projectName must be a non-empty name without control characters',
+    );
+  }
 
   return runRead(() => {
+    const origin = panelOrigin(options);
+    if (wantsNameMatch && projectName !== undefined) {
+      const matched = projects.findCardWithNameMatch(projectId, projectName, options.now());
+      if (matched === undefined) {
+        return failure('not_found', `no project has the id "${projectId}"`);
+      }
+      const projectUrl = projectCardUrl(matched.card.id, origin);
+      return success({
+        project: { ...projectCardAnswer(matched.card), projectUrl },
+        nameMatch: matched.nameMatch,
+        ...(projectUrl === null && { detail: UNROUTABLE_PROJECT_URL_DETAIL }),
+      });
+    }
+
     const card = projects.findCard(projectId);
     if (card === undefined) {
       // A missing id is a distinguishable answer, never an empty card.
       return failure('not_found', `no project has the id "${projectId}"`);
     }
-    return success({ project: projectCardAnswer(card) });
+    const projectUrl = projectCardUrl(card.id, origin);
+    return success({
+      project: { ...projectCardAnswer(card), projectUrl },
+      ...(projectUrl === null && { detail: UNROUTABLE_PROJECT_URL_DETAIL }),
+    });
   });
 }
 
@@ -478,6 +607,8 @@ export function createProjectManagerMcpServer(options: {
   readonly createConfirmations?: CreateConfirmationRepository;
   readonly requestStateCodec?: RequestStateCodec<PendingDecisionState>;
   readonly now?: () => number;
+  readonly port?: number;
+  readonly publicOrigin?: string;
 }): McpServer {
   /**
    * Whether the context tools exist at all.
@@ -518,7 +649,7 @@ export function createProjectManagerMcpServer(options: {
         writesEnabled
           ? 'Project Manager to rejestr projektów właściciela. „Dodaj ten projekt do bazy” oznacza pełną rejestrację: search_projects, przegląd README, planu, statusu i historii Git, a potem jedno create_project z opisem, stanem, planem, krokami, linkami i historią. Postęp zapisuj w istniejącej karcie. Powiązanie katalogu jest opcjonalne: gdy go brak, użyj trybu propose i dokończ zadanie. Nie pomijaj danych i nie odsyłaj właściciela do konsoli.'
           : 'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
-        'Użyj search_projects po fragmencie nazwy (wielkość liter nie ma znaczenia, znaki diakrytyczne muszą się zgadzać), a potem read_project_card z dokładnym ID, także długim i bez zmian. Wiele dopasowań nie wskazuje projektu samodzielnie.',
+        'Na starcie sesji sprawdź .project-manager.json w katalogu głównym. Użyj search_projects z jednym kryterium: nazwa albo repozytorium. Potem read_project_card z dokładnym ID. Adres bierz z projectUrl; nie składaj go sam. Plik nie jest powiązaniem. Porównaj oba repozytoria jak wyszukiwanie. Po aktualizacji pliku odczytaj kartę z aktualną nazwą. Przy kolejnej zmianie zapytaj właściciela.',
         contextEnabled
           ? 'Powiązanie katalogu: get_context_challenge wydaje wyzwanie, a read_project_context przyjmuje poświadczenie podpisane lokalnie. Wynik verified oznacza powiązanie katalogu (local_directory), nie tożsamość rozmowy.'
           : '',
@@ -526,7 +657,7 @@ export function createProjectManagerMcpServer(options: {
           ? 'Zapis: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state, complete_project_step albo change_project_link. Samodzielne w zweryfikowanym projekcie planowanym lub w realizacji: wpis postępu, zmiana stanu, wykonanie kroku i dodanie linku. Formularza MCP wymagają: utworzenie karty, zmiana statusu, update_project_context, append_history_entries, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Tryb propose prosi właściciela o wskazanie karty i zmiany bez tworzenia powiązania.'
           : '',
         writesEnabled
-          ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState i historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty i wpisów; powiązanie jest osobnym etapem przez lokalnego request-bind i nie blokuje utworzenia.'
+          ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState i historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty, wpisów i gotowy projectUrl; nie składaj adresu sam. Po zapisie utwórz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Powiązanie jest osobnym, opcjonalnym etapem i nie blokuje utworzenia.'
           : '',
         writesEnabled ? PROJECT_CONTENT_GUIDANCE.join(' ') : '',
       ]
@@ -542,10 +673,10 @@ export function createProjectManagerMcpServer(options: {
   server.registerTool(
     SEARCH_PROJECTS_TOOL_NAME,
     {
-      title: 'Wyszukaj projekty po nazwie',
+      title: 'Wyszukaj projekty po nazwie albo repozytorium',
       description:
-        'Zwraca projekty, których nazwa zawiera podany fragment, we wszystkich statusach. Wielkość liter nie ma znaczenia, a znaki diakrytyczne muszą się zgadzać: „łÓDŹ” znajdzie „Łódź”, „lodz” nie. Odpowiedź jest ograniczona i mówi, kiedy pomija dalsze wyniki. Puste dopasowanie nie wskazuje projektu.',
-      inputSchema: fromJsonSchema(SEARCH_INPUT_SCHEMA),
+        'Przyjmuje dokładnie jedno z query albo repositoryUrl. query: projekty, których nazwa zawiera fragment, we wszystkich statusach. Wielkość liter nie ma znaczenia, a znaki diakrytyczne muszą się zgadzać: „łÓDŹ” znajdzie „Łódź”, „lodz” nie. repositoryUrl: pełny oczyszczony adres; porównuje wyłącznie linki z etykietą „Repozytorium” w całym rejestrze i zwraca kanoniczny adres HTTPS. Agent sam odczytuje remote i wysyła wyłącznie oczyszczony adres. Odpowiedź jest ograniczona do 20 unikalnych kart i mówi, kiedy pomija dalsze wyniki. Brak obu, oba naraz albo nieobsługiwany adres to invalid_input. Fragment nazwy służy do listy kandydatów. Jedno dokładne dopasowanie nazwy albo jeden zgodny adres przy braku sprzecznych danych pozwala odczytać kartę. Gdy nazwa i repozytorium wskazują różne karty, lista jest ucięta, wyniki są wieloznaczne, nie ma trafienia albo repozytoria się różnią, zapytaj właściciela i nic nie zapisuj. Projekt bez repozytorium działa po nazwie. Nigdy automatycznie nie twórz drugiej karty. Puste dopasowanie nie wskazuje projektu.',
+      inputSchema: fromJsonSchema(SEARCH_INPUT_SCHEMA, READ_TOOL_ARGUMENT_VALIDATOR),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
     async (rawArguments) => searchProjects(options.projects, rawArguments),
@@ -556,11 +687,16 @@ export function createProjectManagerMcpServer(options: {
     {
       title: 'Odczytaj kartę projektu',
       description:
-        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, autorem, czasem zapisu i datą wydarzenia (occurredAt), najnowsze wydarzenie na górze. `versions.currentState` i `versions.status` są wymagane przy zapisie stanu i statusu, `versions.details` przy zmianie linku, a `versions.description`, `versions.plan` i `versions.stepOrder` przy update_project_context. `detailsMeta` podaje autora i czas sekcji „Szczegóły i linki”. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem.',
-      inputSchema: fromJsonSchema(READ_INPUT_SCHEMA),
+        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, autorem, czasem zapisu i datą wydarzenia (occurredAt), najnowsze wydarzenie na górze. Dołącza gotowy projectUrl; agent nie składa tego adresu sam. Gdy projectUrl jest null, czytaj kartę po ID i nie zgaduj adresu. Opcjonalne projectName z pliku dodaje nameMatch: current, previous albo unknown. current to bieżąca nazwa; previous to dawna nazwa potwierdzona zmianą z ostatnich 30 dni; unknown wymaga pytania do właściciela. nameMatch nie jest poświadczeniem. `versions.currentState` i `versions.status` są wymagane przy zapisie stanu i statusu, `versions.details` przy zmianie linku, a `versions.description`, `versions.plan` i `versions.stepOrder` przy update_project_context. `detailsMeta` podaje autora i czas sekcji „Szczegóły i linki”. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem. Marker: format 1 ma format i projectId; format 2 to dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Zaufaj połączeniu MCP, nie otwieraj adresu z pliku. Format 1: odczytaj po ID, sprawdź repozytorium i uzupełnij plik. Format 2: najpierw sprawdź ID w linku i na karcie. Przy current zachowaj nazwę karty; przy previous zaktualizuj plik przed dalszą pracą i ponownie odczytaj kartę z aktualną nazwą; przy unknown, uszkodzeniu, niedostępnym ID albo sprzeczności zapytaj i nic nie zapisuj. Przy kolejnej zmianie nazwy zatrzymaj pracę i zapytaj właściciela. Sprzeczne repozytorium ma pierwszeństwo. Gdy oba adresy repozytorium istnieją, porównaj je według tych samych reguł co search_projects. Zmiana samego hosta lub portu przy zgodnym ID pozwala odświeżyć URL z serwera. Po utworzeniu albo wskazaniu karty zapisz plik danymi serwera, wstrzymaj postęp do poprawnego zapisu, przy awarii podaj ID i ponów tylko zapis pliku. Plik należy do Git, bez sekretów, bez dopisywania do .gitignore i bez samodzielnego commitu. Kopia do czasu zmiany ID wskazuje źródło. Zmiana ID wymaga decyzji właściciela.',
+      inputSchema: fromJsonSchema(READ_INPUT_SCHEMA, READ_TOOL_ARGUMENT_VALIDATOR),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async (rawArguments) => readProjectCard(options.projects, rawArguments),
+    async (rawArguments) =>
+      readProjectCard(options.projects, rawArguments, {
+        now: options.now ?? Date.now,
+        ...(options.port !== undefined && { port: options.port }),
+        ...(options.publicOrigin !== undefined && { publicOrigin: options.publicOrigin }),
+      }),
   );
 
   const { tokens, devices, bindings, challenges } = options;
@@ -934,6 +1070,8 @@ export function createProjectManagerMcpServer(options: {
       tokens: options.tokens,
       confirmations: createConfirmations,
       now,
+      ...(options.port !== undefined && { port: options.port }),
+      ...(options.publicOrigin !== undefined && { publicOrigin: options.publicOrigin }),
     };
 
     for (const tool of writeTools) {
@@ -964,7 +1102,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Utwórz kartę projektu',
         description:
-          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu i niepustego currentState oraz historii: wpisów w history od najstarszego albo jawnego historyUnavailableReason, gdy źródeł brak; bez obu odpowiedź needs_clarification nie otwiera formularza. Rejestracja istniejącego projektu obejmuje więc historię, a jedna zgoda tworzy kartę i wszystkie wpisy w jednej transakcji. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Opcjonalny plan to skrót głównych etapów, a steps to jedna pozycja na główny kamień milowy w kolejności planu, ze stanem open albo done; done tylko przy potwierdzonym wykonaniu całego kamienia. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności oraz każdy wpis historii z jego datą. Wynik podaje nowe ID i uporządkowane ID wpisów oraz oznacza powiązanie katalogu jako osobny etap. Narzędzie nie zapisuje markera i nie wiąże katalogu.',
+          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu i niepustego currentState oraz historii: wpisów w history od najstarszego albo jawnego historyUnavailableReason, gdy źródeł brak; bez obu odpowiedź needs_clarification nie otwiera formularza. Rejestracja istniejącego projektu obejmuje więc historię, a jedna zgoda tworzy kartę i wszystkie wpisy w jednej transakcji. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Opcjonalny plan to skrót głównych etapów, a steps to jedna pozycja na główny kamień milowy w kolejności planu, ze stanem open albo done; done tylko przy potwierdzonym wykonaniu całego kamienia. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności oraz każdy wpis historii z jego datą. Wynik created albo replayed podaje nowe ID, uporządkowane ID wpisów oraz ten sam projectUrl na głównym poziomie i w currentCard. Agent nie składa adresu sam. Po skutecznym utworzeniu zapisz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"} danymi serwera; narzędzie samo nie zapisuje markera i nie wiąże katalogu. Po zapisie odczytaj kartę ponownie z aktualną nazwą. Przy wyraźnym zleceniu utworzenia kopii jako nowego projektu podmień dane wyłącznie w kopii po zatwierdzeniu nowej karty. Do poprawnego zapisu pliku wstrzymaj postęp. Po awarii podaj ID i ponów wyłącznie zapis pliku. Powiązanie katalogu pozostaje osobnym, opcjonalnym etapem.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {

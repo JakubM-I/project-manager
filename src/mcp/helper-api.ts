@@ -1,3 +1,5 @@
+import { readProjectCardUrl } from './project-url.js';
+
 /**
  * The narrow HTTP surface the local helper uses.
  *
@@ -36,6 +38,10 @@ export interface HelperBindingEffect {
    * never be stored as the directory's current marker.
    */
   readonly supersededAt: string | null;
+  /** Current card name, present only on an active approved binding status read. */
+  readonly projectName?: string;
+  /** Current card address, or `null` when the id cannot be reversed. */
+  readonly projectUrl?: string | null;
 }
 
 /** One owner request, whether it is still waiting or already decided. */
@@ -120,7 +126,12 @@ function readBinding(value: unknown): HelperBindingEffect | undefined {
   ) {
     return undefined;
   }
-  return {
+  const hasName = Object.prototype.hasOwnProperty.call(value, 'projectName');
+  const hasUrl = Object.prototype.hasOwnProperty.call(value, 'projectUrl');
+  if (hasName !== hasUrl) {
+    return undefined;
+  }
+  const binding: HelperBindingEffect = {
     id: value['id'],
     projectId: value['projectId'],
     deviceId: value['deviceId'],
@@ -128,6 +139,23 @@ function readBinding(value: unknown): HelperBindingEffect | undefined {
     establishedAt: value['establishedAt'],
     supersededAt: value['supersededAt'] as string | null,
   };
+  if (!hasName) {
+    return binding;
+  }
+  if (typeof value['projectName'] !== 'string' || value['projectName'].trim().length === 0) {
+    return undefined;
+  }
+  if (value['projectUrl'] === null) {
+    return { ...binding, projectName: value['projectName'], projectUrl: null };
+  }
+  if (typeof value['projectUrl'] !== 'string') {
+    return undefined;
+  }
+  const cardUrl = readProjectCardUrl(value['projectUrl'], value['projectId']);
+  if (cardUrl === undefined) {
+    return undefined;
+  }
+  return { ...binding, projectName: value['projectName'], projectUrl: cardUrl.projectUrl };
 }
 
 /** Reads one approval answer, or `undefined` when the body is not one. */

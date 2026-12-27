@@ -56,7 +56,9 @@ import {
   type ProjectStepVersion,
   type ProjectStepView,
 } from './step.js';
-import { matchProjects, type ProjectSearchResult, type SearchableProject } from './search.js';
+import { matchProjects, PROJECT_SEARCH_LIMIT, type ProjectSearchResult, type SearchableProject } from './search.js';
+import { readRepositoryUrl, type CanonicalRepository } from './repository-url.js';
+import { CHANGE_LOG_RETENTION_MS } from './change-log.js';
 import { insertInitialHistory, readDeletedHistoryEntryIds, readHistory } from './history-repository.js';
 import type { InitialHistoryEntry } from './history-repository.js';
 import {
@@ -130,6 +132,18 @@ interface LinkRow {
   label: string;
   url: string;
 }
+
+interface RepositoryLinkRow extends SearchableProject {
+  url: string;
+}
+
+interface NameChangeRow {
+  before_json: string | null;
+  after_json: string | null;
+}
+
+/** How a presented name relates to one card. */
+export type ProjectNameMatch = 'current' | 'previous' | 'unknown';
 
 /** Optional authorship and source stored with one create. */
 export interface CreateProjectRecordOptions {
@@ -329,6 +343,24 @@ const SELECT_SEARCHABLE_PROJECTS_SQL = `
   SELECT id, name, status
   FROM projects
   ORDER BY created_at DESC NULLS LAST, id ASC
+`;
+
+const SELECT_REPOSITORY_LINKS_SQL = `
+  SELECT projects.id, projects.name, projects.status, project_link.url
+  FROM projects
+  INNER JOIN project_link ON project_link.project_id = projects.id
+  WHERE project_link.label = ?
+  ORDER BY projects.created_at DESC NULLS LAST, projects.id ASC, project_link.position ASC
+`;
+
+const SELECT_NAME_CHANGE_EVIDENCE_SQL = `
+  SELECT before_json, after_json
+  FROM project_change_log
+  WHERE project_id = ?
+    AND element_kind = ?
+    AND element_id = ?
+    AND recorded_at_ms >= ?
+    AND recorded_at_ms <= ?
 `;
 
 const INSERT_PROJECT_SQL = `
@@ -763,6 +795,19 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** The name stored on one side of a project change, or `undefined` when unreadable. */
+function readNamePayload(raw: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed) || typeof parsed['name'] !== 'string') {
+      return undefined;
+    }
+    return parsed['name'];
+  } catch {
+    return undefined;
+  }
+}
+
 function isStepViewSnapshot(value: unknown): value is ProjectStepView {
   if (!isPlainObject(value)) {
     return false;
@@ -1003,6 +1048,38 @@ export class ProjectRepository {
   }
 
   /**
+   * Finds unique cards whose link labelled exactly `Repozytorium` matches one
+   * canonical repository key computed from the original query address.
+   *
+   * The whole registry is compared before the limit. A stored link that cannot
+   * be canonicalized is skipped. Description text and other labels are ignored.
+   * The published HTTPS form is not parsed again, because that would drop a
+   * non-default source port 443.
+   */
+  searchProjectsByRepository(wanted: CanonicalRepository, limit?: number): ProjectSearchResult {
+    const bound = Number.isSafeInteger(limit) ? Math.max(0, limit ?? PROJECT_SEARCH_LIMIT) : PROJECT_SEARCH_LIMIT;
+    const rows = this.database.prepare(SELECT_REPOSITORY_LINKS_SQL).all('Repozytorium') as RepositoryLinkRow[];
+    const matched: SearchableProject[] = [];
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (seen.has(row.id)) {
+        continue;
+      }
+      const stored = readRepositoryUrl(row.url);
+      if (stored === undefined || stored.key !== wanted.key) {
+        continue;
+      }
+      seen.add(row.id);
+      matched.push({ id: row.id, name: row.name, status: row.status });
+    }
+    return {
+      matches: matched.slice(0, bound),
+      totalMatches: matched.length,
+      truncated: matched.length > bound,
+    };
+  }
+
+  /**
    * Reads one card: the list fields, the editable context, the version of every
    * field and the steps in their confirmed order, so one read opens any editor
    * and lists the steps without a second call.
@@ -1031,6 +1108,57 @@ export class ProjectRepository {
       history: readHistory(this.database, id),
       deletedHistoryEntryIds: readDeletedHistoryEntryIds(this.database, id),
     };
+  }
+
+  /**
+   * Reads one card and, when a name is presented, how that name relates to it.
+   *
+   * The card and the retained name-change evidence are read in one SQLite
+   * snapshot. The current name wins. A previous name is confirmed only by a
+   * real name change of this project element inside the retention window.
+   * Damaged JSON and missing evidence leave the name unknown. The log itself
+   * is never returned.
+   */
+  findCardWithNameMatch(
+    id: string,
+    projectName: string,
+    nowMs: number,
+  ): { readonly card: ProjectCardView; readonly nameMatch: ProjectNameMatch } | undefined {
+    const read = this.database.transaction(() => {
+      const card = this.findCard(id);
+      if (card === undefined) {
+        return undefined;
+      }
+      if (card.name === projectName) {
+        return { card, nameMatch: 'current' as const };
+      }
+      return {
+        card,
+        nameMatch: this.hasPreviousName(id, projectName, nowMs) ? ('previous' as const) : ('unknown' as const),
+      };
+    });
+    return read();
+  }
+
+  private hasPreviousName(projectId: string, projectName: string, nowMs: number): boolean {
+    const fromMs = nowMs - CHANGE_LOG_RETENTION_MS;
+    const rows = this.database
+      .prepare(SELECT_NAME_CHANGE_EVIDENCE_SQL)
+      .all(projectId, 'project', projectId, fromMs, nowMs) as NameChangeRow[];
+    for (const row of rows) {
+      if (row.before_json === null || row.after_json === null) {
+        continue;
+      }
+      const before = readNamePayload(row.before_json);
+      const after = readNamePayload(row.after_json);
+      if (before === undefined || after === undefined) {
+        continue;
+      }
+      if (before === projectName && after !== projectName) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

@@ -143,6 +143,8 @@ async function connect(options: {
   readonly bindings?: DirectoryBindingRepository;
   readonly challenges?: BindingChallengeRepository;
   readonly now?: () => number;
+  readonly publicOrigin?: string;
+  readonly port?: number;
   /**
    * The directories this session's host declares.
    *
@@ -153,6 +155,8 @@ async function connect(options: {
 } = {}): Promise<TestClient> {
   const server = createProjectManagerMcpServer({
     projects,
+    ...(options.publicOrigin !== undefined && { publicOrigin: options.publicOrigin }),
+    ...(options.port !== undefined && { port: options.port }),
     ...(options.tokens !== undefined && { tokens: options.tokens }),
     ...(options.devices !== undefined && { devices: options.devices }),
     ...(options.bindings !== undefined && { bindings: options.bindings }),
@@ -914,4 +918,162 @@ describe('MCP binding context tools', () => {
       await client.close();
     }
   });
+});
+
+describe('identity of a card on the MCP wire', () => {
+  it('separates historical names per card and enforces the inclusive retention window', async () => {
+    const id = createProject('A', 'active');
+    const other = createProject('Other', 'active');
+    const windowMs = 2_592_000_000;
+    const rename = (name: string, version: number, when: number) => {
+      const result = projects.applyFieldCommand(OWNER, 'rename-' + version, 'c'.repeat(64), id, {
+        field: 'name', name, expectedVersion: version,
+      }, when);
+      expect(result.result).toBe('applied');
+    };
+    rename('B', 0, NOW - windowMs);
+    rename('C', 1, NOW);
+    let clock = NOW;
+    const client = await connect({ now: () => clock });
+    const check = async (projectId: string, projectName: string) => {
+      const result = payloadOf(await client.request('tools/call', {
+        name: READ_PROJECT_CARD_TOOL_NAME, arguments: { projectId, projectName },
+      }));
+      expect(result['outcome']).toBe('ok');
+      expect(JSON.stringify(result)).not.toContain('before_json');
+      return result['nameMatch'];
+    };
+    try {
+      expect(await check(id, 'A')).toBe('previous');
+      expect(await check(id, 'B')).toBe('previous');
+      expect(await check(id, 'C')).toBe('current');
+      expect(await check(other, 'A')).toBe('unknown');
+      expect(await check(id, 'b')).toBe('unknown');
+      expect(await check(id, ' B ')).toBe('unknown');
+      clock -= 1;
+      expect(await check(id, 'B')).toBe('unknown');
+      clock += 2;
+      expect(await check(id, 'A')).toBe('unknown');
+      rename('A', 2, clock);
+      expect(await check(id, 'A')).toBe('current');
+      const originalRows = database.prepare('SELECT * FROM project_change_log ORDER BY id').all();
+      const reads = database.prepare('SELECT total_changes()').pluck().get();
+      expect(await check(id, 'B')).toBe('previous');
+      expect(database.prepare('SELECT total_changes()').pluck().get()).toBe(reads);
+      expect(database.prepare('SELECT * FROM project_change_log ORDER BY id').all()).toEqual(originalRows);
+      database.exec("UPDATE project_change_log SET before_json='{' WHERE before_json IS NOT NULL");
+      expect(await check(id, 'B')).toBe('unknown');
+      database.exec('DELETE FROM project_change_log');
+      expect(await check(id, 'B')).toBe('unknown');
+      expect(await check(id, 'A')).toBe('current');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('keeps explicit HTTP and SSH port 443 separate from default HTTPS during MCP lookup', async () => {
+    const addresses = [
+      'ssh://git@git.example:443/Repo',
+      'http://git.example:443/Repo',
+      'https://git.example/Repo',
+      'ssh://git@git.example:444/Repo',
+    ];
+    const ids = addresses.map((url, index) => {
+      const id = createProject('Port ' + index, 'planned', NOW + index);
+      database.prepare('INSERT INTO project_link(project_id, position, label, url) VALUES(?, ?, ?, ?)')
+        .run(id, 0, 'Repozytorium', url);
+      return id;
+    });
+    const client = await connect();
+    try {
+      for (const [index, repositoryUrl] of addresses.entries()) {
+        const result = payloadOf(await client.request('tools/call', {
+          name: SEARCH_PROJECTS_TOOL_NAME, arguments: { repositoryUrl },
+        }));
+        const expected = index < 2 ? ids.slice(0, 2) : [ids[index]];
+        expect(result).toMatchObject({
+          outcome: 'ok',
+          repositoryUrl: ['https://git.example:443/Repo', 'https://git.example:443/Repo',
+            'https://git.example/Repo', 'https://git.example:444/Repo'][index],
+          totalMatches: expected.length,
+          matches: expect.arrayContaining(expected.map((id) => expect.objectContaining({ id }))),
+        });
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('does not identify a lone default HTTPS card by SSH or HTTP on port 443', async () => {
+    const id = createProject('HTTPS', 'planned', NOW);
+    database.prepare('INSERT INTO project_link(project_id, position, label, url) VALUES(?, ?, ?, ?)')
+      .run(id, 0, 'Repozytorium', 'https://git.example/Repo');
+    const client = await connect();
+    try {
+      const search = async (repositoryUrl: string) => payloadOf(await client.request('tools/call', {
+        name: SEARCH_PROJECTS_TOOL_NAME, arguments: { repositoryUrl },
+      }));
+      for (const address of ['ssh://git@git.example:443/Repo', 'http://git.example:443/Repo']) {
+        expect(await search(address)).toMatchObject({
+          outcome: 'ok', repositoryUrl: 'https://git.example:443/Repo',
+          totalMatches: 0, truncated: false, matches: [],
+        });
+      }
+      expect(await search('https://git.example:443/Repo')).toMatchObject({
+        outcome: 'ok', totalMatches: 1, truncated: false, matches: [{ id }],
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('compares repository links before applying the 20-card limit', async () => {
+    for (let index = 0; index < 21; index++) {
+      const id = createProject('Karta ' + index, 'planned', NOW + index);
+      for (const [position, url] of ['https://git.example/Org/Sub/Repo.git','http://git.example/Org/Sub/Repo/'].entries()) {
+        database.prepare('INSERT INTO project_link(project_id, position, label, url) VALUES(?, ?, ?, ?)')
+          .run(id, position, 'Repozytorium', url);
+      }
+    }
+    const client = await connect();
+    try {
+      const search = async (repositoryUrl: string) => payloadOf(await client.request('tools/call', {
+        name: SEARCH_PROJECTS_TOOL_NAME, arguments: { repositoryUrl },
+      }));
+      const result = await search('git@GIT.example:Org/Sub/Repo.git');
+      expect(result).toMatchObject({
+        outcome: 'ok', totalMatches: 21, truncated: true, limit: 20,
+        repositoryUrl: 'https://git.example/Org/Sub/Repo',
+      });
+      expect(result['matches']).toHaveLength(20);
+      for (const address of ['ssh://git@git.example:22/Org/Sub/Repo.git', 'https://git.example/Org/Sub/Repo/']) {
+        expect((await search(address))['matches']).toEqual(result['matches']);
+      }
+      for (const address of ['https://git.example/Org/sub/Repo', 'https://git.example:99/Org/Sub/Repo']) {
+        expect((await search(address))['totalMatches']).toBe(0);
+      }
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+it('uses the trusted panel origin, exact legacy ids and an explicit fallback for dot segments', async () => {
+  const panel = 'https://pm.example:3100';
+  const client = await connect({ publicOrigin: panel, port: 4321 });
+  try {
+    for (const id of [' ' + 'Ł'.repeat(250) + ' +%:@ ', '.', '..']) {
+      database.prepare('INSERT INTO projects(id,name,status) VALUES (?, ?, ?)').run(id, 'Legacy', 'active');
+      const read = payloadOf(await client.request('tools/call', {
+        name: READ_PROJECT_CARD_TOOL_NAME, arguments: { projectId: id },
+      }));
+      expect(read['outcome']).toBe('ok');
+      expect(read).not.toHaveProperty('nameMatch');
+      const url = id.startsWith('.') ? null : panel + '/projects/' + encodeURIComponent(id);
+      expect(read['project']).toMatchObject({ id, projectUrl: url });
+      if (url === null) expect(read['detail']).toBeTruthy();
+    }
+  } finally {
+    await client.close();
+  }
 });

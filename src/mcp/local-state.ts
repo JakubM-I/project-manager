@@ -1,7 +1,8 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -11,6 +12,8 @@ import {
 import { isAbsolute, join, normalize, resolve } from 'node:path';
 import { projectRoot } from '../config.js';
 import { canonicalDirectoryPath, directoryIdentity } from './directory-identity.js';
+import { readProjectCardUrl } from './project-url.js';
+import { readProjectId, readProjectName } from './read.js';
 
 export { canonicalDirectoryPath, directoryIdentity };
 
@@ -28,8 +31,11 @@ export { canonicalDirectoryPath, directoryIdentity };
  */
 export const MARKER_FILE_NAME = '.project-manager.json';
 
-/** The only marker format this build writes or accepts. */
+/** Format 1 remains readable. New helper writes use {@link MARKER_FORMAT_VERSION_CURRENT}. */
 export const MARKER_FORMAT_VERSION = 1;
+
+/** The marker format written after an approved bind against a current server. */
+export const MARKER_FORMAT_VERSION_CURRENT = 2;
 
 /** The only local device and registry format this build writes or accepts. */
 export const LOCAL_FORMAT_VERSION = 1;
@@ -43,6 +49,8 @@ const DEFAULT_LOCAL_STATE_DIRECTORY = resolve(projectRoot, '.local-data', 'local
 export interface DirectoryMarker {
   readonly format: number;
   readonly projectId: string;
+  readonly projectName?: string;
+  readonly projectUrl?: string;
 }
 
 /** One binding this machine established, keyed by its canonical path. */
@@ -314,8 +322,21 @@ export interface PendingRegistration {
  *
  * The path stays in this file. The request the server sees is the opaque
  * identity and the signature, which are stored here so a retry sends the same
- * bytes rather than a directory that has since changed.
+ * bytes rather than a directory that has since changed. The marker proof is
+ * kept here and is never sent to the server.
  */
+/** Proof of the marker bytes, or of their absence, captured before request-bind. */
+export type MarkerProof =
+  | { readonly state: 'absent' }
+  | { readonly state: 'present'; readonly sha256: string };
+
+/** One inspection of the marker path that does not follow a symlink. */
+export type MarkerFileState =
+  | { readonly status: 'absent' }
+  | { readonly status: 'symlink' }
+  | { readonly status: 'unreadable' }
+  | { readonly status: 'present'; readonly bytes: Buffer };
+
 export interface PendingBinding {
   readonly requestKey: string;
   readonly projectId: string;
@@ -324,6 +345,8 @@ export interface PendingBinding {
   readonly signature: string;
   readonly createdAt: string;
   readonly approvalId: string | null;
+  /** `null` marks a waiting request written before the snapshot existed. */
+  readonly markerProof: MarkerProof | null;
 }
 
 function pendingRegistrationPath(stateDirectory: string): string {
@@ -413,7 +436,27 @@ export function readPendingBinding(stateDirectory: string): PendingBinding | und
     signature: record['signature'],
     createdAt: record['createdAt'],
     approvalId: record['approvalId'] as string | null,
+    markerProof: readMarkerProof(record['markerProof']),
   };
+}
+
+function readMarkerProof(raw: unknown): MarkerProof | null {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null;
+  }
+  const record = raw as Record<string, unknown>;
+  if (record['state'] === 'absent') {
+    return { state: 'absent' };
+  }
+  if (record['state'] === 'present' && typeof record['sha256'] === 'string' && /^[0-9a-f]{64}$/.test(record['sha256'])) {
+    return { state: 'present', sha256: record['sha256'] };
+  }
+  return null;
+}
+
+/** SHA-256 of the exact marker bytes, used only in the private pending state. */
+export function markerBytesDigest(bytes: Buffer): string {
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 /** Drops the waiting bind once it has been stored or abandoned. */
@@ -508,24 +551,84 @@ export function writeLocalRegistry(stateDirectory: string, registry: LocalRegist
   writeJsonFile(registryFilePath(stateDirectory), registry, { secret: true });
 }
 
+function markerPath(directory: string): string {
+  return join(directory, MARKER_FILE_NAME);
+}
+
+/** Whether the marker path is a symlink. A symlink is never followed. */
+export function markerIsSymlink(directory: string): boolean {
+  try {
+    return lstatSync(markerPath(directory)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reads the marker path without following a symlink.
+ *
+ * Absence, a symlink and a read error stay distinct, so a bind cannot treat a
+ * damaged or vanished file as an empty directory.
+ */
+export function inspectMarkerFile(directory: string): MarkerFileState {
+  const filePath = markerPath(directory);
+  let stat;
+  try {
+    stat = lstatSync(filePath);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { status: 'absent' } : { status: 'unreadable' };
+  }
+  if (stat.isSymbolicLink()) {
+    return { status: 'symlink' };
+  }
+  if (!stat.isFile()) {
+    return { status: 'unreadable' };
+  }
+  try {
+    return { status: 'present', bytes: readFileSync(filePath) };
+  } catch {
+    return { status: 'unreadable' };
+  }
+}
+
+/** Snapshot of the marker taken before the first bind request. */
+export function markerProofOf(directory: string): MarkerProof | undefined {
+  const current = inspectMarkerFile(directory);
+  if (current.status === 'absent') {
+    return { state: 'absent' };
+  }
+  if (current.status === 'present') {
+    return { state: 'present', sha256: markerBytesDigest(current.bytes) };
+  }
+  return undefined;
+}
+
+function keysMatch(record: Record<string, unknown>, expected: readonly string[]): boolean {
+  const keys = Object.keys(record).sort();
+  return keys.length === expected.length && keys.every((key, index) => key === expected[index]);
+}
+
 /**
  * Reads and validates the marker of one directory.
  *
- * Only the two declared fields are accepted. A marker carrying anything else is
- * refused rather than partly read, so a hand-edited file cannot smuggle a path or
- * another claim into the local checks.
+ * Format 1 accepts exactly `format` and `projectId`. Format 2 also requires
+ * `projectName` and `projectUrl`. Extra fields are refused rather than partly
+ * read. The address in the file is never opened.
  */
 export function readMarker(
   directory: string,
 ): { readonly format: 'valid'; readonly marker: DirectoryMarker } | { readonly format: 'missing' } | { readonly format: 'invalid' } {
-  const filePath = join(directory, MARKER_FILE_NAME);
+  if (markerIsSymlink(directory)) {
+    return { format: 'invalid' };
+  }
+  const filePath = markerPath(directory);
   if (!existsSync(filePath)) {
     return { format: 'missing' };
   }
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
+    parsed = JSON.parse(readFileSync(filePath).toString('utf8')) as unknown;
   } catch {
     return { format: 'invalid' };
   }
@@ -533,30 +636,69 @@ export function readMarker(
     return { format: 'invalid' };
   }
   const record = parsed as Record<string, unknown>;
-  const keys = Object.keys(record).sort();
-  const expected = ['format', 'projectId'];
-  if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) {
+  const projectId = readProjectId(record['projectId']);
+  if (projectId === undefined) {
     return { format: 'invalid' };
   }
-  if (
-    record['format'] !== MARKER_FORMAT_VERSION ||
-    typeof record['projectId'] !== 'string' ||
-    record['projectId'].trim().length === 0
-  ) {
-    return { format: 'invalid' };
+
+  if (record['format'] === MARKER_FORMAT_VERSION) {
+    if (!keysMatch(record, ['format', 'projectId'])) {
+      return { format: 'invalid' };
+    }
+    return {
+      format: 'valid',
+      marker: {
+        format: MARKER_FORMAT_VERSION,
+        projectId,
+      },
+    };
   }
-  return {
-    format: 'valid',
-    marker: {
-      format: MARKER_FORMAT_VERSION,
-      projectId: record['projectId'],
-    },
-  };
+
+  if (record['format'] === MARKER_FORMAT_VERSION_CURRENT) {
+    if (!keysMatch(record, ['format', 'projectId', 'projectName', 'projectUrl'])) {
+      return { format: 'invalid' };
+    }
+    const projectName = readProjectName(record['projectName']);
+    const cardUrl =
+      typeof record['projectUrl'] === 'string' ? readProjectCardUrl(record['projectUrl'], projectId) : undefined;
+    if (projectName === undefined || cardUrl === undefined) {
+      return { format: 'invalid' };
+    }
+    return {
+      format: 'valid',
+      marker: {
+        format: MARKER_FORMAT_VERSION_CURRENT,
+        projectId,
+        projectName,
+        projectUrl: cardUrl.projectUrl,
+      },
+    };
+  }
+
+  return { format: 'invalid' };
 }
 
 /** Writes the marker atomically, so a reader never sees a partial file. */
 export function writeMarker(directory: string, marker: DirectoryMarker): void {
-  writeJsonFile(join(directory, MARKER_FILE_NAME), marker);
+  if (markerIsSymlink(directory)) {
+    throw new Error('the marker path is a symlink');
+  }
+  if (marker.format === MARKER_FORMAT_VERSION_CURRENT) {
+    if (marker.projectName === undefined || marker.projectUrl === undefined) {
+      throw new Error('format 2 requires projectName and projectUrl');
+    }
+    writeJsonFile(markerPath(directory), {
+      format: MARKER_FORMAT_VERSION_CURRENT,
+      projectId: marker.projectId,
+      projectName: marker.projectName,
+      projectUrl: marker.projectUrl,
+    });
+    return;
+  }
+  writeJsonFile(markerPath(directory), {
+    format: MARKER_FORMAT_VERSION,
+    projectId: marker.projectId,
+  });
 }
 
 /**

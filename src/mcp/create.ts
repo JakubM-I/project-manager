@@ -19,6 +19,7 @@ import {
 } from './create-confirmations.js';
 import { formMessageSize, FORM_MESSAGE_MAX_BYTES } from './form-size.js';
 import { projectCardAnswer, type McpProjectCardAnswer } from './read.js';
+import { panelOrigin, projectCardUrl, UNROUTABLE_PROJECT_URL_DETAIL } from './project-url.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
 
 export const CREATE_PROJECT_MCP_OPERATION = 'create_project';
@@ -32,6 +33,8 @@ export interface CreateDependencies {
   readonly tokens: McpClientTokenRepository;
   readonly confirmations: CreateConfirmationRepository;
   readonly now: () => number;
+  readonly port?: number;
+  readonly publicOrigin?: string;
 }
 
 export interface NormalizedCreate {
@@ -71,7 +74,9 @@ export type CreateAnswer =
       readonly status: ProjectStatus;
       readonly source: { readonly id: string; readonly name: string } | null;
       readonly snapshot: unknown;
-      readonly currentCard: McpProjectCardAnswer;
+      readonly currentCard: McpProjectCardAnswer & { readonly projectUrl: string | null };
+      readonly projectUrl: string | null;
+      readonly projectUrlDetail?: string;
       /** The history entries this create wrote, in the order it wrote them. */
       readonly historyEntryIds: readonly string[];
       readonly author: HistoryActor | { readonly type: 'owner' | 'agent' | null; readonly id: string; readonly name: string | null };
@@ -257,6 +262,7 @@ function createdAnswer(
   if (card === undefined) {
     return { outcome: 'not_found', detail: `no project has the id "${projectId}"` };
   }
+  const projectUrl = projectCardUrl(card.id, panelOrigin(deps));
   return {
     outcome,
     operation: CREATE_PROJECT_MCP_OPERATION,
@@ -265,7 +271,9 @@ function createdAnswer(
     status: card.status,
     source: card.source,
     snapshot,
-    currentCard: projectCardAnswer(card),
+    currentCard: { ...projectCardAnswer(card), projectUrl },
+    projectUrl,
+    ...(projectUrl === null && { projectUrlDetail: UNROUTABLE_PROJECT_URL_DETAIL }),
     historyEntryIds: storedHistoryEntryIds(snapshot),
     author: actorOf(client),
     binding: bindingNotice(),

@@ -1,7 +1,7 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { symlinkSync, writeFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { vi, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HelperApproval, HelperChallenge, HelperDeviceEffect, HelperDeviceState } from './mcp/helper-api.js';
 import type { HelperCall, HelperClient } from './mcp/helper-client.js';
 import {
@@ -122,7 +122,7 @@ class FakeRemote implements HelperClient {
     });
   }
 
-  approveBinding(requestKey: string, bindingId: string): void {
+  approveBinding(requestKey: string, bindingId: string, legacy = false): void {
     const request = this.requests.get(requestKey);
     const claims = this.bindClaims.get(requestKey);
     if (request === undefined || claims === undefined) {
@@ -134,6 +134,10 @@ class FakeRemote implements HelperClient {
       binding: {
         id: bindingId,
         projectId: claims.projectId,
+        ...(!legacy && {
+          projectName: 'Karta Łódź',
+          projectUrl: 'https://zima.example/projects/' + encodeURIComponent(claims.projectId),
+        }),
         deviceId: claims.deviceId,
         directoryId: claims.directoryId,
         establishedAt: new Date(NOW).toISOString(),
@@ -603,5 +607,72 @@ describe('local mcp:device helper', () => {
     expect(MCP_DEVICE_COMMAND_USAGE).toContain('attest --challenge');
     expect(MCP_DEVICE_COMMAND_USAGE).toContain('--use-system-ca');
     expect(MARKER_FILE_NAME).toBe('.project-manager.json');
+  });
+});
+
+describe('approved marker upgrade', () => {
+  async function submit() {
+    await run(['request-register', '--label', 'Mac']);
+    remote.approveRegistration(registrationKey(), 'device-1');
+    await run(['complete']);
+    await run(['request-bind', '--project', 'p1', '--directory', directoryA]);
+    return String(remote.calls.at(-1)?.body['requestKey']);
+  }
+
+  it('preserves a marker created after initial validation during completion', async () => {
+    const key = await submit();
+    remote.approveBinding(key, 'binding-1');
+    const file = join(directoryA, MARKER_FILE_NAME);
+    const appeared = JSON.stringify({ format: 1, projectId: 'p1' });
+    const state = await import('./mcp/local-state.js');
+    const original = state.readLocalRegistry;
+    const registry = vi.spyOn(state, 'readLocalRegistry').mockImplementationOnce((...args) => {
+      const records = original(...args);
+      writeFileSync(file, appeared, { flag: 'wx' });
+      return records;
+    });
+    try {
+      const completion = await run(['complete']);
+      expect(readFileSync(file, 'utf8')).toBe(appeared);
+      expect(completion.outcome.result).toBe('refused');
+    } finally {
+      registry.mockRestore();
+    }
+  });
+
+  it('keeps the pending approval when the old server has no metadata and retries after upgrade', async () => {
+    const key = await submit();
+    remote.approveBinding(key, 'binding-1', true);
+    expect((await run(['complete'])).outcome).toMatchObject({ result: 'refused' });
+    expect(readPendingBinding(stateDirectory)?.projectId).toBe('p1');
+    expect(readMarker(directoryA).format).toBe('missing');
+    remote.approveBinding(key, 'binding-1');
+    expect((await run(['complete'])).answer['binding']).toMatchObject({ result: 'bound' });
+    expect(JSON.parse(readFileSync(join(directoryA, MARKER_FILE_NAME), 'utf8'))).toEqual({
+      format: 2, projectId: 'p1', projectName: 'Karta Łódź', projectUrl: 'https://zima.example/projects/p1',
+    });
+  });
+
+  it('refuses symlinks and damaged markers and allows retry after repair', async () => {
+    const key = await submit();
+    remote.approveBinding(key, 'binding-1');
+    const file = join(directoryA, MARKER_FILE_NAME);
+    const target = join(directoryB, MARKER_FILE_NAME);
+    writeFileSync(target, 'untouched');
+    symlinkSync(target, file);
+    expect((await run(['complete'])).outcome.result).toBe('refused');
+    expect(readFileSync(target, 'utf8')).toBe('untouched');
+    rmSync(file);
+    writeFileSync(file, '{');
+    expect((await run(['complete'])).outcome.result).toBe('refused');
+    expect(readFileSync(file, 'utf8')).toBe('{');
+    const appeared = JSON.stringify({ format: 1, projectId: 'p1' });
+    writeFileSync(file, appeared);
+    await run(['request-bind', '--project', 'p1', '--directory', directoryA]);
+    expect((await run(['complete'])).outcome.result).toBe('refused');
+    expect(readFileSync(file, 'utf8')).toBe(appeared);
+    rmSync(file);
+    expect((await run(['complete'])).answer['binding']).toMatchObject({ result: 'bound' });
+    expect(readMarker(directoryA)).toMatchObject({ marker: { format: 2 } });
   });
 });

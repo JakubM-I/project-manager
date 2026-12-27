@@ -1,5 +1,6 @@
 import type { ProjectHistoryEntryView } from '../projects/history.js';
 import {
+  NAME_MAX_CHARACTERS,
   initialCurrentStateMeta,
   initialDetailsMeta,
   type ProjectCardView,
@@ -7,6 +8,8 @@ import {
   type ProjectStatus,
 } from '../projects/project.js';
 import type { ProjectStepSummary, ProjectStepView } from '../projects/step.js';
+
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
 /**
  * The card as one MCP read answers with it.
@@ -107,6 +110,24 @@ export function readProjectId(raw: unknown): string | undefined {
     return undefined;
   }
   return raw;
+}
+
+/**
+ * Reads the optional name a marker presents for comparison.
+ *
+ * The value is not trimmed for matching: surrounding spaces stay part of the
+ * presented name. Only a non-empty well-formed string without control
+ * characters, within the registration limit, is accepted. A wrong type, `null`
+ * and whitespace alone are invalid input.
+ */
+export function readProjectName(raw: unknown): string | undefined {
+  if (typeof raw !== 'string' || !raw.isWellFormed()) {
+    return undefined;
+  }
+  if (raw.trim().length === 0 || CONTROL_CHARACTER.test(raw)) {
+    return undefined;
+  }
+  return [...raw].length > NAME_MAX_CHARACTERS ? undefined : raw;
 }
 
 /**

@@ -18,12 +18,17 @@ import {
   forgetLocalDevice,
   generateDeviceKeyPair,
   inspectDirectory,
+  inspectMarkerFile,
   LOCAL_FORMAT_VERSION,
   LOCAL_STATE_DIRECTORY_VARIABLE,
-  MARKER_FORMAT_VERSION,
+  MARKER_FORMAT_VERSION_CURRENT,
+  markerBytesDigest,
+  markerIsSymlink,
+  markerProofOf,
   privateKeyBuffer,
   readLocalDevice,
   readLocalRegistry,
+  readMarker,
   readPendingBinding,
   readPendingRegistration,
   readRemoteAccess,
@@ -38,9 +43,11 @@ import {
   writeRemoteAccess,
   type LocalBindingRecord,
   type LocalDevice,
+  type MarkerProof,
   type PendingBinding,
   type PendingRegistration,
 } from './mcp/local-state.js';
+import { cardUrlMatchesOrigin, readProjectCardUrl } from './mcp/project-url.js';
 
 /**
  * The local helper for one owner machine.
@@ -613,6 +620,12 @@ async function requestBinding(
     } catch {
       return refuse('the directory cannot be read.');
     }
+    const markerProof = markerProofOf(target);
+    if (markerProof === undefined) {
+      return refuse(
+        'the marker cannot be read, so this bind cannot start. Repair a symlink or an unreadable file, then request the bind again.',
+      );
+    }
     pending = {
       requestKey: options.nextRequestKey(),
       projectId: command.projectId,
@@ -624,6 +637,7 @@ async function requestBinding(
       ),
       createdAt: new Date(options.now()).toISOString(),
       approvalId: null,
+      markerProof,
     };
     writePendingBinding(options.stateDirectory, pending);
   }
@@ -857,12 +871,37 @@ async function finishBinding(options: {
     );
   }
 
-  storeBinding(options.stateDirectory, device.deviceId, pending.directory, {
-    projectId: approval.binding.projectId,
-    bindingId: approval.binding.id,
-    directoryId: approval.binding.directoryId,
-    establishedAt: approval.binding.establishedAt,
-  });
+  const markerReady = prepareApprovedMarker(
+    options.stateDirectory,
+    pending.directory,
+    approval.binding,
+    pending.markerProof,
+  );
+  if (!markerReady.ok) {
+    return failedStep(markerReady.outcome);
+  }
+
+  try {
+    storeBinding(
+      options.stateDirectory,
+      device.deviceId,
+      pending.directory,
+      {
+        projectId: approval.binding.projectId,
+        bindingId: approval.binding.id,
+        directoryId: approval.binding.directoryId,
+        establishedAt: approval.binding.establishedAt,
+      },
+      markerReady.marker,
+      pending.markerProof,
+    );
+  } catch (error) {
+    return failedStep(
+      refuse(
+        `the approved marker could not be stored (${(error as Error).message}); run complete again after the file can be written. The directory is not bound.`,
+      ),
+    );
+  }
   clearPendingBinding(options.stateDirectory);
   return {
     ok: true,
@@ -875,12 +914,163 @@ async function finishBinding(options: {
   };
 }
 
+function markerStillMatchesProof(directory: string, proof: MarkerProof): boolean {
+  const current = inspectMarkerFile(directory);
+  if (current.status === 'symlink' || current.status === 'unreadable') {
+    return false;
+  }
+  if (proof.state === 'absent') {
+    return current.status === 'absent';
+  }
+  return current.status === 'present' && markerBytesDigest(current.bytes) === proof.sha256;
+}
+
+function prepareApprovedMarker(
+  stateDirectory: string,
+  directory: string,
+  binding: NonNullable<HelperApproval['binding']>,
+  markerProof: MarkerProof | null,
+):
+  | {
+      readonly ok: true;
+      readonly marker: {
+        readonly format: typeof MARKER_FORMAT_VERSION_CURRENT;
+        readonly projectId: string;
+        readonly projectName: string;
+        readonly projectUrl: string;
+      };
+      readonly markerProof: MarkerProof;
+    }
+  | { readonly ok: false; readonly outcome: DeviceCommandOutcome } {
+  if (binding.projectName === undefined || binding.projectUrl === undefined) {
+    return {
+      ok: false,
+      outcome: refuse(
+        'the server did not return the card name and address needed to write marker format 2; update the server and run complete again.',
+      ),
+    };
+  }
+  if (binding.projectUrl === null) {
+    return {
+      ok: false,
+      outcome: refuse(
+        'the approved card has no reversible panel address, so marker format 2 cannot be written; the directory is not bound.',
+      ),
+    };
+  }
+  const cardUrl = readProjectCardUrl(binding.projectUrl, binding.projectId);
+  if (cardUrl === undefined) {
+    return {
+      ok: false,
+      outcome: refuse('the approved card address does not match the bound project id.'),
+    };
+  }
+  const remote = readRemoteAccess(stateDirectory);
+  if (remote !== undefined && !cardUrlMatchesOrigin(cardUrl.projectUrl, remote.origin)) {
+    return {
+      ok: false,
+      outcome: refuse('the approved card address does not match the configured server.'),
+    };
+  }
+  if (markerProof === null) {
+    return {
+      ok: false,
+      outcome: refuse(
+        'this waiting bind has no marker snapshot, so the file cannot be replaced blindly. Run `node dist/mcp-device.js abandon --binding`, resolve any directory conflict by hand, and submit a new request.',
+      ),
+    };
+  }
+  if (markerIsSymlink(directory)) {
+    return { ok: false, outcome: refuse('the marker path is a symlink; the directory is not bound.') };
+  }
+  if (!markerStillMatchesProof(directory, markerProof)) {
+    return {
+      ok: false,
+      outcome: refuse(
+        'the marker changed after the bind was requested; the file was kept and the directory is not bound. Restore the original absence or bytes, or abandon this bind, resolve the conflict by hand and request it again.',
+      ),
+    };
+  }
+  const existing = readMarker(directory);
+  if (existing.format === 'invalid') {
+    return { ok: false, outcome: refuse('the existing marker is damaged; it was not overwritten.') };
+  }
+  const registryRecord = (() => {
+    const device = readLocalDevice(stateDirectory);
+    if (device === undefined) {
+      return undefined;
+    }
+    return readLocalRegistry(stateDirectory, device.deviceId).directories[canonicalDirectoryPath(directory)];
+  })();
+  if (
+    existing.format === 'valid' &&
+    registryRecord !== undefined &&
+    existing.marker.projectId !== registryRecord.projectId
+  ) {
+    return {
+      ok: false,
+      outcome: refuse(
+        'the marker and the registered binding of this directory disagree; resolve the conflict by hand before completing the bind.',
+      ),
+    };
+  }
+  if (registryRecord !== undefined && registryRecord.projectId !== binding.projectId) {
+    if (existing.format !== 'valid' || existing.marker.projectId !== registryRecord.projectId) {
+      return {
+        ok: false,
+        outcome: refuse(
+          'rebinding this directory requires the current marker id to match the registered binding. Resolve the conflict by hand or submit a new request.',
+        ),
+      };
+    }
+  }
+  if (existing.format === 'valid' && existing.marker.projectId !== binding.projectId) {
+    if (registryRecord === undefined || registryRecord.projectId !== existing.marker.projectId) {
+      return {
+        ok: false,
+        outcome: refuse(
+          'a marker for another card cannot be replaced without a matching registered binding. Resolve the conflict by hand.',
+        ),
+      };
+    }
+  }
+  if (!markerStillMatchesProof(directory, markerProof)) {
+    return {
+      ok: false,
+      outcome: refuse(
+        'the marker changed after the bind was requested; the file was kept and the directory is not bound. Restore the original absence or bytes, or abandon this bind, resolve the conflict by hand and request it again.',
+      ),
+    };
+  }
+  return {
+    ok: true,
+    marker: {
+      format: MARKER_FORMAT_VERSION_CURRENT,
+      projectId: binding.projectId,
+      projectName: binding.projectName,
+      projectUrl: cardUrl.projectUrl,
+    },
+    markerProof,
+  };
+}
+
 function storeBinding(
   stateDirectory: string,
   deviceId: string,
   directory: string,
   record: LocalBindingRecord,
+  marker: {
+    readonly format: typeof MARKER_FORMAT_VERSION_CURRENT;
+    readonly projectId: string;
+    readonly projectName: string;
+    readonly projectUrl: string;
+  },
+  markerProof: MarkerProof | null,
 ): void {
+  if (markerProof === null || !markerStillMatchesProof(directory, markerProof)) {
+    throw new Error('the marker changed while the bind was being completed');
+  }
+  writeMarker(directory, marker);
   const registry = readLocalRegistry(stateDirectory, deviceId);
   writeLocalRegistry(stateDirectory, {
     ...registry,
@@ -889,7 +1079,6 @@ function storeBinding(
       [canonicalDirectoryPath(directory)]: record,
     },
   });
-  writeMarker(directory, { format: MARKER_FORMAT_VERSION, projectId: record.projectId });
 }
 
 async function attestDirectory(

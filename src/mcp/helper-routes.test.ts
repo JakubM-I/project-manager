@@ -319,6 +319,17 @@ describe('helper HTTP', () => {
       expect(applied.binding.projectId).toBe(' exact-legacy-id ');
     }
 
+    const requestUrl = '/requests/' + String(signed.body['approvalId']);
+    const result = await call('GET', requestUrl, { token: issued.token });
+    expect(result.status).toBe(200);
+    expect(result.body['binding']).toMatchObject({
+      projectId: ' exact-legacy-id ',
+      projectName: 'Ze spacjami',
+      projectUrl: origin + '/projects/%20exact-legacy-id%20',
+    });
+    const another = tokens.issue('Other', NOW);
+    expect((await call('GET', requestUrl, { token: another.token })).status).toBe(404);
+
     // A revoke between submission and approval refuses the effect and creates
     // no active binding for the second directory.
     const secondClaims = { deviceId, projectId: 'exact-legacy-id', directoryId: 'd'.repeat(64) };
@@ -341,6 +352,9 @@ describe('helper HTTP', () => {
     });
     expect(pending.status).toBe(200);
     devices.revoke(deviceId, NOW + 2000);
+    const stale = await call('GET', requestUrl, { token: issued.token });
+    expect(JSON.stringify(stale.body['binding'])).not.toContain('projectName');
+    expect(JSON.stringify(stale.body['binding'])).not.toContain('projectUrl');
     const refused = approveAndApply({
       database,
       approvals,

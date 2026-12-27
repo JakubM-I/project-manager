@@ -197,3 +197,26 @@ describe('directory inspection', () => {
     expect(readMarker(directoryB)).toEqual({ format: 'missing' });
   });
 });
+
+describe('directory marker format 2', () => {
+  it('accepts exact legacy identifiers with a matching URL and refuses extra fields or a different card', () => {
+    const projectId = ' Ł +% ';
+    const input = {
+      format: 2, projectId, projectName: 'Karta Łódź',
+      projectUrl: 'https://pm.example:3100/projects/' + encodeURIComponent(projectId),
+    };
+    const file = join(directoryA, '.project-manager.json');
+    writeFileSync(file, JSON.stringify(input));
+    expect(readMarker(directoryA)).toEqual({ format: 'valid', marker: input });
+    for (const extra of [
+      { token: 'synthetic' }, { projectName: ' ' }, { projectId: 'other' },
+      { projectUrl: 'https://user:pass@pm.example/projects/x' },
+      { projectUrl: 'https://pm.example/projects/%XX' },
+      { projectUrl: input.projectUrl + '?foo=bar' }, { projectUrl: input.projectUrl + '#ref' },
+      { projectUrl: 'http://pm.example:3100/projects/' + encodeURIComponent(projectId) },
+    ]) {
+      writeFileSync(file, JSON.stringify({ ...input, ...extra }));
+      expect(readMarker(directoryA)).toEqual({ format: 'invalid' });
+    }
+  });
+});

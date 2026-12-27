@@ -28,7 +28,7 @@ related:
 ## Current State
 
 - Current stage: Task Specification
-- Next action: `cc-task-spec M-005-TASK-009` for project identification and marker format 2 (DL-083).
+- Next action: `cc-task-spec M-005-TASK-010` for direct mode, confirmation rules and native client acceptance.
 - Blockers: Off-device backup deferred by owner until an external drive is installed.
 
 ## Stage Register
@@ -41,7 +41,7 @@ related:
 | Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
-| Task Specification / Delivery | in-progress | [M-005-TASK-008](../tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md) | 2026-12-27 | Revision 1 accepted (DL-083). |
+| Task Specification / Delivery | in-progress | [M-005-TASK-009](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md) | 2026-12-27 | Revision 5 accepted (DL-088). |
 | Project Verification / Remediation | complete | [Verification report](project-verification-report.md) | 2026-12-15 | Owner accepted the standalone Mac panel and production deployment on Zima. |
 
 ## Reviewer Runtime
@@ -54,6 +54,23 @@ related:
 
 ## Recent Updates
 
+- 2026-12-27 - Accepted M-005-TASK-009 revision 5 (DL-088). M-005 remains in-progress.
+
+- 2026-12-27 - Owner approved R4-A. Prepared M-005-TASK-009 revision 5 for Cursor.
+
+- 2026-12-27 - M-005-TASK-009 revision 4 requires correct repository matching for port 443 (DL-087).
+
+- 2026-12-27 - Owner approved R3-A and R3-B. Prepared M-005-TASK-009 revision 4 for Cursor.
+
+- 2026-12-27 - M-005-TASK-009 revision 3 requires marker and repository port corrections (DL-086).
+
+- 2026-12-27 - Owner approved R2-A–C. Prepared M-005-TASK-009 revision 3 for Cursor.
+
+- 2026-12-27 - M-005-TASK-009 revision 2 requires marker and URL corrections (DL-085).
+
+- 2026-12-27 - Owner approved R1-A–F. Prepared M-005-TASK-009 revision 2 for Cursor.
+- 2026-12-27 - M-005-TASK-009 revision 1 needs corrections to card identity, repository lookup, helper and MCP responses (DL-084).
+- 2026-12-27 - Prepared M-005-TASK-009 revision 1. Existing MCP permissions still apply.
 - 2026-12-27 - Accepted M-005-TASK-008 revision 1. SQLite 013 verified locally. Production remains on 012 (DL-083).
 - 2026-12-27 - Owner confirmed 30-day retention. Prepared M-005-TASK-008 revision 1 for Cursor.
 - 2026-12-27 - Owner closed M-005-TASK-005 after editing an entry on a real project. Autonomous writes have separate acceptance (DL-082).

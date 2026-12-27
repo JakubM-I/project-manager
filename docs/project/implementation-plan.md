@@ -178,7 +178,7 @@ Task Delivery Register:
 - M-005-TASK-003 — konfiguracja i odbiór Claude Code na docelowym MCP; depends on: M-005-TASK-007; status: accepted (DL-080)
 - M-005-TASK-005 — próba na rzeczywistym projekcie zakończona decyzją właściciela po edycji wpisu (DL-082). Właściciel przyjął ograniczony zakres AC-014 dla obecnej wersji; depends on: M-005-TASK-003; status: accepted
 - [M-005-TASK-008](../tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md) — wspólny log zmian kart z panelu i MCP oraz retencja 30 dni ([decyzje](../mcp-autonomous-writes.md) §4.4 i §6.8–9). Log musi działać przed rozszerzeniem praw zapisu; depends on: M-005-TASK-005; status: accepted
-- M-005-TASK-009 — identyfikacja karty, marker formatu 2, adres panelu, wyszukiwanie repozytorium i sprawdzenie poprzedniej nazwy. Wymaga zapisanego logu; depends on: M-005-TASK-008; status: planned
+- [M-005-TASK-009](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md) — identyfikacja karty, marker formatu 2, adres panelu, wyszukiwanie repozytorium i sprawdzenie poprzedniej nazwy. Wymaga zapisanego logu; depends on: M-005-TASK-008; status: accepted
 - M-005-TASK-010 — tryb direct i reguły formularzy, zgodność bound i propose, odbiór sekcji 6 w Codexie i Claude Code po restarcie i w nowych sesjach. Wymaga jednoznacznego wskazania karty; depends on: M-005-TASK-009; status: planned
 - Completion rule: poprawki zaakceptowane przez `cc-task-verify`, wdrożone na Zimie, odbiór Claude Code i Codexa udokumentowany i próba rzeczywistego projektu przyjęta w zakresie DL-082. M-005-TASK-010 wymaga osobnego odbioru w Codexie i Claude Code. Żadna otwarta implikacja nie blokuje odbioru.
 

@@ -1078,3 +1078,63 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: pending
 - Impact and action: M-005 in-progress. TASK-009 may use retained name changes. Ask the owner when evidence is unavailable or expired. Codex and owner must rehearse backup, restore, migration 012 → 013 and restart on isolated Zima before production. Current production remains at 012.
 - Next action: `cc-task-spec M-005-TASK-009`.
+
+## DL-084 - M-005-TASK-009 / revision 1
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-27
+- Verification evidence: [Revision 1 findings and reproduction](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md#verification-result--m-005-task-009--revision-1). Source review, typecheck, build, diff checks. Initial 411/416, five old binding fixtures. After Codex fixture updates and regressions 422/422. Separate localhost HTTP, SQLite, Chrome and Vitest probes exposed 13 failing assertions in the additional suite. The 422 tests alone do not prove identity safety.
+- Delivery decision: R1-A (A/D) suppress URLs opening another card for literal %2F and publish working links for reversible reserved IDs. R1-B (C) reject raw ambiguous paths and hosts before URL normalization to avoid a different repository hit. R1-C (B/C/E) return invalid_input for malformed arguments through both protocols. R1-D (D5/8) preserve marker changes throughout approval and refuse rebind without the previous registered marker. R1-E (D1) refuse malformed marker URLs before parsing collapses extra segments or removes controls and empty delimiters. R1-F (D7/E) give explicit format-2 keys and read-back instructions, stop on a second rename.
+- Deviations: no separate Cursor report. Only Codex changed test files during review. No UI source, deployment or write-policy change. Full 16 KiB matrix and all helper lifecycle cases remain to be verified after correction.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. Project identity is unreliable for M-005-TASK-010. Codex must recheck the complete contract after corrections. DL-083 isolated rehearsal remains required before production.
+- Next action: owner approval for R1-A–F, then `cc-task-spec M-005-TASK-009` revision 2. No checkpoint for revision 1.
+
+## DL-085 - M-005-TASK-009 / revision 2
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-27
+- Verification evidence: [Revision 2 findings and reproduction](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md#verification-result--m-005-task-009--revision-2). npm run typecheck, npm run build, npm test 422/422. Isolated SQLite, HTTP MCP and Chrome probes. Additional Vitest suite 35/36, same-ID overwrite reproduced. Direct parser and file proof probes recorded in task history.
+- Delivery decision: R2-A refuse newly appeared same-ID files and compare original raw bytes. R2-B reject empty repository segments and malformed SCP hosts before matching. R2-C reject invalid HTTPS authorities in marker URLs.
+- Deviations: No separate Cursor report. Codex ran extra probes locally. Full helper lifecycle, payload matrix and native clients remain outside this evidence.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. M-005-TASK-010 depends on accepted identity handling. DL-083 isolated rehearsal remains required before production.
+- Next action: owner approval for R2-A–C, then `cc-task-spec M-005-TASK-009` revision 3. No checkpoint for revision 2.
+
+## DL-086 - M-005-TASK-009 / revision 3
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-27
+- Verification evidence: [Revision 3 findings and reproduction](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md#verification-result--m-005-task-009--revision-3). Build, typecheck and diff checks passed. npm test with loopback 422/423. Independent Vitest 36/37. SQLite, MCP HTTP and Chrome probes.
+- Delivery decision: R3-A preserve the initial marker proof through the final comparison. A format 1 file created during the registry read was overwritten with format 2. R3-B preserve non-default port 443 on SSH and HTTP repository addresses. search_projects returned invalid_input for both.
+- Deviations: No separate Cursor report. Codex adjusted the repair fixture and added a failing regression. Initial sandbox HTTP timeouts resolved with loopback access. Full restart and payload matrix remain open.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-010 waits for accepted TASK-009. DL-083 remains applicable before production.
+- Next action: owner approval for R3-A and R3-B, then `cc-task-spec M-005-TASK-009` revision 4.
+
+## DL-087 - M-005-TASK-009 / revision 4
+
+- Milestone: M-005
+- Outcome: changes-required
+- Date: 2026-12-27
+- Verification evidence: [Revision 4 findings and reproduction](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md#verification-result--m-005-task-009--revision-4). Build and typecheck passed. npm test 423/423 before the new regression and 423/424 afterwards. Extra Vitest 39/39. Synthetic SQLite, MCP HTTP and Chrome.
+- Delivery decision: R3-A passed both late file arrivals, edits, removal and retry. R4-A preserve the original repository key through search_projects. SSH and HTTP on 443 returned default HTTPS cards because the published URL was parsed again. Keep the 443 response and isolate matches from default HTTPS and port 444.
+- Deviations: No separate Cursor report. Codex added a failing MCP regression in src/mcp/server.test.ts. Complete payload matrix remains open.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. Incorrect project candidates prevent acceptance of TASK-009 and hold TASK-010. DL-083 remains applicable before production.
+- Next action: owner approval for R4-A, then `cc-task-spec M-005-TASK-009` revision 5. No checkpoint for revision 4.
+
+## DL-088 - M-005-TASK-009 / revision 5
+
+- Milestone: M-005
+- Outcome: accepted
+- Date: 2026-12-27
+- Verification evidence: [Task history and reproduction](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md#verification-result--m-005-task-009--revision-5). npm run build, npm run typecheck, npm test 425/425, git diff --check and artifact validation. SQLite 012 → 013, both MCP transports, Chrome panel, independent helper processes and 114 local checks including repeats. Both forms measured at 16383/16384/16385 UTF-8 bytes.
+- Delivery decision: accept A–E. R4-A passed all 14 HTTP lookups. SSH and HTTP on 443 match A and B only and return zero with only C present. The original key survives lookup. Marker proof survives helper restart. DL-084 through DL-087 resolved.
+- Deviations: no separate Cursor report. Codex added a lone-card regression. Local synthetic credentials and simulated helper approvals. No native client or production rollout in this task.
+- Downstream implications: pending
+- Impact and action: M-005 in-progress. TASK-010 may use the identity contract. Require owner clarification on ambiguous evidence. Codex and owner retain the DL-083 isolated Zima rehearsal before production. Optional Cursor onboarding stays separate under DL-081.
+- Next action: `cc-task-spec M-005-TASK-010` after the accepted task checkpoint.

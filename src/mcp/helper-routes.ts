@@ -14,6 +14,7 @@ import type {
   HelperDeviceEffect,
 } from './helper-api.js';
 import type { McpClientTokenRepository } from './tokens.js';
+import { panelOrigin, projectCardUrl } from './project-url.js';
 
 /** How long a request key may be. It matches the column that stores it. */
 const REQUEST_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
@@ -56,14 +57,17 @@ function deviceEffect(device: {
   };
 }
 
-function bindingEffect(binding: {
-  id: string;
-  projectId: string;
-  deviceId: string;
-  directoryId: string;
-  establishedAt: string;
-  supersededAt: string | null;
-}): HelperBindingEffect {
+function bindingEffect(
+  binding: {
+    id: string;
+    projectId: string;
+    deviceId: string;
+    directoryId: string;
+    establishedAt: string;
+    supersededAt: string | null;
+  },
+  identity?: { readonly projectName: string; readonly projectUrl: string | null },
+): HelperBindingEffect {
   return {
     id: binding.id,
     projectId: binding.projectId,
@@ -71,6 +75,41 @@ function bindingEffect(binding: {
     directoryId: binding.directoryId,
     establishedAt: binding.establishedAt,
     supersededAt: binding.supersededAt,
+    ...(identity !== undefined && {
+      projectName: identity.projectName,
+      projectUrl: identity.projectUrl,
+    }),
+  };
+}
+
+function activeBindingIdentity(
+  binding: {
+    id: string;
+    projectId: string;
+    deviceId: string;
+    directoryId: string;
+    supersededAt: string | null;
+  },
+  options: HelperRouterOptions,
+): { readonly projectName: string; readonly projectUrl: string | null } | undefined {
+  if (binding.supersededAt !== null) {
+    return undefined;
+  }
+  const active = options.bindings.findActive(binding.deviceId, binding.directoryId);
+  if (active === undefined || active.id !== binding.id || active.projectId !== binding.projectId) {
+    return undefined;
+  }
+  const device = options.devices.find(binding.deviceId);
+  if (device === undefined || device.revokedAt !== null) {
+    return undefined;
+  }
+  const project = options.projects.findProject(binding.projectId);
+  if (project === undefined) {
+    return undefined;
+  }
+  return {
+    projectName: project.name,
+    projectUrl: projectCardUrl(project.id, panelOrigin(options)),
   };
 }
 
@@ -86,6 +125,7 @@ function approvalBody(
   approval: OwnerApproval,
   devices: McpDeviceRepository,
   bindings: DirectoryBindingRepository,
+  identity?: { readonly projectName: string; readonly projectUrl: string | null },
 ): HelperApproval {
   const device =
     approval.decision === 'approved' && approval.operation === 'register_device'
@@ -105,7 +145,7 @@ function approvalBody(
     decision: approval.decision,
     effectRefusal: approval.effectRefusal,
     device: device === undefined ? null : deviceEffect(device),
-    binding: binding === undefined ? null : bindingEffect(binding),
+    binding: binding === undefined ? null : bindingEffect(binding, identity),
   };
 }
 
@@ -257,9 +297,17 @@ export function createHelperRouter(options: HelperRouterOptions): express.Router
       response.status(404).json({ error: 'not_found' });
       return;
     }
+    const binding =
+      approval.decision === 'approved' && approval.operation === 'bind_directory'
+        ? options.bindings.findByApproval(approval.id)
+        : undefined;
+    const identity =
+      binding === undefined || approval.effectRefusal !== null
+        ? undefined
+        : activeBindingIdentity(binding, options);
     response.status(200).json({
       result: 'status',
-      ...approvalBody(approval, options.devices, options.bindings),
+      ...approvalBody(approval, options.devices, options.bindings, identity),
     });
   });
 

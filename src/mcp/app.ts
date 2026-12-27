@@ -168,6 +168,8 @@ export function createMcpApp(options: McpAppOptions): McpApp {
     ...(createConfirmations !== undefined && { createConfirmations }),
     ...(requestStateCodec !== undefined && { requestStateCodec }),
     ...(options.now !== undefined && { now: options.now }),
+    port: options.port,
+    ...(options.publicOrigin !== undefined && { publicOrigin: options.publicOrigin }),
   };
   const sessions = new Map<string, LegacySession>();
 
