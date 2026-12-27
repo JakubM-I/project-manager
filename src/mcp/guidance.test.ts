@@ -130,6 +130,9 @@ describe('MCP content guidance', () => {
       for (const word of ['search_projects', 'Git', 'create_project', 'historią', 'bez formularza i terminala', 'opcjonalne']) {
         expect(instructions.slice(0, 512)).toContain(word);
       }
+      expect(instructions).toContain(
+        'Inne ID w projectUrl niż projectId? Nawet przy zgodnej nazwie zapytaj właściciela. Do odpowiedzi wstrzymaj zapisy i edycję pliku.',
+      );
       expect(instructions).toContain('append_history_entries');
       // M-005-TASK-010: the default path needs only the id and the name.
       expect(instructions).toContain('podaj projectId i projectName z pliku lub karty; mode pomiń');
