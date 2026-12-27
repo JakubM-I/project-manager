@@ -455,6 +455,7 @@ describe('MCP link command', () => {
     const unbound = readWriteRequest('change_project_link', {
       projectId,
       idempotencyKey: 'add-unbound',
+      mode: 'bound',
       action: 'add',
       expectedVersion: 0,
       link: { label: 'Repozytorium', url: 'https://github.com/a/b' },
@@ -2863,6 +2864,7 @@ describe('MCP link tool surface', () => {
         'link',
         'mode',
         'projectId',
+        'projectName',
         'target',
       ]);
 

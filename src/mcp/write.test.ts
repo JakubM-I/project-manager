@@ -301,6 +301,7 @@ describe('MCP progress writes', () => {
       projectId: fixture.projectId,
       idempotencyKey: 'hist-unbound',
       text: 'Bez powiązania',
+      mode: 'bound',
     });
     if ('outcome' in unbound) {
       throw new Error('the request was rejected');
@@ -1978,8 +1979,8 @@ describe('MCP write form answers', () => {
 });
 
 describe('M-005-TASK-007 group', () => {
-  it.each(['propose', 'bound'] as const)('requires a single decision and replays the group in %s', (mode) => {
-    const fixture = prepareFixture();
+  it.each([['propose', 'active'], ['bound', 'paused']] as const)('requires a single decision and replays the group in %s on a %s card', (mode, status) => {
+    const fixture = prepareFixture(status);
     const operation = 'append_history_entries';
     const write = readWriteRequest(operation, {
       mode, projectId: fixture.projectId, idempotencyKey: 'group',
@@ -2049,6 +2050,17 @@ describe('M-005-TASK-007 group reauthorization', () => {
       };
       const wrong = make('append_history', 'single-purpose');
       expect(beginWrite(deps, fixture.client, wrong).outcome).toBe('unbound');
+      if (status === 'planned' || status === 'active') {
+        // A verified directory writes the whole group on its own (M-005-TASK-010),
+        // and a revoked device still ends that right.
+        const live = make(operation, 'live');
+        const revoked = make(operation, 'revoked');
+        expect(beginWrite(deps, fixture.client, live).outcome).toBe('applied');
+        devices.revoke(fixture.deviceId, clock);
+        expect(beginWrite(deps, fixture.client, revoked)).toMatchObject({ outcome: 'unbound', reason: 'device_revoked' });
+        expect(historyCount(fixture.projectId)).toBe(2);
+        return;
+      }
       for (const decision of ['cancelled', 'expired', 'revoked'] as const) {
         const write = make(operation, decision);
         const pending = beginWrite(deps, fixture.client, write);

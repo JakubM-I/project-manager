@@ -45,7 +45,7 @@ import { decodeAttestation, verifyAttestationSignature } from './attestation.js'
 import type { DirectoryBindingRepository } from './bindings.js';
 import type { BindingChallengeRepository } from './challenges.js';
 import type { McpDeviceRepository } from './devices.js';
-import { projectCardAnswer, readProjectId, type McpProjectCardAnswer } from './read.js';
+import { projectCardAnswer, readProjectId, readProjectName, type McpProjectCardAnswer } from './read.js';
 import type { AuthenticatedMcpClient, McpClientTokenRepository } from './tokens.js';
 import {
   WriteConfirmationRepository,
@@ -70,7 +70,19 @@ const IDEMPOTENCY_KEY_FOREIGN_CHARACTER = /[^A-Za-z0-9_-]/;
 const STEP_ID_MAX_CHARACTERS = 200;
 const AUTOMATIC_STATUSES: ReadonlySet<ProjectStatus> = new Set(['planned', 'active']);
 
-export type WriteMode = WriteConfirmationMode;
+/**
+ * How a write is authorised.
+ *
+ * `direct` is the default: an active client token names the card by its exact id
+ * and current name. `bound` adds a signed directory credential, and `propose`
+ * always asks the owner. Only the last two are ever stored with a form; a direct
+ * write that needs a decision is a proposal, because no directory backs it.
+ */
+export type WriteMode = 'direct' | WriteConfirmationMode;
+
+function confirmationMode(mode: WriteMode): WriteConfirmationMode {
+  return mode === 'bound' ? 'bound' : 'propose';
+}
 
 /** One normalized write the MCP tools accept. */
 export type NormalizedWrite =
@@ -79,6 +91,7 @@ export type NormalizedWrite =
       readonly projectId: string;
       readonly idempotencyKey: string;
       readonly text: string;
+      readonly projectName: string | undefined;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     }
@@ -87,6 +100,7 @@ export type NormalizedWrite =
       readonly projectId: string;
       readonly idempotencyKey: string;
       readonly history: AppendHistoryEntriesCommand;
+      readonly projectName: string | undefined;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     }
@@ -96,6 +110,7 @@ export type NormalizedWrite =
       readonly idempotencyKey: string;
       readonly text: string | null;
       readonly expectedVersion: number;
+      readonly projectName: string | undefined;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     }
@@ -105,6 +120,7 @@ export type NormalizedWrite =
       readonly idempotencyKey: string;
       readonly stepId: string;
       readonly expectedVersion: number;
+      readonly projectName: string | undefined;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     }
@@ -114,6 +130,7 @@ export type NormalizedWrite =
       readonly idempotencyKey: string;
       readonly status: ProjectStatus;
       readonly expectedVersion: number;
+      readonly projectName: string | undefined;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     }
@@ -122,6 +139,7 @@ export type NormalizedWrite =
       readonly projectId: string;
       readonly idempotencyKey: string;
       readonly command: LinkCommand;
+      readonly projectName: string | undefined;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     }
@@ -130,6 +148,7 @@ export type NormalizedWrite =
       readonly projectId: string;
       readonly idempotencyKey: string;
       readonly command: UpdateProjectContextCommand;
+      readonly projectName: string | undefined;
       readonly mode: WriteMode;
       readonly attestation: string | undefined;
     };
@@ -190,6 +209,20 @@ export type WriteAnswer =
   | { readonly outcome: 'invalid_input'; readonly detail: string }
   | { readonly outcome: 'not_found'; readonly detail: string }
   | { readonly outcome: 'unbound'; readonly reason: WriteBindingFailure; readonly detail: string }
+  /**
+   * The presented name is not the card's current name, so nothing was written.
+   *
+   * A `previous` name is confirmed by the retained change log and only needs the
+   * project file refreshed. An `unknown` one may mean another card, so the answer
+   * withholds the current name and sends the caller to the owner.
+   */
+  | {
+      readonly outcome: 'name_mismatch';
+      readonly nameMatch: 'previous';
+      readonly currentName: string;
+      readonly detail: string;
+    }
+  | { readonly outcome: 'name_mismatch'; readonly nameMatch: 'unknown'; readonly detail: string }
   | {
       readonly outcome: 'confirmation_required';
       readonly detail: string;
@@ -286,7 +319,7 @@ export interface WriteForm {
   readonly currentStatus: ProjectStatus;
   readonly proposedStatus: ProjectStatus | null;
   readonly statusVersion: number;
-  readonly mode: WriteMode;
+  readonly mode: WriteConfirmationMode;
   /** The link action of a `change_project_link` form; `null` for every other operation. */
   readonly linkAction: LinkAction | null;
   /** The exact stored link a change or removal names; `null` for an addition. */
@@ -339,11 +372,18 @@ function readIdempotencyKey(raw: unknown): string | undefined {
   return IDEMPOTENCY_KEY_FOREIGN_CHARACTER.test(raw) ? undefined : raw;
 }
 
-function readMode(raw: unknown): WriteMode | undefined {
+/**
+ * Reads the mode, defaulting to `direct`.
+ *
+ * A call that names no mode but carries a credential stays `bound`: that is what
+ * such a call meant before `direct` existed, and its credential must be checked
+ * rather than ignored.
+ */
+function readMode(raw: unknown, hasAttestation: boolean): WriteMode | undefined {
   if (raw === undefined) {
-    return 'bound';
+    return hasAttestation ? 'bound' : 'direct';
   }
-  return raw === 'bound' || raw === 'propose' ? raw : undefined;
+  return raw === 'direct' || raw === 'bound' || raw === 'propose' ? raw : undefined;
 }
 
 function readAttestation(raw: unknown): string | undefined | 'invalid' {
@@ -409,8 +449,10 @@ function decisionPayload(
     clientId: client.tokenId,
     projectId: write.projectId,
     operation: write.operation,
-    mode: write.mode,
+    mode: confirmationMode(write.mode),
     idempotencyKey: write.idempotencyKey,
+    // The name the caller presented is part of what the form was opened for.
+    ...(write.projectName !== undefined && { projectName: write.projectName }),
     currentStatus: card.status,
     statusVersion: card.versions.status.version,
   };
@@ -510,21 +552,19 @@ function cardOf(projects: ProjectRepository, projectId: string): McpProjectCardA
  * Whether the owner must decide this exact write in the MCP form.
  *
  * A link change is the one operation whose rule depends on its action: adding a
- * link is an agent's own work in a verified planned or active directory, while
+ * link is an agent's own work in a planned or active project, while
  * changing or removing a stored link is always the owner's explicit instruction,
  * which only the form can evidence. A proposal, a status change and every write
  * to a paused or done card need the form as well.
  *
- * A group of history entries always needs the form, whatever the status and the
- * mode: the decision covers the whole list at once, so it is never taken entry by
- * entry and never taken silently.
+ * The rule is the same for `direct` and `bound`: a verified directory never has
+ * fewer rights than the token alone.
  */
 function needsConfirmation(write: NormalizedWrite, status: ProjectStatus): boolean {
   if (
     write.mode === 'propose' ||
     write.operation === 'set_project_status' ||
-    write.operation === 'update_project_context' ||
-    write.operation === 'append_history_entries'
+    write.operation === 'update_project_context'
   ) {
     return true;
   }
@@ -559,6 +599,39 @@ function existingCommand(
     case 'update_project_context':
       return deps.projects.findContextCommand(client.tokenId, write.idempotencyKey);
   }
+}
+
+/** Refuses a write whose presented name is not the card's current name. */
+function checkProjectName(
+  deps: WriteDependencies,
+  write: NormalizedWrite,
+  nowMs: number,
+): WriteAnswer | undefined {
+  if (write.projectName === undefined) {
+    return undefined;
+  }
+  const matched = deps.projects.findCardWithNameMatch(write.projectId, write.projectName, nowMs);
+  if (matched === undefined) {
+    return { outcome: 'not_found', detail: `no project has the id "${write.projectId}"` };
+  }
+  if (matched.nameMatch === 'current') {
+    return undefined;
+  }
+  if (matched.nameMatch === 'previous') {
+    return {
+      outcome: 'name_mismatch',
+      nameMatch: 'previous',
+      currentName: matched.card.name,
+      detail:
+        'the card was renamed and nothing was written; update projectName in .project-manager.json, read the card with the current name and send the write again',
+    };
+  }
+  return {
+    outcome: 'name_mismatch',
+    nameMatch: 'unknown',
+    detail:
+      'this name is not known for the card and nothing was written; ask the owner which project is meant before writing again',
+  };
 }
 
 function applyWrite(
@@ -1181,7 +1254,7 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
     currentStatus: card.status,
     proposedStatus: write.operation === 'set_project_status' ? write.status : null,
     statusVersion: card.versions.status.version,
-    mode: write.mode,
+    mode: confirmationMode(write.mode),
     linkAction,
     linkTarget,
     linkList,
@@ -1296,8 +1369,9 @@ export function readWriteRequest(
   }
   const projectId = readProjectId(raw['projectId']);
   const idempotencyKey = readIdempotencyKey(raw['idempotencyKey']);
-  const mode = readMode(raw['mode']);
   const attestation = readAttestation(raw['attestation']);
+  const mode = readMode(raw['mode'], attestation !== undefined);
+  const projectName = raw['projectName'] === undefined ? undefined : readProjectName(raw['projectName']);
   if (projectId === undefined) {
     return { outcome: 'invalid_input', detail: 'projectId must be the exact stored id as a non-blank string' };
   }
@@ -1308,10 +1382,16 @@ export function readWriteRequest(
     };
   }
   if (mode === undefined) {
-    return { outcome: 'invalid_input', detail: 'mode must be "bound" or "propose"' };
+    return { outcome: 'invalid_input', detail: 'mode must be "direct", "bound" or "propose"' };
+  }
+  if (raw['projectName'] !== undefined && projectName === undefined) {
+    return { outcome: 'invalid_input', detail: 'projectName must be a non-empty name without control characters' };
   }
   if (attestation === 'invalid') {
     return { outcome: 'invalid_input', detail: 'attestation must be the value the local tool printed, as a string' };
+  }
+  if (mode === 'direct' && attestation !== undefined) {
+    return { outcome: 'invalid_input', detail: 'a direct write takes no attestation; use mode "bound" with a credential' };
   }
 
   if (operation === 'append_history') {
@@ -1319,10 +1399,10 @@ export function readWriteRequest(
     if (command === undefined) {
       return { outcome: 'invalid_input', detail: 'text must be a non-empty history entry within the shared length limit' };
     }
-    return { operation, projectId, idempotencyKey, text: command.text, mode, attestation };
+    return { operation, projectId, projectName, idempotencyKey, text: command.text, mode, attestation };
   }
   if (operation === 'append_history_entries') {
-    const accepted = new Set(['projectId', 'idempotencyKey', 'mode', 'attestation', 'history']);
+    const accepted = new Set(['projectId', 'projectName', 'idempotencyKey', 'mode', 'attestation', 'history']);
     if (Object.keys(raw).some((key) => !accepted.has(key))) {
       return { outcome: 'invalid_input', detail: 'the group append contains an unknown field' };
     }
@@ -1335,7 +1415,7 @@ export function readWriteRequest(
         detail: read.reason === 'empty_list' ? read.detail : `history[${read.index}]: ${read.detail}`,
       };
     }
-    return { operation, projectId, idempotencyKey, history: read.command, mode, attestation };
+    return { operation, projectId, projectName, idempotencyKey, history: read.command, mode, attestation };
   }
   if (operation === 'update_current_state') {
     const command = readFieldCommand('currentState', { value: raw['value'], expectedVersion: raw['expectedVersion'] });
@@ -1345,6 +1425,7 @@ export function readWriteRequest(
     return {
       operation,
       projectId,
+      projectName,
       idempotencyKey,
       text: command.text,
       expectedVersion: command.expectedVersion,
@@ -1358,11 +1439,12 @@ export function readWriteRequest(
     if (stepId === undefined || command === undefined) {
       return { outcome: 'invalid_input', detail: 'stepId and expectedVersion must name one existing step version' };
     }
-    return { operation, projectId, idempotencyKey, stepId, expectedVersion: command.expectedVersion, mode, attestation };
+    return { operation, projectId, projectName, idempotencyKey, stepId, expectedVersion: command.expectedVersion, mode, attestation };
   }
   if (operation === 'update_project_context') {
     const accepted = new Set([
       'projectId',
+      'projectName',
       'idempotencyKey',
       'mode',
       'attestation',
@@ -1385,7 +1467,7 @@ export function readWriteRequest(
           'at least one of description, plan or appendSteps is required; each present part must name every key, follow the shared text and step rules, and appendSteps.steps must hold at least one milestone',
       };
     }
-    return { operation, projectId, idempotencyKey, command, mode, attestation };
+    return { operation, projectId, projectName, idempotencyKey, command, mode, attestation };
   }
   if (operation === 'change_project_link') {
     const command = readLinkCommand({
@@ -1401,7 +1483,7 @@ export function readWriteRequest(
           'action must be "add", "update" or "remove"; add needs link, update needs target and link, remove needs target; the label and the absolute http or https address follow the shared rules and expectedVersion must be the details version',
       };
     }
-    return { operation, projectId, idempotencyKey, command, mode, attestation };
+    return { operation, projectId, projectName, idempotencyKey, command, mode, attestation };
   }
   const command = readStatusCommand({ value: raw['status'], expectedVersion: raw['expectedVersion'] });
   if (command === undefined || command.field !== 'status') {
@@ -1410,6 +1492,7 @@ export function readWriteRequest(
   return {
     operation: 'set_project_status',
     projectId,
+    projectName,
     idempotencyKey,
     status: command.status,
     expectedVersion: command.expectedVersion,
@@ -1469,6 +1552,10 @@ function openConfirmation(
     if (write.operation === 'complete_step' && card.stepList.every((step) => step.id !== write.stepId)) {
       return { outcome: 'not_found', detail: 'the named step is not in this project' };
     }
+    const misnamed = checkProjectName(deps, write, deps.now());
+    if (misnamed !== undefined) {
+      return misnamed;
+    }
     // The card is read again inside this transaction, so a change that landed
     // between the first read and this form is answered here instead of being
     // reserved for a proposal the owner can no longer accept.
@@ -1503,7 +1590,7 @@ function openConfirmation(
       payload,
       projectStatus: card.status,
       statusVersion: card.versions.status.version,
-      mode: write.mode,
+      mode: confirmationMode(write.mode),
       bindingId: authorization?.bindingId ?? null,
       deviceId: authorization?.deviceId ?? null,
       directoryId: authorization?.directoryId ?? null,
@@ -1626,8 +1713,9 @@ function writePrecheck(write: NormalizedWrite, card: ProjectCardView): WriteAnsw
 }
 
 /**
- * Starts one write: replay, refuse an unbound automatic write, apply an allowed
- * automatic write, or open a confirmation without changing the project.
+ * Starts one write: replay, refuse a card or credential that does not match,
+ * apply an allowed automatic write, or open a confirmation without changing the
+ * project.
  */
 export function beginWrite(
   deps: WriteDependencies,
@@ -1644,9 +1732,21 @@ export function beginWrite(
     return replayed;
   }
 
+  if (write.mode === 'direct' && write.projectName === undefined) {
+    return {
+      outcome: 'invalid_input',
+      detail:
+        'a direct write needs projectName: pass the name from .project-manager.json, or the exact name read_project_card returned for the card the owner means',
+    };
+  }
+
   let card = deps.projects.findCard(write.projectId);
   if (card === undefined) {
     return { outcome: 'not_found', detail: `no project has the id "${write.projectId}"` };
+  }
+  const misnamed = checkProjectName(deps, write, deps.now());
+  if (misnamed !== undefined) {
+    return misnamed;
   }
 
   let authorization: ReservedAuthorization | undefined;
@@ -1669,7 +1769,14 @@ export function beginWrite(
   }
 
   if (!needsConfirmation(write, card.status)) {
-    const written = commitAutomatic(deps, live, write, authorization as ReservedAuthorization);
+    let written: WriteAnswer;
+    try {
+      written = commitAutomatic(deps, live, write, authorization);
+    } catch (error) {
+      // The transaction rolled back as a whole; the store's message stays here.
+      console.error(`[mcp] write failed: ${(error as Error).message}`);
+      return { outcome: 'unavailable', detail: 'the write could not be served; nothing was changed' };
+    }
     if (written.outcome !== 'status_conflict') {
       return written;
     }
@@ -1696,14 +1803,15 @@ export function beginWrite(
 }
 
 /**
- * The automatic path: one transaction re-checks the token, the credential, the
- * challenge and the status, writes, and consumes the challenge with the effect.
+ * The automatic path: one transaction re-checks the token, the name, the status
+ * and, for a bound write, the credential, whose challenge is consumed with the
+ * effect.
  */
 function commitAutomatic(
   deps: WriteDependencies,
   client: AuthenticatedMcpClient,
   write: NormalizedWrite,
-  inspected: ReservedAuthorization,
+  inspected: ReservedAuthorization | undefined,
 ): WriteAnswer {
   const commit = deps.database.transaction((): WriteAnswer => {
     const live = liveClient(deps, client);
@@ -1714,13 +1822,19 @@ function commitAutomatic(
     if (replayed !== undefined) {
       return replayed;
     }
-    const rebound = inspectBinding(deps, live, write, deps.now());
-    if ('outcome' in rebound) {
-      return rebound;
+    if (inspected !== undefined) {
+      const rebound = inspectBinding(deps, live, write, deps.now());
+      if ('outcome' in rebound) {
+        return rebound;
+      }
     }
     const card = deps.projects.findCard(write.projectId);
     if (card === undefined) {
       return { outcome: 'not_found', detail: `no project has the id "${write.projectId}"` };
+    }
+    const misnamed = checkProjectName(deps, write, deps.now());
+    if (misnamed !== undefined) {
+      return misnamed;
     }
     if (!AUTOMATIC_STATUSES.has(card.status)) {
       return {
@@ -1737,7 +1851,7 @@ function commitAutomatic(
       return prechecked;
     }
     const written = applyWrite(deps, live, write, deps.now());
-    if (written.outcome === 'applied') {
+    if (written.outcome === 'applied' && inspected !== undefined) {
       if (!deps.challenges.consume(inspected.challenge, deps.now())) {
         throw new Error('The write challenge could not be consumed with the effect.');
       }
@@ -2000,6 +2114,11 @@ function commitConfirmed(
         outcome: 'invalid_confirmation',
         detail: 'the resumed write does not match the form that was shown',
       };
+    }
+    const misnamed = checkProjectName(deps, write, nowMs);
+    if (misnamed !== undefined) {
+      closeConfirmation(deps, confirmation, 'invalid', nowMs);
+      return misnamed;
     }
     const attestationFailure = checkPresentedAttestation(deps, write, confirmation, nowMs);
     if (attestationFailure !== undefined) {

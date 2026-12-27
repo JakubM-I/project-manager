@@ -2,7 +2,7 @@
 
 Data: 2026-12-26, uzupełniono 2026-12-27. Dotyczy: M-005. Odbiorca: Codex (specyfikacja, architektura, zadanie).
 
-Status: decyzje właściciela i materiał do zadań M-005-TASK-008–010. Kontrakt [M-005-TASK-008](tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md) obejmuje sekcję 4.4. Zawiera decyzje właściciela o docelowym działaniu oraz błąd znaleziony przy aktualizacji podłączenia Claude Code do wersji `220fff3`.
+Status: decyzje właściciela i materiał do zadań M-005-TASK-008–010. Kontrakt [M-005-TASK-008](tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md) obejmuje sekcję 4.4. Sekcje 4.1 i 4.3 w zakresie zapisu realizuje [M-005-TASK-010](tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md), zaimplementowane lokalnie i jeszcze niewdrożone. Sekcja 2 opisuje stan sprzed tych zadań. Zawiera decyzje właściciela o docelowym działaniu oraz błąd znaleziony przy aktualizacji podłączenia Claude Code do wersji `220fff3`.
 
 ## 1. Decyzje właściciela
 

@@ -118,7 +118,7 @@ export const PROJECT_CONTENT_GUIDANCE: readonly string[] = [
   'Kolejne prace należą do planu i kroków, a szczegółowa chronologia do historii.',
   'links: umieść wiarygodny adres WWW, w tym repozytorium jako osobną pozycję z etykietą „Repozytorium”, bez danych uwierzytelniających. Adres zapisany wyłącznie w opisie nie uzupełnia linków karty.',
   'plan: skrót głównych etapów. steps: jedna pozycja na główny kamień milowy w kolejności planu. Stan done wymaga potwierdzonego wykonania całego kamienia; kamień w trakcie, niepotwierdzony lub przyszły jest open.',
-  'Historia: append_history_entry i append_history_entries — jeden samodzielny wpis to jeden istotny wynik, decyzja, blokada albo spójny etap prac. Grupa zapisuje całą brakującą historię po jednej zgodzie. Odtwarzając historię, rozdziel istotne wydarzenia i dopisuj od najstarszego do najnowszego. Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu i nie powtarza całej historii.',
+  'Historia: append_history_entry i append_history_entries — jeden samodzielny wpis to jeden istotny wynik, decyzja, blokada albo spójny etap prac. Grupa zapisuje całą brakującą historię naraz. Odtwarzając historię, rozdziel istotne wydarzenia i dopisuj od najstarszego do najnowszego. Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu i nie powtarza całej historii.',
   'Daty: znaną datę wydarzenia podaj w occurredAt — dzień YYYY-MM-DD albo pełny czas ze strefą, np. 2026-12-20T09:30:00Z. Sam dzień oznacza 12:00 w Europe/Warsaw, a wpis bez daty korzysta z czasu zapisu. Zachowaj datę lub zakres także w treści. Rejestrując istniejący projekt, sprawdź README, dokumentację, plan, status i historię Git; nie zgaduj dat, wykonania ani adresu.',
 ];
 
@@ -189,6 +189,22 @@ export const READ_INPUT_SCHEMA = {
   },
   required: ['projectId'],
   additionalProperties: false,
+} as const;
+
+/** The authorisation mode every write tool publishes. */
+const WRITE_MODE_SCHEMA = {
+  type: 'string',
+  enum: ['direct', 'bound', 'propose'],
+  description:
+    'Pomiń w zwykłej pracy: domyślny direct nie wymaga wiązania katalogu ani terminala. bound wymaga attestation. propose zawsze otwiera formularz właściciela.',
+} as const;
+
+/** The card name every write tool publishes beside the exact id. */
+const WRITE_PROJECT_NAME_SCHEMA = {
+  type: 'string',
+  minLength: 1,
+  description:
+    'Bieżąca nazwa karty z .project-manager.json albo z read_project_card, bez zmian. Wymagana w trybie direct. Inna nazwa daje name_mismatch bez zapisu: przy previous zaktualizuj plik i ponów, przy unknown zapytaj właściciela.',
 } as const;
 
 /**
@@ -647,14 +663,14 @@ export function createProjectManagerMcpServer(options: {
     {
       instructions: [
         writesEnabled
-          ? 'Project Manager to rejestr projektów właściciela. „Dodaj ten projekt do bazy” oznacza pełną rejestrację: search_projects, przegląd README, planu, statusu i historii Git, a potem jedno create_project z opisem, stanem, planem, krokami, linkami i historią. Postęp zapisuj w istniejącej karcie. Powiązanie katalogu jest opcjonalne: gdy go brak, użyj trybu propose i dokończ zadanie. Nie pomijaj danych i nie odsyłaj właściciela do konsoli.'
+          ? 'Project Manager to rejestr projektów właściciela. „Dodaj ten projekt do bazy” oznacza pełną rejestrację: search_projects, przegląd README, planu, statusu i historii Git, a potem jedno create_project z opisem, stanem, planem, krokami, linkami i historią. Postęp zapisuj w istniejącej karcie. Zwykły postęp zapisujesz sam, bez formularza i terminala. Powiązanie katalogu jest opcjonalne. Nie pomijaj danych i nie odsyłaj właściciela do konsoli.'
           : 'Project Manager udostępnia w tej wersji wyłącznie odczyt rejestru projektów: żadne narzędzie nie zmienia karty ani powiązania.',
         'Na starcie sesji sprawdź .project-manager.json w katalogu głównym. Użyj search_projects z jednym kryterium: nazwa albo repozytorium. Potem read_project_card z dokładnym ID. Adres bierz z projectUrl; nie składaj go sam. Plik nie jest powiązaniem. Porównaj oba repozytoria jak wyszukiwanie. Po aktualizacji pliku odczytaj kartę z aktualną nazwą. Przy kolejnej zmianie zapytaj właściciela.',
         contextEnabled
           ? 'Powiązanie katalogu: get_context_challenge wydaje wyzwanie, a read_project_context przyjmuje poświadczenie podpisane lokalnie. Wynik verified oznacza powiązanie katalogu (local_directory), nie tożsamość rozmowy.'
           : '',
         writesEnabled
-          ? 'Zapis: get_write_challenge z celem operacji, lokalne attest, potem append_history_entry, update_current_state, complete_project_step albo change_project_link. Samodzielne w zweryfikowanym projekcie planowanym lub w realizacji: wpis postępu, zmiana stanu, wykonanie kroku i dodanie linku. Formularza MCP wymagają: utworzenie karty, zmiana statusu, update_project_context, append_history_entries, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Tryb propose prosi właściciela o wskazanie karty i zmiany bez tworzenia powiązania.'
+          ? 'Zapis: podaj projectId i projectName z pliku lub karty; mode pomiń. Samodzielne w projekcie planowanym lub w realizacji: append_history_entry, append_history_entries, update_current_state, complete_project_step i dodanie linku przez change_project_link. Formularza MCP wymagają: utworzenie karty, zmiana statusu, update_project_context, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Przy name_mismatch nic nie zapisano: previous — popraw nazwę w pliku i ponów, unknown — zapytaj właściciela. propose zawsze prosi o formularz, bound wymaga get_write_challenge i attest.'
           : '',
         writesEnabled
           ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState i historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty, wpisów i gotowy projectUrl; nie składaj adresu sam. Po zapisie utwórz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Powiązanie jest osobnym, opcjonalnym etapem i nie blokuje utworzenia.'
@@ -761,7 +777,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Poproś o wyzwanie zapisu',
         description:
-          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, append_history_entries, update_current_state, complete_step, set_project_status, change_project_link, update_project_context. Wyzwanie odczytu nie autoryzuje zapisu.',
+          'Wydaje krótkotrwałe wyzwanie dla jednej operacji zapisu i dokładnego ID projektu, związane z tym uwierzytelnionym klientem. Cel musi być jednym z: append_history, append_history_entries, update_current_state, complete_step, set_project_status, change_project_link, update_project_context. Wyzwanie odczytu nie autoryzuje zapisu. Potrzebne wyłącznie w opcjonalnym trybie bound; zwykły zapis direct go nie używa.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {
@@ -832,11 +848,12 @@ export function createProjectManagerMcpServer(options: {
         operation: 'append_history',
         title: 'Dopisz wpis historii',
         description:
-          'Dopisuje wpis historii do dokładnego ID projektu. W projekcie planowanym lub aktywnym z ważnym poświadczeniem zapis jest samodzielny. Wymaga klucza ponowienia. Tryb propose prosi właściciela o formularz i nie tworzy powiązania. Jeden wpis to jeden samodzielny wynik, decyzja, blokada albo spójny etap prac; przy odtwarzaniu historii rozdziel istotne wydarzenia, podaj ich rzeczywistą datę lub zakres dat w treści i dopisuj od najstarszego do najnowszego, używając odrębnego klucza dla każdego wpisu. Zwykła kolejna aktualizacja opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu.',
+          'Dopisuje wpis historii do dokładnego ID projektu. W projekcie planowanym lub w realizacji zapis jest samodzielny, bez formularza; w pozostałych wymaga formularza. Wymaga klucza ponowienia. Tryb propose prosi właściciela o formularz i nie tworzy powiązania. Jeden wpis to jeden samodzielny wynik, decyzja, blokada albo spójny etap prac; przy odtwarzaniu historii rozdziel istotne wydarzenia, podaj ich rzeczywistą datę lub zakres dat w treści i dopisuj od najstarszego do najnowszego, używając odrębnego klucza dla każdego wpisu. Zwykła kolejna aktualizacja opisuje nowo potwierdzone rezultaty, decyzje lub zmianę blokady od ostatniego zapisu.',
         schema: {
           type: 'object',
           properties: {
             projectId: { type: 'string', minLength: 1 },
+            projectName: WRITE_PROJECT_NAME_SCHEMA,
             idempotencyKey: { type: 'string', minLength: 1 },
             text: {
               type: 'string',
@@ -845,7 +862,7 @@ export function createProjectManagerMcpServer(options: {
                 'Treść jednego samodzielnego wpisu: istotny wynik, decyzja, blokada albo spójny etap prac. Odtwarzając historię, podaj znaną rzeczywistą datę lub zakres dat wydarzenia w treści; czas utworzenia wpisu pozostaje rzeczywistym czasem rejestracji. Nie łącz wielu odległych etapów w jeden wpis.',
             },
             attestation: { type: 'string', minLength: 1 },
-            mode: { type: 'string', enum: ['bound', 'propose'] },
+            mode: WRITE_MODE_SCHEMA,
           },
           required: ['projectId', 'idempotencyKey', 'text'],
           additionalProperties: false,
@@ -856,11 +873,12 @@ export function createProjectManagerMcpServer(options: {
         operation: 'append_history_entries',
         title: 'Dopisz wpisy historii jako jedną grupę',
         description:
-          'Dopisuje całą brakującą grupę wpisów historii do dokładnego ID projektu po jednej decyzji właściciela. Każdy wpis to jeden samodzielny wynik, decyzja, blokada albo spójny etap prac. Wymaga klucza ponowienia i co najmniej jednego wpisu; jeden wadliwy wpis unieważnia całość. Każdy status i tryb wymagają formularza MCP, także bound. Po odczycie karty dopisz tylko brakujące wydarzenia. occurredAt to data wydarzenia: dzień YYYY-MM-DD albo pełny czas ze strefą, np. 2026-12-20T09:30:00Z. Sam dzień oznacza 12:00 w Europe/Warsaw, a pominięte pole korzysta z czasu zapisu. Zachowaj datę lub zakres także w treści. Wynik podaje uporządkowane ID wpisów i osobną aktualną kartę. Bieżące pojedyncze wpisy dopisuje append_history_entry.',
+          'Dopisuje całą brakującą grupę wpisów historii do dokładnego ID projektu jako jeden zapis. Każdy wpis to jeden samodzielny wynik, decyzja, blokada albo spójny etap prac. Wymaga klucza ponowienia i co najmniej jednego wpisu; jeden wadliwy wpis unieważnia całość. W projekcie planowanym lub w realizacji zapis jest samodzielny; w pozostałych i w trybie propose jeden formularz obejmuje całą grupę. Po odczycie karty dopisz tylko brakujące wydarzenia. occurredAt to data wydarzenia: dzień YYYY-MM-DD albo pełny czas ze strefą, np. 2026-12-20T09:30:00Z. Sam dzień oznacza 12:00 w Europe/Warsaw, a pominięte pole korzysta z czasu zapisu. Zachowaj datę lub zakres także w treści. Wynik podaje uporządkowane ID wpisów i osobną aktualną kartę. Bieżące pojedyncze wpisy dopisuje append_history_entry.',
         schema: {
           type: 'object',
           properties: {
             projectId: { type: 'string', minLength: 1 },
+            projectName: WRITE_PROJECT_NAME_SCHEMA,
             idempotencyKey: { type: 'string', minLength: 1 },
             history: {
               type: 'array',
@@ -888,7 +906,7 @@ export function createProjectManagerMcpServer(options: {
               },
             },
             attestation: { type: 'string', minLength: 1 },
-            mode: { type: 'string', enum: ['bound', 'propose'] },
+            mode: WRITE_MODE_SCHEMA,
           },
           required: ['projectId', 'idempotencyKey', 'history'],
           additionalProperties: false,
@@ -899,11 +917,12 @@ export function createProjectManagerMcpServer(options: {
         operation: 'update_current_state',
         title: 'Zaktualizuj bieżący stan',
         description:
-          'Zapisuje bieżący stan na podstawie oczekiwanej wersji pola. Konflikt zwraca aktualną wartość i wersję. Samodzielny zapis wymaga powiązania i statusu planowany lub w realizacji. Stan opisuje teraz: aktualny etap i postęp, potem potwierdzone rezultaty i istniejące blokady, w krótkich grupach i listach z nowymi liniami. Kolejne prace należą do planu i kroków, a chronologia do historii.',
+          'Zapisuje bieżący stan na podstawie oczekiwanej wersji pola. Konflikt zwraca aktualną wartość i wersję. Zapis jest samodzielny w projekcie planowanym lub w realizacji; w pozostałych wymaga formularza. Stan opisuje teraz: aktualny etap i postęp, potem potwierdzone rezultaty i istniejące blokady, w krótkich grupach i listach z nowymi liniami. Kolejne prace należą do planu i kroków, a chronologia do historii.',
         schema: {
           type: 'object',
           properties: {
             projectId: { type: 'string', minLength: 1 },
+            projectName: WRITE_PROJECT_NAME_SCHEMA,
             idempotencyKey: { type: 'string', minLength: 1 },
             value: {
               type: ['string', 'null'],
@@ -912,7 +931,7 @@ export function createProjectManagerMcpServer(options: {
             },
             expectedVersion: { type: 'integer', minimum: 0 },
             attestation: { type: 'string', minLength: 1 },
-            mode: { type: 'string', enum: ['bound', 'propose'] },
+            mode: WRITE_MODE_SCHEMA,
           },
           required: ['projectId', 'idempotencyKey', 'value', 'expectedVersion'],
           additionalProperties: false,
@@ -923,16 +942,17 @@ export function createProjectManagerMcpServer(options: {
         operation: 'complete_step',
         title: 'Oznacz krok jako wykonany',
         description:
-          'Oznacza istniejący krok jako wykonany po jego stałym ID i wersji, niezależnie od kolejności. Ponowne otwarcie albo stara wersja daje konflikt.',
+          'Oznacza istniejący krok jako wykonany po jego stałym ID i wersji, niezależnie od kolejności. Zapis jest samodzielny w projekcie planowanym lub w realizacji; w pozostałych wymaga formularza. Ponowne otwarcie albo stara wersja daje konflikt.',
         schema: {
           type: 'object',
           properties: {
             projectId: { type: 'string', minLength: 1 },
+            projectName: WRITE_PROJECT_NAME_SCHEMA,
             idempotencyKey: { type: 'string', minLength: 1 },
             stepId: { type: 'string', minLength: 1 },
             expectedVersion: { type: 'integer', minimum: 0 },
             attestation: { type: 'string', minLength: 1 },
-            mode: { type: 'string', enum: ['bound', 'propose'] },
+            mode: WRITE_MODE_SCHEMA,
           },
           required: ['projectId', 'idempotencyKey', 'stepId', 'expectedVersion'],
           additionalProperties: false,
@@ -948,11 +968,12 @@ export function createProjectManagerMcpServer(options: {
           type: 'object',
           properties: {
             projectId: { type: 'string', minLength: 1 },
+            projectName: WRITE_PROJECT_NAME_SCHEMA,
             idempotencyKey: { type: 'string', minLength: 1 },
             status: { type: 'string', enum: ['planned', 'active', 'paused', 'done'] },
             expectedVersion: { type: 'integer', minimum: 0 },
             attestation: { type: 'string', minLength: 1 },
-            mode: { type: 'string', enum: ['bound', 'propose'] },
+            mode: WRITE_MODE_SCHEMA,
           },
           required: ['projectId', 'idempotencyKey', 'status', 'expectedVersion'],
           additionalProperties: false,
@@ -963,11 +984,12 @@ export function createProjectManagerMcpServer(options: {
         operation: 'change_project_link',
         title: 'Zmień linki projektu',
         description:
-          'Dodaje, zmienia albo usuwa jeden link w sekcji „Szczegóły i linki”, opierając się na wersji tej sekcji. `target` wskazuje pozycję i dokładną parę etykiety i adresu ze starej listy. Dodanie jest samodzielne w zweryfikowanym projekcie planowanym lub w realizacji; zmiana i usunięcie zawsze wymagają formularza MCP i jawnego polecenia właściciela. Identyczny link jest zwracany jako already_present bez zapisu — także gdy `update` wskazuje parę, która już stoi na tej pozycji. Ten sam adres pod inną etykietą przy dodaniu zwraca url_conflict z nazwanymi elementami (bez automatycznego przepisania etykiety), a nieistniejący cel target_mismatch. Zmiana etykiety dokładnie wskazanego wystąpienia przy zachowaniu jego adresu jest dozwolona również wtedy, gdy ten sam adres występuje pod inną pozycją; zmiana na adres innego istniejącego elementu nadal zwraca url_conflict. Nieaktualna wersja sekcji jest zwracana jako version_conflict z bieżącym tekstem i listą. Tekstu szczegółów ani innych linków to narzędzie nie zmienia.',
+          'Dodaje, zmienia albo usuwa jeden link w sekcji „Szczegóły i linki”, opierając się na wersji tej sekcji. `target` wskazuje pozycję i dokładną parę etykiety i adresu ze starej listy. Dodanie jest samodzielne w projekcie planowanym lub w realizacji; zmiana i usunięcie zawsze wymagają formularza MCP i jawnego polecenia właściciela. Identyczny link jest zwracany jako already_present bez zapisu — także gdy `update` wskazuje parę, która już stoi na tej pozycji. Ten sam adres pod inną etykietą przy dodaniu zwraca url_conflict z nazwanymi elementami (bez automatycznego przepisania etykiety), a nieistniejący cel target_mismatch. Zmiana etykiety dokładnie wskazanego wystąpienia przy zachowaniu jego adresu jest dozwolona również wtedy, gdy ten sam adres występuje pod inną pozycją; zmiana na adres innego istniejącego elementu nadal zwraca url_conflict. Nieaktualna wersja sekcji jest zwracana jako version_conflict z bieżącym tekstem i listą. Tekstu szczegółów ani innych linków to narzędzie nie zmienia.',
         schema: {
           type: 'object',
           properties: {
             projectId: { type: 'string', minLength: 1 },
+            projectName: WRITE_PROJECT_NAME_SCHEMA,
             idempotencyKey: { type: 'string', minLength: 1 },
             action: { type: 'string', enum: ['add', 'update', 'remove'] },
             expectedVersion: { type: 'integer', minimum: 0 },
@@ -991,7 +1013,7 @@ export function createProjectManagerMcpServer(options: {
               additionalProperties: false,
             },
             attestation: { type: 'string', minLength: 1 },
-            mode: { type: 'string', enum: ['bound', 'propose'] },
+            mode: WRITE_MODE_SCHEMA,
           },
           required: ['projectId', 'idempotencyKey', 'action', 'expectedVersion'],
           additionalProperties: false,
@@ -1002,11 +1024,12 @@ export function createProjectManagerMcpServer(options: {
         operation: 'update_project_context',
         title: 'Uzupełnij opis, plan i kroki karty',
         description:
-          'Na wyraźne polecenie aktualizuje opis i plan istniejącej karty oraz dopisuje brakujące kamienie milowe. Każda z części description, plan i appendSteps jest opcjonalna, ale co najmniej jedna musi być przekazana. Wymaga dokładnego projectId, idempotencyKey oraz wersji każdej wskazanej części z odczytu karty: versions.description, versions.plan i versions.stepOrder. value: null albo pusty tekst świadomie czyści pole. appendSteps dopisuje uporządkowane kroki open albo done na końcu obecnej listy i nie zmienia istniejących kroków. Każda propozycja wymaga formularza MCP, także w projekcie planowanym lub w realizacji. Tryb bound wymaga świeżego poświadczenia celu update_project_context; propose nie tworzy powiązania. Nieaktualna wersja to version_conflict, powtórzony tekst kroku to step_conflict, a propozycja bez zmian to no_change. Istniejący krok wykonaj przez complete_project_step. Nie zmienia nazwy, statusu, bieżącego stanu, historii, szczegółów ani linków.',
+          'Na wyraźne polecenie aktualizuje opis i plan istniejącej karty oraz dopisuje brakujące kamienie milowe. Każda z części description, plan i appendSteps jest opcjonalna, ale co najmniej jedna musi być przekazana. Wymaga dokładnego projectId, idempotencyKey oraz wersji każdej wskazanej części z odczytu karty: versions.description, versions.plan i versions.stepOrder. value: null albo pusty tekst świadomie czyści pole. appendSteps dopisuje uporządkowane kroki open albo done na końcu obecnej listy i nie zmienia istniejących kroków. Każda propozycja wymaga formularza MCP, także w projekcie planowanym lub w realizacji. Opcjonalny tryb bound wymaga świeżego poświadczenia celu update_project_context. Nieaktualna wersja to version_conflict, powtórzony tekst kroku to step_conflict, a propozycja bez zmian to no_change. Istniejący krok wykonaj przez complete_project_step. Nie zmienia nazwy, statusu, bieżącego stanu, historii, szczegółów ani linków.',
         schema: {
           type: 'object',
           properties: {
             projectId: { type: 'string', minLength: 1 },
+            projectName: WRITE_PROJECT_NAME_SCHEMA,
             idempotencyKey: { type: 'string', minLength: 1 },
             description: {
               type: 'object',
@@ -1054,7 +1077,7 @@ export function createProjectManagerMcpServer(options: {
               additionalProperties: false,
             },
             attestation: { type: 'string', minLength: 1 },
-            mode: { type: 'string', enum: ['bound', 'propose'] },
+            mode: WRITE_MODE_SCHEMA,
           },
           required: ['projectId', 'idempotencyKey'],
           additionalProperties: false,

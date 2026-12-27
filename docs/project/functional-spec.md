@@ -170,10 +170,12 @@ Agent odczytuje z kopii ID źródłowej karty i korzysta z jej zapisów jako kon
 
 ### Uzupełnienie F-005 i operacji panelu z 2026-12-27
 
-**Obowiązująca kolejność zmian.** [Decyzje właściciela](../mcp-autonomous-writes.md) §4.1–4.3 po wdrożeniu M-005-TASK-009/010 zastąpią wymóg wiązania i formularza w dotychczasowym zakresie AC-013, AC-018, AC-022–024 i Flow-002. Wiązanie pozostanie opcjonalne. AC-014 dla obecnej wersji zamknięto w zakresie DL-082. Przy braku potwierdzenia poprzedniej nazwy w dostępnym logu agent pyta właściciela. W M-005-TASK-008 obowiązują dotychczasowe zasady dostępu.
+**Obowiązująca kolejność zmian.** [Decyzje właściciela](../mcp-autonomous-writes.md) §4.1–4.3 po wdrożeniu M-005-TASK-009/010 na Zimie zastąpią wymóg wiązania i formularza w dotychczasowym zakresie AC-013, AC-018, AC-022–024 i Flow-002. Wiązanie pozostanie opcjonalne. AC-014 dla obecnej wersji zamknięto w zakresie DL-082. Przy braku potwierdzenia poprzedniej nazwy w dostępnym logu agent pyta właściciela. Do czasu wdrożenia na produkcji obowiązują dotychczasowe zasady dostępu. Nowe zasady zapisu opisują AC-028 i AC-029.
 
 - AC-026 - Każda rzeczywista zmiana danych karty z panelu i MCP zapisuje w tej samej transakcji czas serwera, projekt, autora, źródło, operację, element i zakres danych opisany w §4.4. Odrzucenie, wycofanie zmiany i ponowienie nie tworzą pozycji. Awaria zapisu logu wycofuje zmianę. Dla wcześniejszych kart rejestracja zaczyna się przy wdrożeniu. Pierwsza aktualizacja zawiera dotychczasowe wartości zmienianych pól.
 - AC-027 - Raz dziennie serwer usuwa z aktywnej bazy wyłącznie pozycje logu starsze niż 30 dni od zapisu. Na granicy 30 dni pozycja pozostaje. Data wydarzenia nie wpływa na retencję. Historia, stan kart i ochrona przed ponowieniem pozostają nienaruszone. Panel i MCP nie udostępniają treści ani operacji na logu.
+- AC-028 - Agent z aktywnym tokenem, podając dokładne ID i bieżącą nazwę karty, w projekcie planowanym lub w realizacji zapisuje bez formularza i wiązania katalogu: wpis historii, grupę wpisów, bieżący stan, wykonanie kroku i dodanie linku. Formularza wymagają: utworzenie karty, zmiana statusu, opisu, planu i listy kroków, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Unieważnienie tokenu kończy prawo zapisu.
+- AC-029 - Zapis z nazwą inną niż bieżąca nazwa karty nie zmienia danych. Przy dawnej nazwie potwierdzonej w logu agent poprawia plik projektu i ponawia zapis. Przy nazwie nieznanej pyta właściciela.
 
 ## Screens Or Interaction Areas
 

@@ -127,10 +127,13 @@ describe('MCP content guidance', () => {
         expect(surface.tools.map(tool => tool.name)).toContain(operation);
         expect(instructions).toContain(operation);
       }
-      for (const word of ['search_projects', 'Git', 'create_project', 'historią', 'propose', 'opcjonalne']) {
+      for (const word of ['search_projects', 'Git', 'create_project', 'historią', 'bez formularza i terminala', 'opcjonalne']) {
         expect(instructions.slice(0, 512)).toContain(word);
       }
       expect(instructions).toContain('append_history_entries');
+      // M-005-TASK-010: the default path needs only the id and the name.
+      expect(instructions).toContain('podaj projectId i projectName z pliku lub karty; mode pomiń');
+      expect(instructions).toContain('unknown — zapytaj właściciela');
       expect(instructions).toContain('od najstarszego do najnowszego');
       expect(instructions).toContain('Zwykła kolejna aktualizacja projektu opisuje nowo potwierdzone rezultaty');
       // A.1: the current state describes now, not the next work.
