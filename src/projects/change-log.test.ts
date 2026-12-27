@@ -41,7 +41,7 @@ it('keeps the previous name of a migrated project without synthesizing events', 
   const original = snapshot();
   runMigrations(db, migrations);
   runMigrations(db, migrations);
-  expect(snapshot()).toEqual(original);
+  expect(snapshot()).toEqual(original.map((row) => ({ ...(row as object), technologies: null })));
   expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
   expect(db.prepare('SELECT * FROM project_change_log').all()).toEqual([]);
   const projects = new ProjectRepository(db);

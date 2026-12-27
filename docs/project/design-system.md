@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-27
 sources:
   - https://www.magicpath.ai/files/481890422722015232
   - docs/project/design-source/pm.css
@@ -89,7 +89,12 @@ Mały, semantyczny system: kilka ról kolorów w dwóch motywach, jeden krój pi
 | StatusFilter | Filtr statusu z licznikami | — | selected, unselected, focus | `radiogroup` |
 | AddProjectForm | Dodanie projektu | — | default, invalid, similar-match, saving, save-error | Pola: nazwa, status, opis, bieżący stan. Zapis otwiera kartę |
 | StatePanel | Bieżący stan na karcie | — | view, edit, saving, conflict, error | Autor i czas pod treścią |
-| NextStepPanel | Następny krok | z krokiem, wszystkie wykonane, brak kroków | — | Akcja „Oznacz jako wykonany” |
+| NextStepPanel | Następny krok | — | — | Wycofany z karty w układzie v2 (M-008-TASK-002). Zastępuje go NextStepJump i zwijanie wykonanych kroków |
+| NextStepJump | Skrót do następnego kroku poniżej 1024 px | — | focus | Przewija do kroku i ustawia fokus na jego checkboxie |
+| DescriptionPanel | Skrót opisu na karcie | pełny, przycięty, pusty | — | „Czytaj całość” tylko wtedy, gdy tekst się nie mieści |
+| DescriptionDialog | Cały opis nad stroną | okno, arkusz od dołu (telefon) | read, edit, saving, conflict, error | Natywny `dialog`, do 680 px szerokości |
+| TechChip | Technologia | z logotypem, z literą, edytowalna | focus (usuwanie) | Logotypy z A-006. Nazwa jest zawsze widoczna, logotyp ukryty dla czytników |
+| PlanList | Plan jako numerowana lista | lista, zwykły tekst | — | Numer przed nazwą, opis pod nazwą |
 | StepItem | Krok w liście | open, done (z autorem), next | hover, focus, dragging, editing, menu-open, saving, error, conflict | Checkbox 44/40 px, menu kroku: edytuj, przenieś wyżej/niżej, otwórz ponownie. Edycja: pole na pełną szerokość, Anuluj + Zapisz |
 | HistoryComposer | Nowy wpis | — | empty, filled, saving, error | — |
 | HistoryEntry | Wpis historii | owner, agent, skorygowany | default, hover, expanded (pierwotna treść), editing | Akcja „Koryguj” zawsze widoczna (wyciszona) |
@@ -163,6 +168,8 @@ Implementation Constraints:
 - Wymaga autora i opcjonalnej nazwy klienta przy każdej zmianie.
 
 ### NextStepPanel
+
+Wycofany z karty projektu w układzie v2 (M-008-TASK-002). Opis poniżej dotyczy wersji sprzed tej zmiany.
 
 Purpose:
 

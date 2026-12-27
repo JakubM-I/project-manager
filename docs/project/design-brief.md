@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-13
+updated: 2026-12-27
 sources:
   - Rozmowa z właścicielem projektu w sesji Claude Code, 2026-12-10
   - https://www.magicpath.ai/files/481890422722015232
@@ -116,10 +116,14 @@ Każdy komponent ma u góry przerywaną ramkę „Podgląd stanu”. Służy ona
 | VR-007 | Ciemny motyw – przełącznik w każdym komponencie (ikona księżyca/słońca) | jak wyżej |
 | VR-008 | S-005 Logowanie, desktop 1440 px, początkowy (także: fokus pola, fokus przycisku, logowanie w toku, błędne hasło, aplikacja niedostępna) | https://designs.magicpath.ai/v1/fresh-meadow-9966 |
 | VR-009 | S-005 Logowanie, mobile 390 px, te same stany | https://designs.magicpath.ai/v1/glad-room-2552 |
+| VR-010 | S-003 Karta projektu, układ v2, desktop (także: krótki opis, wszystkie kroki wykonane, nowy projekt, ładowanie, edycja, konflikt i błąd zapisu opisu oraz technologii) | https://designs.magicpath.ai/v1/luckily-second-5978 |
+| VR-011 | S-003 Karta projektu, układ v2, mobile, te same stany | https://designs.magicpath.ai/v1/eagerly-path-5737 |
 
 Przy cytowaniu stanu używaj formy `VR-005 / Konflikt zapisu`.
 
 Właściciel zatwierdził VR-008 i VR-009 2026-12-13. Ich stany można otworzyć bezpośrednio, dopisując do linku `?embed=true#stan=<stan>`, a dla ciemnego motywu także `&motyw=dark`. Wartości: `initial`, `focus-field`, `focus-button`, `loading`, `wrong`, `unavailable`. Przykład: [VR-008 / Błędne hasło, ciemny](https://designs.magicpath.ai/v1/fresh-meadow-9966?embed=true#stan=wrong&motyw=dark).
+
+Właściciel zatwierdził VR-010 i VR-011 2026-12-27, z uwagą o numerach przed nazwami pozycji Planu (uwzględniona). Zastępują VR-005 i VR-006 w układzie karty. Zmiana nazwy, menu statusu, menu kroku i edycja historii działają jak w VR-005 i VR-006. Kod makiety: [design-source/card-v2/index.html](design-source/card-v2/index.html). Stany otwiera `?embed=true#stan=<stan>`, a ciemny motyw `&motyw=dark`. Wartości: `typowy`, `krotki`, `wykonane`, `nowy`, `ladowanie`, `edycja-opisu`, `konflikt-opisu`, `blad-opisu`, `edycja-tech`, `konflikt-tech`, `blad-tech`. Obowiązują kolorowe logotypy.
 
 ## Assumptions To Validate
 

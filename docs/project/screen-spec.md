@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-26
+updated: 2026-12-27
 sources:
   - https://www.magicpath.ai/files/481890422722015232
 related:
@@ -177,6 +177,8 @@ Open Questions:
 
 **M-005-TASK-007.** W istniejącym miejscu daty wiersza historii pokazujemy datę wydarzenia lub zastępczo zapisu, najnowsze u góry. Ta sama data identyfikuje wpis przy usuwaniu. Czas korekty pozostaje czasem korekty. Obowiązuje obecny układ VR-005 i VR-006.
 
+**M-008-TASK-002.** Właściciel zatwierdził układ v2 (VR-010, VR-011) 2026-12-27. Poniższy opis dotyczy układu v2.
+
 Purpose:
 
 Pozwolić właścicielowi w kilka sekund ustalić, gdzie skończył i co zrobić dalej, a następnie prowadzić kroki, historię i kontekst projektu.
@@ -193,9 +195,14 @@ Layout And Hierarchy:
 
 - Powrót do widoku źródłowego (Dashboard albo Wszystkie projekty).
 - Nagłówek: nazwa, odznaka statusu (klikalna, menu zmiany statusu), metadane: ID z kopiowaniem, odwołanie „Na podstawie: …” (gdy istnieje), data utworzenia. Nie ma osobnego przycisku „Edytuj”: każda sekcja ma własną ikonę edycji. Obok tytułu jest ikona „Zmień nazwę projektu”, która włącza edycję nazwy w miejscu.
-- Pas wznowienia: panel „Bieżący stan” (treść, autor, czas, edycja) i obok wyróżniony panel „Następny krok” z akcją „Oznacz jako wykonany”.
-- Kolumna robocza: „Kroki” (licznik wykonanych, uporządkowana lista z uchwytem przeciągania, checkboxem, numerem, oznaczeniem „Następny”, znacznikiem autora przy wykonanych krokach, menu „…” i polem „Dodaj krok…”) oraz „Historia” (pole nowego wpisu i wpisy z autorem, czasem, oznaczeniem korekty i akcją „Koryguj”).
-- Kolumna kontekstu: Opis, Plan (opcjonalny), Szczegóły i linki (wolny tekst + lista linków z etykietą i domeną). Każda sekcja ma ikonę edycji w nagłówku.
+- Od 1024 px wszystkie pary sekcji mają te same kolumny 1.4fr / 1fr.
+- Pas górny: „Bieżący stan” (treść, autor, czas, edycja) i obok „Opis” tej samej wysokości. Wysokość wyznacza Bieżący stan (minimum 208 px). Dłuższy opis jest przycięty, a „Czytaj całość” otwiera go w oknie nad stroną.
+- „Technologie i szczegóły” na pełną szerokość: technologie z logotypami, wolny tekst i lista linków.
+- „Kroki” po lewej i „Plan” po prawej, „Historia” pod Krokami.
+- Kroki (licznik wykonanych, uporządkowana lista z uchwytem przeciągania, checkboxem, numerem, oznaczeniem „Następny”, znacznikiem autora przy wykonanych krokach, menu „…” i polem „Dodaj krok…”). Gdy przed następnym krokiem są więcej niż 3 wykonane, zwijają się do wiersza „Wykonane kroki: N · Pokaż”.
+- Plan: numerowana lista pozycji, numer przed nazwą, opis pod nazwą. Numer wynika z kolejności i nie jest częścią zapisanej treści. Plan bez rozpoznawalnych pozycji pozostaje zwykłym tekstem.
+- Historia (pole nowego wpisu i wpisy z autorem, czasem, oznaczeniem korekty i akcją „Koryguj”).
+- Bieżący stan, Opis, Technologie i szczegóły oraz Plan mają ikonę edycji w nagłówku.
 
 Primary Actions:
 
@@ -211,9 +218,9 @@ Visible Information:
 
 States:
 
-- Typowy (VR-005, VR-006).
-- Nowy projekt (sama nazwa, AC-001): bieżący stan „Nie opisano jeszcze…” z akcją „Opisz bieżący stan”, następny krok „Brak kolejnego kroku” z akcją „Dodaj pierwszy krok”, pusta historia „Brak zapisanych aktualizacji”, puste Opis, Plan i Szczegóły z krótką podpowiedzią.
-- Wszystkie kroki wykonane: panel „Wszystkie kroki wykonane” odróżniony od pustej listy, z akcją „Dodaj krok”.
+- Typowy (VR-010, VR-011).
+- Nowy projekt (sama nazwa, AC-001): bieżący stan „Nie opisano jeszcze…” z akcją „Opisz bieżący stan”, pole „Dodaj pierwszy krok…”, pusta historia „Brak zapisanych aktualizacji”, puste Opis, Plan oraz Technologie i szczegóły z krótką podpowiedzią.
+- Wszystkie kroki wykonane: przy liczniku „wszystkie wykonane”, a pod zwiniętą listą pole „Dodaj krok…”.
 - Konflikt zapisu pola: w edytowanym polu komunikat i porównanie „Nowsza wersja” (autor i czas) obok „Twoja wersja (niezapisana)”, z akcjami „Zachowaj nowszą”, „Zapisz moją wersję” (świadomy nowy zapis na najnowszej wersji) i „Edytuj na bazie nowszej” (edytor z nowszą treścią, Twoja wersja pozostaje widoczna obok jako odniesienie) (AC-012).
 - Konflikt działania dyskretnego (krok, status): komunikat w wierszu kroku lub przy odznace statusu, np. „Nie oznaczono kroku: w międzyczasie ktoś go ponownie otworzył”, oraz odświeżenie do aktualnego stanu (AC-019).
 - Błąd zapisu: baner błędu nad pasem wznowienia z akcją „Ponów” i informacją, że zmiana jest zachowana (AC-009).
@@ -226,12 +233,13 @@ Interaction Notes:
 - Bieżący stan, opis i plan zachowują odstępy między akapitami i podział na linie, także na telefonie. Agent dostarcza czytelną treść w zwykłym tekście.
 - Usuwanie wpisu (rozszerzenie S-003, 2026-12-20) jest dostępne w prawym górnym rogu wiersza historii jako ikona kosza obok ołówka z dostępną nazwą „Usuń wpis”. Właściciel widzi potwierdzenie z treścią konkretnego wpisu, akcjami „Anuluj” i „Usuń wpis”. Po anulowaniu fokus wraca do wiersza, po udanym zapisie do kolejnego dostępnego wpisu lub pola dodawania. Błąd pozostawia wpis i czytelny komunikat.
 - Korekta wpisu otwiera edycję w miejscu. Po zapisie wpis dostaje oznaczenie „Skorygowano”, a pierwotną treść można rozwinąć.
+- Okno opisu: fokus trafia na tytuł, Esc zamyka, a po zamknięciu wraca na „Czytaj całość” lub ikonę edycji. Edycja, konflikt i błąd zapisu są w tym samym oknie. Kliknięcie w tło zamyka tylko czytanie i nie odrzuca edycji.
 - Zmiana statusu przez odznakę otwiera menu z czterema statusami.
 - Kopiowanie ID pokazuje krótkie potwierdzenie „Skopiowano”.
 
 Responsive Notes:
 
-- Telefon: jedna kolumna w kolejności: nagłówek, stan, następny krok, kroki, historia, opis, plan, linki. Edycja kroku zajmuje cały wiersz (bez numeru, autora i menu), a przyciski Anuluj i Zapisz są pod polem.
+- Poniżej 1024 px: jedna kolumna w kolejności: nagłówek, skrót „Następny: …”, stan, opis, technologie i szczegóły, kroki, plan, historia. Skrót przenosi do checkboxa następnego kroku. Opis ma najwyżej 112 px wysokości. Na telefonie okno opisu wysuwa się od dołu. Edycja kroku zajmuje cały wiersz (bez numeru, autora i menu), a przyciski Anuluj i Zapisz są pod polem.
 
 Accessibility Notes:
 

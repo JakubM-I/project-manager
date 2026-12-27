@@ -4,7 +4,7 @@ version: 1
 status: ready-for-implementation
 stage: design
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-27
 sources:
   - https://www.magicpath.ai/files/481890422722015232
   - docs/project/design-source/kit.tsx
@@ -28,6 +28,7 @@ Panel nie używa zdjęć ani ilustracji. Potrzebne zasoby to prosty znak aplikac
 | A-002 | Favicon | Karta przeglądarki | Pochodna A-001: [assets/favicon.svg](assets/favicon.svg) | SVG (PNG 32/180 można wygenerować z SVG przy implementacji) | Własny | ready | Pierwsze zadanie UI |
 | A-003 | Zestaw ikon | Nawigacja, akcje, metadane | Open source, zestaw konturowy (kandydat: Lucide); pakiet wybiera Architect | SVG, `currentColor`, kreska 1.5/2 px | Kandydat Lucide: licencja ISC | deferred | Architect (wybór pakietu); dołączyć w pierwszym zadaniu powłoki aplikacji |
 | A-004 | Font Inter | Cały interfejs | Open source (Inter) | WOFF2, hostowany lokalnie | SIL Open Font License | deferred | Architect (sposób hostowania); dołączyć w pierwszym zadaniu powłoki aplikacji |
+| A-006 | Logotypy technologii i GitHuba | Karta projektu (S-003), sekcja „Technologie i szczegóły” | Simple Icons 16.42.0: [assets/tech-logos.json](assets/tech-logos.json) | Ścieżki SVG 24×24 z kolorem dla jasnego i ciemnego motywu; bez koloru używać `currentColor` | CC0-1.0. Znaki należą do ich właścicieli i służą tylko do wskazania technologii. Część kolorów dostosowano do kontrastu 3:1 | ready | M-008-TASK-002 |
 | A-005 | Zdjęcia, ilustracje | — | — | — | — | not-needed | — |
 
 ## Delivery Decision

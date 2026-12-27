@@ -18,6 +18,7 @@ import {
   readWriteRequest,
   resumeWrite,
 } from './write.js';
+import { technologyNames } from './field-guidance.js';
 import type { AuthenticatedMcpClient } from './tokens.js';
 import { formMessageFits, formMessageSize, FORM_MESSAGE_MAX_BYTES } from './form-size.js';
 import { closeMismatchedCreateConfirmation, type CreateDependencies } from './create.js';
@@ -95,7 +96,7 @@ const OPERATION_LABELS: Record<WriteOperation, string> = {
   complete_step: 'Oznacz krok jako wykonany',
   set_project_status: 'Zmień status projektu',
   change_project_link: 'Zmień linki projektu',
-  update_project_context: 'Uzupełnij opis, plan i kroki karty',
+  update_project_context: 'Uzupełnij opis, technologie, plan i kroki karty',
 };
 
 const STEP_STATE_LABELS = {
@@ -209,6 +210,11 @@ function confirmationMessage(form: WriteForm): string {
       lines.push(`Proponowany opis: ${quoted(context.description.proposed)}.`);
       lines.push(`Wymagana wersja opisu: ${context.description.expectedVersion}.`);
     }
+    if (context?.technologies !== null && context?.technologies !== undefined) {
+      lines.push(`Technologie teraz: ${technologyNames(context.technologies.current)}.`);
+      lines.push(`Proponowane technologie: ${technologyNames(context.technologies.proposed)}.`);
+      lines.push(`Wymagana wersja sekcji technologii i szczegółów: ${context.technologies.expectedVersion}.`);
+    }
     if (context?.plan !== null && context?.plan !== undefined) {
       lines.push(`Plan teraz: ${quoted(context.plan.current)}.`);
       lines.push(`Proponowany plan: ${quoted(context.plan.proposed)}.`);
@@ -222,7 +228,7 @@ function confirmationMessage(form: WriteForm): string {
       });
       lines.push(`Wymagana wersja kolejności kroków: ${context.appendSteps.expectedOrderVersion}.`);
     }
-    lines.push('Nazwa, status, bieżący stan, historia, szczegóły, linki i istniejące kroki pozostają bez zmian.');
+    lines.push('Nazwa, status, bieżący stan, historia, tekst szczegółów, linki i istniejące kroki pozostają bez zmian.');
   } else if (form.operation === 'change_project_link') {
     const action = form.linkAction;
     lines.push(`Akcja: ${action === null ? 'zmiana linków' : LINK_ACTION_LABELS[action]}.`);
@@ -237,7 +243,7 @@ function confirmationMessage(form: WriteForm): string {
       lines.push(`Nowy link: ${linkText(form.proposedValue)}.`);
     }
     lines.push(`Pozostałe linki: ${form.linkList.length}.`);
-    lines.push('Tekst szczegółów i inne linki pozostają bez zmian.');
+    lines.push('Technologie, tekst szczegółów i inne linki pozostają bez zmian.');
   } else {
     lines.push(`Dotychczasowy status: ${statusLabel(String(form.currentValue))}.`);
     lines.push(`Proponowany status: ${statusLabel(String(form.proposedValue))}.`);

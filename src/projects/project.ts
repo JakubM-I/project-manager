@@ -40,16 +40,18 @@ export const PROJECT_FIELDS = [
 
 export type ProjectField = (typeof PROJECT_FIELDS)[number];
 
-/** One saved link of the "Szczegóły i linki" section, in editor order. */
+/** One saved link of the "Technologie i szczegóły" section, in editor order. */
 export interface ProjectLink {
   readonly label: string;
   readonly url: string;
 }
 
-/** The section text and its links, as the card reads and writes them. */
+/** The section text, its links and its technologies, sharing one version. */
 export interface ProjectDetails {
   readonly text: string | null;
   readonly links: readonly ProjectLink[];
+  /** The names in display order; an empty list means none are stored. */
+  readonly technologies: readonly string[];
 }
 
 /**
@@ -261,11 +263,11 @@ export function initialCurrentStateMeta(card: {
 }
 
 /**
- * Author and time of an initial "Szczegóły i linki" section that still sits at
+ * Author and time of an initial "Technologie i szczegóły" section that still sits at
  * version 0.
  *
  * Version 0 means no field command has written the section. When an agent
- * supplied links at creation, the stored creation author and time describe
+ * supplied links or technologies at creation, the stored creation author and time describe
  * them, exactly as they describe an initial current state. An empty section, an
  * owner-created card and a record with no known author keep the version's own
  * empty metadata.
@@ -287,7 +289,7 @@ export function initialDetailsMeta(card: {
     return null;
   }
   const hasText = card.details.text !== null && card.details.text.trim().length > 0;
-  if (!hasText && card.details.links.length === 0) {
+  if (!hasText && card.details.links.length === 0 && card.details.technologies.length === 0) {
     return null;
   }
   if (card.createdByType !== 'agent' || card.createdBy === null || card.createdAt === null) {

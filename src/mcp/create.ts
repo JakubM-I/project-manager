@@ -56,6 +56,8 @@ export interface CreateForm {
   readonly distinct: boolean;
   /** The exact ordered links the new card will start with. */
   readonly links: readonly ProjectLink[];
+  /** The exact ordered technologies, or `null` when the proposal did not name them. */
+  readonly technologies: readonly string[] | null;
   /** The exact plan the new card will start with, or `null` when it has none. */
   readonly plan: string | null;
   /** Every milestone the new card will start with, in the order it will show. */
@@ -69,7 +71,7 @@ export interface CreateForm {
 }
 
 /** One part an ongoing registration must carry before the owner sees a form. */
-export type RegistrationPart = 'description' | 'plan' | 'steps' | 'history';
+export type RegistrationPart = 'description' | 'technologies' | 'plan' | 'steps' | 'history';
 
 export type CreateAnswer =
   | {
@@ -224,6 +226,7 @@ function decisionPayload(
     ...(create.input.historyUnavailableReason === null
       ? {}
       : { historyUnavailableReason: create.input.historyUnavailableReason }),
+    ...(create.input.technologies === null ? {} : { technologies: create.input.technologies }),
   };
 }
 
@@ -243,6 +246,7 @@ function formOf(
     consideredCandidates: candidates,
     distinct: candidates.length > 0,
     links: [...create.input.links],
+    technologies: create.input.technologies,
     plan: create.input.plan,
     steps: create.input.steps.map((step) => ({ text: step.text, state: step.state })),
     planUnavailableReason: create.input.planUnavailableReason,
@@ -434,7 +438,8 @@ export function readCreateRequest(
  * The owner accepts the card as a whole, so a gap the agent left is never put on
  * the form: the answer asks for the missing parts first. All of them are named at
  * once, so one more call can settle them. The description has no exception,
- * because the project itself is always a source for it. The plan with its steps
+ * because the project itself is always a source for it, and technologies accept
+ * an empty list as the answer that there are none. The plan with its steps
  * and the history each accept an explicit reason instead. An idea keeps every
  * part optional.
  *
@@ -451,6 +456,9 @@ export function registrationGap(create: NormalizedCreate): CreateAnswer | undefi
   const missing: RegistrationPart[] = [];
   if (input.description === null) {
     missing.push('description');
+  }
+  if (input.technologies === null) {
+    missing.push('technologies');
   }
   if (input.planUnavailableReason === null) {
     if (input.plan === null) {
@@ -503,6 +511,8 @@ export function registrationGap(create: NormalizedCreate): CreateAnswer | undefi
 
 const MISSING_PART_ACTIONS: Record<RegistrationPart, string> = {
   description: 'description written from the project itself',
+  technologies:
+    'technologies read from the configuration and code, or an empty list when the project has none',
   plan: 'plan with every milestone, or planUnavailableReason instead of plan and steps when there is no reliable plan',
   steps: 'steps with one entry for each milestone of the plan',
   history:
@@ -742,6 +752,7 @@ function commitConfirmed(
         author: actorOf(live),
         sourceProjectId: create.input.sourceProjectId,
         links: create.input.links,
+        ...(create.input.technologies !== null && { technologies: create.input.technologies }),
         plan: create.input.plan,
         steps: create.input.steps,
         history: create.input.history,

@@ -27,7 +27,10 @@ import {
   PLAN_GUIDANCE,
   REPOSITORY_LINK_GUIDANCE,
   STEPS_GUIDANCE,
+  TECHNOLOGIES_GUIDANCE,
+  TECHNOLOGIES_UPDATE_GUIDANCE,
 } from './field-guidance.js';
+import { TECHNOLOGIES_MAX_COUNT, TECHNOLOGY_NAME_MAX_CHARACTERS } from '../projects/technologies.js';
 import { projectCardAnswer, readProjectId, readProjectName } from './read.js';
 import {
   panelOrigin,
@@ -670,7 +673,7 @@ export function createProjectManagerMcpServer(options: {
           ? 'Zapis: podaj projectId i projectName z pliku lub karty; mode pomiń. Samodzielne w projekcie planowanym lub w realizacji: append_history_entry, append_history_entries, update_current_state, complete_project_step i dodanie linku przez change_project_link. Formularza MCP wymagają: utworzenie karty, zmiana statusu, update_project_context, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Przy name_mismatch nic nie zapisano: previous — popraw nazwę w pliku i ponów, unknown — zapytaj właściciela. propose zawsze prosi o formularz, bound wymaga get_write_challenge i attest.'
           : '',
         writesEnabled
-          ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, opisu, niepustego currentState, planu i kroków albo planUnavailableReason oraz historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty, wpisów i gotowy projectUrl; nie składaj adresu sam. Po zapisie utwórz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Powiązanie jest osobnym, opcjonalnym etapem i nie blokuje utworzenia.'
+          ? 'create_project: kind idea albo ongoing; pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, opisu, technologii, niepustego currentState, planu i kroków albo planUnavailableReason oraz historii — wpisów z occurredAt od najstarszego albo historyUnavailableReason. Jedna zgoda obejmuje kartę i wpisy. Przy możliwym duplikacie narzędzie zwraca kandydatów; odrębną kartę utworzysz z consideredCandidateIds. Wynik podaje ID karty, wpisów i gotowy projectUrl; nie składaj adresu sam. Po zapisie utwórz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Powiązanie jest osobnym, opcjonalnym etapem i nie blokuje utworzenia.'
           : '',
         writesEnabled ? PROJECT_CONTENT_GUIDANCE.join(' ') : '',
       ]
@@ -700,7 +703,7 @@ export function createProjectManagerMcpServer(options: {
     {
       title: 'Odczytaj kartę projektu',
       description:
-        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, autorem, czasem zapisu i datą wydarzenia (occurredAt), najnowsze wydarzenie na górze. Dołącza gotowy projectUrl; agent nie składa tego adresu sam. Gdy projectUrl jest null, czytaj kartę po ID i nie zgaduj adresu. Opcjonalne projectName z pliku dodaje nameMatch: current, previous albo unknown. current to bieżąca nazwa; previous to dawna nazwa potwierdzona zmianą z ostatnich 30 dni; unknown wymaga pytania do właściciela. nameMatch nie jest poświadczeniem. `versions.currentState` i `versions.status` są wymagane przy zapisie stanu i statusu, `versions.details` przy zmianie linku, a `versions.description`, `versions.plan` i `versions.stepOrder` przy update_project_context. `detailsMeta` podaje autora i czas sekcji „Szczegóły i linki”. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem. Marker: format 1 ma format i projectId; format 2 to dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Zaufaj połączeniu MCP, nie otwieraj adresu z pliku. Format 1: odczytaj po ID, sprawdź repozytorium i uzupełnij plik. Format 2: najpierw sprawdź ID w linku i na karcie. Przy current zachowaj nazwę karty; przy previous zaktualizuj plik przed dalszą pracą i ponownie odczytaj kartę z aktualną nazwą; przy unknown, uszkodzeniu, niedostępnym ID albo sprzeczności zapytaj i nic nie zapisuj. Przy kolejnej zmianie nazwy zatrzymaj pracę i zapytaj właściciela. Sprzeczne repozytorium ma pierwszeństwo. Gdy oba adresy repozytorium istnieją, porównaj je według tych samych reguł co search_projects. Zmiana samego hosta lub portu przy zgodnym ID pozwala odświeżyć URL z serwera. Po utworzeniu albo wskazaniu karty zapisz plik danymi serwera, wstrzymaj postęp do poprawnego zapisu, przy awarii podaj ID i ponów tylko zapis pliku. Plik należy do Git, bez sekretów, bez dopisywania do .gitignore i bez samodzielnego commitu. Kopia do czasu zmiany ID wskazuje źródło. Zmiana ID wymaga decyzji właściciela.',
+        'Zwraca kontekst projektu dla dokładnego ID: status, bieżący stan, opis, plan, technologie, szczegóły i linki, kroki w ustalonej kolejności z ich stanem, następny krok oraz historię z bieżącą treścią, autorem, czasem zapisu i datą wydarzenia (occurredAt), najnowsze wydarzenie na górze. Dołącza gotowy projectUrl; agent nie składa tego adresu sam. Gdy projectUrl jest null, czytaj kartę po ID i nie zgaduj adresu. Opcjonalne projectName z pliku dodaje nameMatch: current, previous albo unknown. current to bieżąca nazwa; previous to dawna nazwa potwierdzona zmianą z ostatnich 30 dni; unknown wymaga pytania do właściciela. nameMatch nie jest poświadczeniem. `versions.currentState` i `versions.status` są wymagane przy zapisie stanu i statusu, `versions.details` przy zmianie linku lub technologii, a `versions.description`, `versions.plan` i `versions.stepOrder` przy update_project_context. `detailsMeta` podaje autora i czas sekcji „Technologie i szczegóły”. ID trzeba przekazać bez zmian, także gdy jest długie; nieznane ID jest osobnym wynikiem. Marker: format 1 ma format i projectId; format 2 to dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"}. Zaufaj połączeniu MCP, nie otwieraj adresu z pliku. Format 1: odczytaj po ID, sprawdź repozytorium i uzupełnij plik. Format 2: najpierw sprawdź ID w linku i na karcie. Przy current zachowaj nazwę karty; przy previous zaktualizuj plik przed dalszą pracą i ponownie odczytaj kartę z aktualną nazwą; przy unknown, uszkodzeniu, niedostępnym ID albo sprzeczności zapytaj i nic nie zapisuj. Przy kolejnej zmianie nazwy zatrzymaj pracę i zapytaj właściciela. Sprzeczne repozytorium ma pierwszeństwo. Gdy oba adresy repozytorium istnieją, porównaj je według tych samych reguł co search_projects. Zmiana samego hosta lub portu przy zgodnym ID pozwala odświeżyć URL z serwera. Po utworzeniu albo wskazaniu karty zapisz plik danymi serwera, wstrzymaj postęp do poprawnego zapisu, przy awarii podaj ID i ponów tylko zapis pliku. Plik należy do Git, bez sekretów, bez dopisywania do .gitignore i bez samodzielnego commitu. Kopia do czasu zmiany ID wskazuje źródło. Zmiana ID wymaga decyzji właściciela.',
       inputSchema: fromJsonSchema(READ_INPUT_SCHEMA, READ_TOOL_ARGUMENT_VALIDATOR),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
@@ -980,7 +983,7 @@ export function createProjectManagerMcpServer(options: {
         operation: 'change_project_link',
         title: 'Zmień linki projektu',
         description:
-          'Dodaje, zmienia albo usuwa jeden link w sekcji „Szczegóły i linki”, opierając się na wersji tej sekcji. `target` wskazuje pozycję i dokładną parę etykiety i adresu ze starej listy. Dodanie jest samodzielne w projekcie planowanym lub w realizacji; zmiana i usunięcie zawsze wymagają formularza MCP i jawnego polecenia właściciela. Identyczny link jest zwracany jako already_present bez zapisu — także gdy `update` wskazuje parę, która już stoi na tej pozycji. Ten sam adres pod inną etykietą przy dodaniu zwraca url_conflict z nazwanymi elementami (bez automatycznego przepisania etykiety), a nieistniejący cel target_mismatch. Zmiana etykiety dokładnie wskazanego wystąpienia przy zachowaniu jego adresu jest dozwolona również wtedy, gdy ten sam adres występuje pod inną pozycją; zmiana na adres innego istniejącego elementu nadal zwraca url_conflict. Nieaktualna wersja sekcji jest zwracana jako version_conflict z bieżącym tekstem i listą. Tekstu szczegółów ani innych linków to narzędzie nie zmienia.',
+          'Dodaje, zmienia albo usuwa jeden link w sekcji „Technologie i szczegóły”, opierając się na wersji tej sekcji. `target` wskazuje pozycję i dokładną parę etykiety i adresu ze starej listy. Dodanie jest samodzielne w projekcie planowanym lub w realizacji; zmiana i usunięcie zawsze wymagają formularza MCP i jawnego polecenia właściciela. Identyczny link jest zwracany jako already_present bez zapisu — także gdy `update` wskazuje parę, która już stoi na tej pozycji. Ten sam adres pod inną etykietą przy dodaniu zwraca url_conflict z nazwanymi elementami (bez automatycznego przepisania etykiety), a nieistniejący cel target_mismatch. Zmiana etykiety dokładnie wskazanego wystąpienia przy zachowaniu jego adresu jest dozwolona również wtedy, gdy ten sam adres występuje pod inną pozycją; zmiana na adres innego istniejącego elementu nadal zwraca url_conflict. Nieaktualna wersja sekcji jest zwracana jako version_conflict z bieżącym tekstem i listą. Tekstu szczegółów ani innych linków to narzędzie nie zmienia.',
         schema: {
           type: 'object',
           properties: {
@@ -1019,9 +1022,9 @@ export function createProjectManagerMcpServer(options: {
       {
         name: UPDATE_PROJECT_CONTEXT_TOOL_NAME,
         operation: 'update_project_context',
-        title: 'Uzupełnij opis, plan i kroki karty',
+        title: 'Uzupełnij opis, technologie, plan i kroki karty',
         description:
-          'Na wyraźne polecenie aktualizuje opis i plan istniejącej karty oraz dopisuje brakujące kamienie milowe. Każda z części description, plan i appendSteps jest opcjonalna, ale co najmniej jedna musi być przekazana. Wymaga dokładnego projectId, idempotencyKey oraz wersji każdej wskazanej części z odczytu karty: versions.description, versions.plan i versions.stepOrder. value: null albo pusty tekst świadomie czyści pole. appendSteps dopisuje uporządkowane kroki open albo done na końcu obecnej listy i nie zmienia istniejących kroków. Każda propozycja wymaga formularza MCP, także w projekcie planowanym lub w realizacji. Opcjonalny tryb bound wymaga świeżego poświadczenia celu update_project_context. Nieaktualna wersja to version_conflict, powtórzony tekst kroku to step_conflict, a propozycja bez zmian to no_change. Istniejący krok wykonaj przez complete_project_step. Nie zmienia nazwy, statusu, bieżącego stanu, historii, szczegółów ani linków.',
+          'Na wyraźne polecenie aktualizuje opis, technologie i plan istniejącej karty oraz dopisuje brakujące kamienie milowe. Każda z części description, technologies, plan i appendSteps jest opcjonalna, ale co najmniej jedna musi być przekazana. Wymaga dokładnego projectId, idempotencyKey oraz wersji każdej wskazanej części z odczytu karty: versions.description, versions.details (dla technologies), versions.plan i versions.stepOrder. value: null albo pusty tekst świadomie czyści pole, a pusta lista czyści technologie. appendSteps dopisuje uporządkowane kroki open albo done na końcu obecnej listy i nie zmienia istniejących kroków. Każda propozycja wymaga formularza MCP, także w projekcie planowanym lub w realizacji. Opcjonalny tryb bound wymaga świeżego poświadczenia celu update_project_context. Nieaktualna wersja to version_conflict, powtórzony tekst kroku to step_conflict, a propozycja bez zmian to no_change. Istniejący krok wykonaj przez complete_project_step. Nie zmienia nazwy, statusu, bieżącego stanu, historii, szczegółów ani linków.',
         schema: {
           type: 'object',
           properties: {
@@ -1043,6 +1046,20 @@ export function createProjectManagerMcpServer(options: {
               description: `Opcjonalna zmiana planu. value to pełny nowy tekst; null albo pusty tekst czyści pole. expectedVersion to versions.plan z odczytu karty. ${PLAN_GUIDANCE}`,
               properties: {
                 value: { type: ['string', 'null'] },
+                expectedVersion: { type: 'integer', minimum: 0 },
+              },
+              required: ['value', 'expectedVersion'],
+              additionalProperties: false,
+            },
+            technologies: {
+              type: 'object',
+              description: `Opcjonalna zmiana technologii. expectedVersion to versions.details z odczytu karty; tekst szczegółów i linki się nie zmieniają. ${TECHNOLOGIES_UPDATE_GUIDANCE} ${TECHNOLOGIES_GUIDANCE}`,
+              properties: {
+                value: {
+                  type: 'array',
+                  maxItems: TECHNOLOGIES_MAX_COUNT,
+                  items: { type: 'string', minLength: 1, maxLength: TECHNOLOGY_NAME_MAX_CHARACTERS },
+                },
                 expectedVersion: { type: 'integer', minimum: 0 },
               },
               required: ['value', 'expectedVersion'],
@@ -1119,7 +1136,7 @@ export function createProjectManagerMcpServer(options: {
       {
         title: 'Utwórz kartę projektu',
         description:
-          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState, opisu, planu i kroków albo jawnego planUnavailableReason oraz historii: wpisów w history od najstarszego albo jawnego historyUnavailableReason, gdy źródeł brak. Przy brakach albo różnicy między kamieniami Planu i Krokami odpowiedź needs_clarification mówi, co poprawić, i nie otwiera formularza. Rejestracja istniejącego projektu obejmuje więc historię, a jedna zgoda tworzy kartę i wszystkie wpisy w jednej transakcji. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Treść każdego pola określa jego opis. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności oraz każdy wpis historii z jego datą. Wynik created albo replayed podaje nowe ID, uporządkowane ID wpisów oraz ten sam projectUrl na głównym poziomie i w currentCard. Agent nie składa adresu sam. Po skutecznym utworzeniu zapisz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"} danymi serwera; narzędzie samo nie zapisuje markera i nie wiąże katalogu. Po zapisie odczytaj kartę ponownie z aktualną nazwą. Przy wyraźnym zleceniu utworzenia kopii jako nowego projektu podmień dane wyłącznie w kopii po zatwierdzeniu nowej karty. Do poprawnego zapisu pliku wstrzymaj postęp. Po awarii podaj ID i ponów wyłącznie zapis pliku. Powiązanie katalogu pozostaje osobnym, opcjonalnym etapem.',
+          'Tworzy zwykłą albo pochodną kartę tylko na wyraźne polecenie właściciela. Wymaga idempotencyKey, name i kind (idea albo ongoing). Pomysł bez statusu dostaje planned. Prowadzony projekt wymaga statusu, niepustego currentState, opisu, technologii, planu i kroków albo jawnego planUnavailableReason oraz historii: wpisów w history od najstarszego albo jawnego historyUnavailableReason, gdy źródeł brak. Przy brakach albo różnicy między kamieniami Planu i Krokami odpowiedź needs_clarification mówi, co poprawić, i nie otwiera formularza. Rejestracja istniejącego projektu obejmuje więc historię, a jedna zgoda tworzy kartę i wszystkie wpisy w jednej transakcji. sourceProjectId to dokładne ID źródła, bez przycinania. Najpierw wyszukaj istniejące karty. Przy możliwym duplikacie odpowiedź needs_clarification podaje kandydatów; consideredCandidateIds pozwala świadomie utworzyć odrębny projekt. Opcjonalne links to uporządkowane etykiety i adresy, w tym „Repozytorium” przy wiarygodnym adresie WWW. Treść każdego pola określa jego opis. Formularz pokazuje opis, stan, plan i wszystkie kroki w kolejności oraz każdy wpis historii z jego datą. Wynik created albo replayed podaje nowe ID, uporządkowane ID wpisów oraz ten sam projectUrl na głównym poziomie i w currentCard. Agent nie składa adresu sam. Po skutecznym utworzeniu zapisz .project-manager.json dokładnie {"format":2,"projectId":"…","projectName":"…","projectUrl":"…"} danymi serwera; narzędzie samo nie zapisuje markera i nie wiąże katalogu. Po zapisie odczytaj kartę ponownie z aktualną nazwą. Przy wyraźnym zleceniu utworzenia kopii jako nowego projektu podmień dane wyłącznie w kopii po zatwierdzeniu nowej karty. Do poprawnego zapisu pliku wstrzymaj postęp. Po awarii podaj ID i ponów wyłącznie zapis pliku. Powiązanie katalogu pozostaje osobnym, opcjonalnym etapem.',
         inputSchema: fromJsonSchema({
           type: 'object',
           properties: {
@@ -1158,6 +1175,12 @@ export function createProjectManagerMcpServer(options: {
                 required: ['label', 'url'],
                 additionalProperties: false,
               },
+            },
+            technologies: {
+              type: 'array',
+              maxItems: TECHNOLOGIES_MAX_COUNT,
+              description: `Wymagane dla prowadzonego projektu. ${TECHNOLOGIES_GUIDANCE}`,
+              items: { type: 'string', minLength: 1, maxLength: TECHNOLOGY_NAME_MAX_CHARACTERS },
             },
             plan: {
               type: ['string', 'null'],

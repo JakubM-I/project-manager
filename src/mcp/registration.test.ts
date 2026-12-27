@@ -32,7 +32,8 @@ const COMPLETE = {
   kind: 'ongoing',
   status: 'active',
   currentState: 'Etap: 1 z 7.',
-  description: 'Rejestr projektów.\n\nTechnologie: TypeScript i SQLite.',
+  description: 'Rejestr projektów.',
+  technologies: ['TypeScript', 'SQLite'],
   plan: PLAN,
   steps: STEPS,
   history: [{ text: 'Start prac' }],
@@ -77,16 +78,33 @@ function expectNothingOpened(): void {
   expect(rows('mcp_create_confirmation')).toBe(0);
 }
 
+function writeDependencies(): WriteDependencies {
+  const approvals = new OwnerApprovalRepository(database);
+  return {
+    database,
+    projects,
+    tokens: deps.tokens,
+    devices: new McpDeviceRepository(database, approvals),
+    bindings: new DirectoryBindingRepository(database, approvals),
+    challenges: new BindingChallengeRepository(database),
+    history: new ProjectHistoryRepository(database),
+    steps: new ProjectStepRepository(database),
+    confirmations: new WriteConfirmationRepository(database),
+    now: () => NOW,
+  };
+}
+
 describe('registration completeness', () => {
   it('names every missing part at once without opening a form (T1-3)', () => {
-    const answer = begin({ description: undefined, plan: undefined, steps: undefined, history: undefined });
+    const answer = begin({ description: undefined, technologies: undefined, plan: undefined, steps: undefined, history: undefined });
     expect(answer).toMatchObject({
       outcome: 'needs_clarification',
       reason: 'incomplete_registration',
-      missing: ['description', 'plan', 'steps', 'history'],
+      missing: ['description', 'technologies', 'plan', 'steps', 'history'],
       next: expect.stringContaining('planUnavailableReason'),
     });
     expect(begin({ description: '  ' })).toMatchObject({ missing: ['description'] });
+    expect(begin({ technologies: undefined })).toMatchObject({ missing: ['technologies'] });
     expect(begin({ plan: null })).toMatchObject({ missing: ['plan'] });
     expect(begin({ steps: [] })).toMatchObject({ missing: ['steps'] });
     expect(begin({ history: [] })).toMatchObject({ reason: 'missing_history' });
@@ -125,7 +143,7 @@ describe('registration completeness', () => {
   });
 
   it('replays an incomplete card registered before the rules, and refuses the same gap under a new key (T1-9)', () => {
-    const old = parse({ ...COMPLETE, description: undefined, plan: 'Jeden skrót planu', history: undefined, historyUnavailableReason: 'Brak' });
+    const old = parse({ ...COMPLETE, description: undefined, technologies: undefined, plan: 'Jeden skrót planu', history: undefined, historyUnavailableReason: 'Brak' });
     const stored = projects.createProject(
       client.tokenId,
       old.idempotencyKey,
@@ -176,19 +194,7 @@ describe('plan and steps agreement', () => {
     const created = resumeCreate(deps, client, create, pending.confirmationId, 'accepted');
     if (created.outcome !== 'created') throw new Error(created.outcome);
 
-    const approvals = new OwnerApprovalRepository(database);
-    const writeDeps: WriteDependencies = {
-      database,
-      projects,
-      tokens: deps.tokens,
-      devices: new McpDeviceRepository(database, approvals),
-      bindings: new DirectoryBindingRepository(database, approvals),
-      challenges: new BindingChallengeRepository(database),
-      history: new ProjectHistoryRepository(database),
-      steps: new ProjectStepRepository(database),
-      confirmations: new WriteConfirmationRepository(database),
-      now: () => NOW,
-    };
+    const writeDeps = writeDependencies();
     const write = readWriteRequest('update_project_context', {
       projectId: created.projectId,
       projectName: 'Rejestr',
@@ -202,5 +208,97 @@ describe('plan and steps agreement', () => {
     const card = projects.findCard(created.projectId);
     expect(card?.stepList.map((step) => step.text)).toEqual([...MILESTONES, 'Krok właściciela']);
     expect(card?.plan).toBe(PLAN);
+  });
+});
+
+/** M-008-TASK-002: technologies are their own list, written with the owner's consent. */
+describe('technologies through MCP', () => {
+  function register(technologies: string[]): string {
+    const create = parse({ ...COMPLETE, technologies });
+    const pending = beginCreate(deps, client, create);
+    if (pending.outcome !== 'confirmation_required') throw new Error(pending.outcome);
+    const created = resumeCreate(deps, client, create, pending.confirmationId, 'accepted');
+    if (created.outcome !== 'created') throw new Error(created.outcome);
+    return created.projectId;
+  }
+
+  function context(projectId: string, key: string, parts: Record<string, unknown>) {
+    const write = readWriteRequest('update_project_context', {
+      projectId,
+      projectName: 'Rejestr',
+      idempotencyKey: key,
+      ...parts,
+    });
+    if ('outcome' in write) throw new Error(JSON.stringify(write));
+    return write;
+  }
+
+  const both = (value: string[], expectedVersion = 0) => ({
+    description: { value: 'Nowy opis.', expectedVersion: 0 },
+    technologies: { value, expectedVersion },
+  });
+
+  it('shows the exact list on the form, stores it and binds the decision to it (T2-6, T2-7)', () => {
+    const create = parse(COMPLETE);
+    const pending = beginCreate(deps, client, create);
+    if (pending.outcome !== 'confirmation_required') throw new Error(pending.outcome);
+    expect(createConfirmationMessage(pending.form)).toContain('Technologie nowej karty: TypeScript, SQLite.');
+    const other = parse({ ...COMPLETE, technologies: ['SQLite', 'TypeScript'] });
+    expect(resumeCreate(deps, client, other, pending.confirmationId, 'accepted').outcome).toBe('invalid_confirmation');
+    expect(rows('projects')).toBe(0);
+
+    const empty = begin({ technologies: [], idempotencyKey: 'none' });
+    if (empty.outcome !== 'confirmation_required') throw new Error(empty.outcome);
+    expect(createConfirmationMessage(empty.form)).toContain('Technologie nowej karty: brak.');
+    expect(readCreateRequest({ ...COMPLETE, technologies: ['React', 'react'] }, NOW)).toMatchObject({
+      outcome: 'invalid_input',
+    });
+  });
+
+  it('writes the description and the list once, in the same order everywhere (T2-8)', () => {
+    const id = register(['TypeScript']);
+    const writeDeps = writeDependencies();
+    const write = context(id, 'both', both(['React', 'SQLite', 'Docker']));
+    const pending = beginWrite(writeDeps, client, write);
+    if (pending.outcome !== 'confirmation_required') throw new Error(pending.outcome);
+    expect(pending.form.context?.technologies).toEqual({
+      current: ['TypeScript'],
+      proposed: ['React', 'SQLite', 'Docker'],
+      expectedVersion: 0,
+    });
+    const applied = resumeWrite(writeDeps, client, write, pending.confirmationId, 'accepted');
+    expect(applied).toMatchObject({
+      outcome: 'applied',
+      effect: { technologies: { value: ['React', 'SQLite', 'Docker'], version: { version: 1 } } },
+      currentCard: { details: { technologies: ['React', 'SQLite', 'Docker'] }, versions: { details: 1, description: 1 } },
+    });
+    const card = projects.findCard(id);
+    expect(card?.details.technologies).toEqual(['React', 'SQLite', 'Docker']);
+
+    expect(beginWrite(writeDeps, client, write)).toMatchObject({
+      outcome: 'replayed',
+      effect: { technologies: { value: ['React', 'SQLite', 'Docker'] } },
+    });
+    expect(projects.findCard(id)?.versions).toEqual(card?.versions);
+  });
+
+  it('writes no part on a refusal, a changed list or a stale version (T2-7, T2-8)', () => {
+    const id = register(['TypeScript']);
+    const writeDeps = writeDependencies();
+    const before = projects.findCard(id);
+    const write = context(id, 'refused', both(['React']));
+    const pending = beginWrite(writeDeps, client, write);
+    if (pending.outcome !== 'confirmation_required') throw new Error(pending.outcome);
+    const swapped = context(id, 'refused', both(['Vite']));
+    expect(resumeWrite(writeDeps, client, swapped, pending.confirmationId, 'accepted').outcome).not.toBe('applied');
+    expect(resumeWrite(writeDeps, client, write, pending.confirmationId, 'declined').outcome).not.toBe('applied');
+    expect(beginWrite(writeDeps, client, context(id, 'stale', both(['React'], 3)))).toMatchObject({
+      outcome: 'version_conflict',
+      current: { technologies: { value: ['TypeScript'], version: { version: 0 } } },
+    });
+    expect(
+      beginWrite(writeDeps, client, context(id, 'same', { technologies: { value: ['TypeScript'], expectedVersion: 0 } })),
+    ).toMatchObject({ outcome: 'no_change' });
+    expect(projects.findCard(id)).toEqual(before);
   });
 });

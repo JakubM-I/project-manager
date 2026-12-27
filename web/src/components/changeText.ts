@@ -16,7 +16,7 @@ const FIELD_LABELS: Record<ProjectField, string> = {
   description: 'opis',
   currentState: 'bieżący stan',
   plan: 'plan',
-  details: 'szczegóły i linki',
+  details: 'technologie i szczegóły',
   status: 'status',
 };
 

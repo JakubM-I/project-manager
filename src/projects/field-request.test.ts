@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   fieldCommandOperation,
@@ -150,5 +151,47 @@ describe('field command validation', () => {
     expect(fieldCommandOperation('status')).toBe('set_project_status');
     expect(fieldCommandOperation('plan')).toBe('set_project_field:plan');
     expect(fieldCommandOperation('plan')).not.toBe(fieldCommandOperation('details'));
+  });
+});
+
+describe('technologies of the details section', () => {
+  const details = (technologies?: unknown) =>
+    readFieldCommand('details', {
+      value: { text: null, links: [], ...(technologies !== undefined && { technologies }) },
+      expectedVersion: 0,
+    });
+  const digest = (technologies?: unknown) => {
+    const command = details(technologies);
+    if (command === undefined) throw new Error('the command was rejected');
+    return fingerprintFieldCommand('p-1', command);
+  };
+
+  it('keeps the order and spelling, and refuses every broken list (T2-2)', () => {
+    expect(details([' React ', 'SQLite', 'C++'])).toMatchObject({
+      details: { technologies: ['React', 'SQLite', 'C++'] },
+    });
+    expect(details(['x'.repeat(40)])).toBeDefined();
+    for (const broken of [
+      [''],
+      ['  '],
+      ['x'.repeat(41)],
+      ['React', 'react'],
+      ['Node\n.js'],
+      ['React\n'],
+      [7],
+      'React',
+      null,
+      Array.from({ length: 41 }, (_, index) => `T${index}`),
+    ]) {
+      expect(details(broken), JSON.stringify(broken)).toBeUndefined();
+    }
+  });
+
+  it('keeps the digest of a command without the list and names a supplied one (T2-3)', () => {
+    const earlier = createHash('sha256')
+      .update(JSON.stringify(['p-1', 'details', 0, null, []]), 'utf8')
+      .digest('hex');
+    expect(digest()).toBe(earlier);
+    expect(new Set([digest(), digest([]), digest(['React', 'Vite']), digest(['Vite', 'React'])]).size).toBe(4);
   });
 });

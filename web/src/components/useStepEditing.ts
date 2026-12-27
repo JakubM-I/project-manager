@@ -150,8 +150,6 @@ export interface StepEditing {
   /** Whether one step's state command is in flight. */
   isSaving(stepId: string): boolean;
   toggleState(step: ProjectStepView): void;
-  /** Completes exactly this step with an explicit `done`, whatever its state. */
-  completeStep(step: ProjectStepView): void;
 
   /** Whether one step may move in one direction; the ends of the list cannot. */
   canMoveStep(stepId: string, delta: -1 | 1): boolean;
@@ -724,13 +722,6 @@ export function useStepEditing(
     [runState],
   );
 
-  const completeStep = useCallback(
-    (step: ProjectStepView): void => {
-      runState(step, 'done');
-    },
-    [runState],
-  );
-
   const canMoveStep = useCallback(
     (stepId: string, delta: -1 | 1): boolean =>
       canMove(
@@ -811,7 +802,6 @@ export function useStepEditing(
     editOnNewer,
     isSaving,
     toggleState,
-    completeStep,
     canMoveStep,
     moveStep,
     dropStep,

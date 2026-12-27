@@ -1217,18 +1217,6 @@ select.pm-input {
   }
 }
 
-.pm-resume-band {
-  display: grid;
-  gap: 16px;
-  margin-bottom: 32px;
-}
-
-@media (min-width: 1024px) {
-  .pm-resume-band {
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  }
-}
-
 .pm-panel {
   padding: 20px;
 }
@@ -1258,70 +1246,424 @@ select.pm-input {
   margin-top: 12px;
 }
 
-.pm-next-panel {
-  padding: 20px;
-  border-radius: 14px;
-  background: var(--pm-accent-soft);
+/*
+ * The card's rows share one pair of columns from 1024 px: current state and
+ * description, then steps and plan, with the history under the steps.
+ */
+.pm-band,
+.pm-work {
+  display: grid;
+  gap: 16px;
 }
 
-.pm-next-panel--idle {
-  background: var(--pm-surface-2);
+.pm-band {
+  margin-bottom: 16px;
 }
 
-.pm-next-panel .pm-panel__label {
+.pm-tech {
+  margin-bottom: 32px;
+}
+
+.pm-work {
+  gap: 32px 16px;
+}
+
+.pm-work > * {
+  min-width: 0;
+}
+
+.pm-work__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+
+@media (min-width: 768px) {
+  .pm-work__head {
+    min-height: 40px;
+  }
+}
+
+.pm-work__plan {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+@media (min-width: 1024px) {
+  .pm-band,
+  .pm-work {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+
+  .pm-band:not(.pm-band--empty) > .pm-panel {
+    min-height: 208px;
+  }
+
+  .pm-work {
+    grid-template-rows: auto 1fr;
+  }
+
+  .pm-work__plan {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .pm-work__history {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+/* The description never sets the height of its row; the current state does. */
+.pm-desc {
+  position: relative;
+}
+
+.pm-desc__inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.pm-desc__clip {
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+.pm-desc__clip--cut {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 44px), transparent);
+}
+
+.pm-desc__foot {
+  flex-shrink: 0;
+  margin: 4px 0 -8px -12px;
+}
+
+.pm-desc__more {
   color: var(--pm-accent-text);
 }
 
-.pm-next-panel--idle .pm-panel__label {
-  color: var(--pm-text-3);
+.pm-desc .pm-field-meta {
+  flex-shrink: 0;
 }
 
-.pm-next-panel__body {
+@media (min-width: 1024px) {
+  .pm-desc__inner {
+    position: absolute;
+    inset: 0;
+    padding: 20px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .pm-desc__clip {
+    max-height: 112px;
+  }
+}
+
+/* A phone reaches the next step without scrolling past the texts above it. */
+.pm-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: -8px 0 16px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--pm-accent-soft);
+  color: var(--pm-accent-text);
+  font-size: 14px;
+}
+
+.pm-jump > svg {
+  flex-shrink: 0;
+}
+
+.pm-jump__text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: var(--pm-text);
+}
+
+@media (min-width: 1024px) {
+  .pm-jump {
+    display: none;
+  }
+}
+
+/* ---------- Technologies (S-003) ---------- */
+
+.pm-details {
+  display: grid;
+  gap: 16px;
   margin-top: 8px;
 }
 
-.pm-next-panel__actions {
-  margin-top: 16px;
+.pm-details__main {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  min-width: 0;
 }
 
-.pm-next-title {
-  margin-top: 8px;
+@media (min-width: 1024px) {
+  .pm-tech > .pm-details--split {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .pm-tech > .pm-details--split .pm-link-list {
+    align-content: start;
+    margin-left: 8px;
+    padding-left: 12px;
+    border-left: 1px solid var(--pm-line);
+  }
+}
+
+.pm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 8px;
+}
+
+.pm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 0 12px 0 10px;
+  border-radius: 10px;
+  background: var(--pm-surface-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.pm-chip > svg {
+  flex-shrink: 0;
+  color: var(--pm-logo-light, var(--pm-text));
+}
+
+html.dark .pm-chip > svg {
+  color: var(--pm-logo-dark, var(--pm-text));
+}
+
+.pm-chip__letter {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--pm-line);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pm-text-2);
+}
+
+.pm-chip__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pm-chip--edit {
+  min-height: 44px;
+  padding-right: 0;
+}
+
+.pm-chip__remove {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  color: var(--pm-text-2);
+}
+
+.pm-chip__remove:hover {
+  background: var(--pm-line);
+  color: var(--pm-text);
+}
+
+@media (min-width: 768px) {
+  .pm-chip--edit {
+    min-height: 40px;
+  }
+
+  .pm-chip__remove {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.pm-tech-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 420px;
+}
+
+.pm-tech-add .pm-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.pm-tech-add__note {
+  margin-top: 6px;
+}
+
+/* ---------- Plan (S-003) ---------- */
+
+.pm-plan {
+  padding: 8px 20px;
+}
+
+.pm-plan__text {
+  padding: 8px 0;
+}
+
+.pm-plan .pm-editor,
+.pm-plan .pm-conflict {
+  margin: 8px 0 12px;
+}
+
+.pm-plan > .pm-field-meta {
+  margin-bottom: 12px;
+}
+
+.pm-plan__item {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  padding: 12px 0;
+  font-size: 14px;
+}
+
+.pm-plan__item + .pm-plan__item {
+  border-top: 1px solid var(--pm-line);
+}
+
+.pm-plan__number {
+  color: var(--pm-text-2);
+}
+
+.pm-plan__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pm-plan__description {
+  margin-top: 2px;
+  line-height: 1.55;
+  color: var(--pm-text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Description dialog (S-003) ---------- */
+
+.pm-dialog {
+  width: min(680px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(80vh, 760px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--pm-surface);
+  color: var(--pm-text);
+  box-shadow: var(--pm-shadow-hover), 0 24px 64px oklch(0 0 0 / 0.24);
+  overflow: hidden;
+}
+
+.pm-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.pm-dialog::backdrop {
+  background: oklch(0 0 0 / 0.45);
+}
+
+/* The page behind the dialog keeps its place. */
+html:has(.pm-dialog[open]) {
+  overflow: hidden;
+}
+
+.pm-dialog__head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 64px;
+  padding: 12px 12px 12px 24px;
+  border-bottom: 1px solid var(--pm-line);
+}
+
+.pm-dialog__head h2 {
   font-size: 16px;
   font-weight: 600;
 }
 
-.pm-next-text {
-  margin-top: 4px;
-  font-size: 14px;
-  color: var(--pm-text-2);
+/* The title takes focus only to be read first; it is not a control. */
+.pm-dialog__head h2:focus {
+  outline: none;
 }
 
-.pm-detail-columns {
-  display: grid;
-  gap: 32px;
+.pm-dialog__tools {
+  display: flex;
+  gap: 4px;
 }
 
-@media (min-width: 1024px) {
-  .pm-detail-columns {
-    grid-template-columns: minmax(0, 1fr) 320px;
+.pm-dialog__body {
+  min-height: 0;
+  padding: 20px 24px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.pm-dialog__body:focus-visible {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: -2px;
+}
+
+.pm-dialog__body > .pm-section__body {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--pm-text);
+}
+
+.pm-dialog .pm-editor,
+.pm-dialog .pm-conflict {
+  margin-top: 0;
+}
+
+.pm-dialog .pm-editor__textarea {
+  min-height: min(320px, 38vh);
+}
+
+@media (max-width: 767px) {
+  .pm-dialog {
+    width: 100vw;
+    max-height: 88vh;
+    margin: auto 0 0;
+    border-radius: 16px 16px 0 0;
   }
 }
 
-.pm-detail-work {
-  display: grid;
-  gap: 32px;
-  align-content: start;
-}
-
-.pm-detail-aside {
-  display: grid;
-  gap: 24px;
-  align-content: start;
-}
-
-.pm-section {
-  display: grid;
-  gap: 12px;
+.pm-conflict__scroll {
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .pm-section__title {
@@ -1335,18 +1677,6 @@ select.pm-input {
   color: var(--pm-text-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.pm-section__card {
-  padding: 20px;
-}
-
-.pm-section__label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--pm-text-3);
 }
 
 .pm-section__empty {
@@ -1382,7 +1712,6 @@ select.pm-input {
  * edited from the place that already names it. The button keeps the 44/40 px
  * target while the icon stays at the section's own size.
  */
-.pm-section__head,
 .pm-panel__head {
   display: flex;
   align-items: center;
@@ -1532,7 +1861,7 @@ select.pm-input {
 .pm-link-list {
   display: grid;
   gap: 2px;
-  margin-top: 8px;
+  min-width: 0;
 }
 
 .pm-link-row {
@@ -1547,6 +1876,12 @@ select.pm-input {
 
 .pm-link-row:hover {
   background: var(--pm-surface-2);
+}
+
+.pm-link-row__icon {
+  display: grid;
+  flex-shrink: 0;
+  color: var(--pm-text-2);
 }
 
 .pm-link-row__label {
@@ -1806,6 +2141,45 @@ select.pm-input {
   overflow: visible;
 }
 
+/* Completed steps before the next one, folded into one row. */
+.pm-steps__fold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--pm-line);
+  border-radius: 14px 14px 0 0;
+  font-size: 14px;
+  color: var(--pm-text-2);
+  text-align: left;
+}
+
+.pm-steps__fold:hover {
+  background: var(--pm-surface-2);
+}
+
+.pm-steps__fold-icon {
+  display: grid;
+  color: var(--pm-st-active);
+}
+
+.pm-steps__fold-label {
+  flex: 1;
+  font-weight: 500;
+}
+
+.pm-steps__fold-action {
+  font-weight: 500;
+  color: var(--pm-accent-text);
+}
+
+.pm-steps__all-done {
+  font-weight: 400;
+  color: var(--pm-st-active);
+}
+
 .pm-steps__list {
   display: grid;
 }
@@ -1906,6 +2280,14 @@ select.pm-input {
   padding: 10px 8px;
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+
+.pm-step--next .pm-step__row {
+  background: var(--pm-accent-soft);
+}
+
+.pm-step--next .pm-step__badge {
+  background: var(--pm-surface);
 }
 
 .pm-step--next .pm-step__text {
@@ -2222,12 +2604,6 @@ select.pm-input {
 .pm-steps__add-error {
   margin: 0;
   padding: 0 16px 12px;
-}
-
-.pm-steps__hint {
-  padding: 0 4px;
-  font-size: 13px;
-  color: var(--pm-text-3);
 }
 
 /* ---------- History (S-003) ---------- */

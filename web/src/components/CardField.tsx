@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from 'react';
-import { AlertTriangle, Check, Link2, Pencil, Plus, Trash2 } from 'lucide-react';
-import type { ProjectDetails, ProjectFieldValue, ProjectStatus } from '../api';
+import { AlertTriangle, Check, Pencil } from 'lucide-react';
+import type { ProjectFieldValue, ProjectStatus } from '../api';
 import { PROJECT_STATUSES } from '../api';
 import { formatUpdatedAt } from '../format';
 import { StoredAuthorTag } from './StoredAuthorTag';
 import { StatusBadge } from './StatusBadge';
 import { CardValue, FIELD_LABELS } from './CardValue';
+import { Counter } from './Counter';
+import { DetailsEditor } from './DetailsEditor';
+import { PlanView } from './PlanView';
 import {
   NAME_MAX_CHARACTERS,
   TEXT_MAX_CHARACTERS,
-  countCharacters,
   type DetailsDraft,
   type DraftValue,
   type EditableField,
-  type LinkDraft,
 } from './cardEditing';
 import type { FieldController, StatusController } from './useCardEditing';
 
@@ -27,18 +28,20 @@ import type { FieldController, StatusController } from './useCardEditing';
  * and `⌘/Ctrl+Enter` saves.
  */
 
-interface FieldSurfaceProps {
-  readonly controller: FieldController;
-  /** The saved value, rendered when no draft is open. */
-  readonly savedValue: DraftValue | ProjectFieldValue;
+/** Who last wrote a field and when, as its section shows it. */
+export interface FieldMeta {
   /** The author of the last write to this field, or `null` when never written. */
   readonly author: string | null;
   readonly authorType?: 'owner' | 'agent' | null;
   readonly authorName?: string | null;
   /** The time of the last write, or `null` when never written. */
   readonly updatedAt: string | null;
-  /** Whether the saved value may show the section's approved empty sentence. */
-  readonly emptyText?: boolean;
+}
+
+interface FieldSurfaceProps extends FieldMeta {
+  readonly controller: FieldController;
+  /** The saved value, rendered when no draft is open. */
+  readonly savedValue: DraftValue | ProjectFieldValue;
 }
 
 /**
@@ -72,32 +75,13 @@ function useEditorFocus(
   return bodyRef;
 }
 
-function Counter({ value, max }: { value: string; max: number }): ReactElement {
-  const used = countCharacters(value.trim());
-  return (
-    <span className={used > max ? 'pm-counter pm-counter--over' : 'pm-counter'} aria-hidden="true">
-      {used}/{max}
-    </span>
-  );
-}
-
 /**
  * The author and time of the last write to one field.
  *
  * A field no command has written yet has neither, and the line is omitted rather
  * than filled with an invented identity or date.
  */
-function FieldMetaLine({
-  author,
-  authorType,
-  authorName,
-  updatedAt,
-}: {
-  author: string | null;
-  authorType?: 'owner' | 'agent' | null;
-  authorName?: string | null;
-  updatedAt: string | null;
-}): ReactElement | null {
+export function FieldMetaLine({ author, authorType, authorName, updatedAt }: FieldMeta): ReactElement | null {
   const time = formatUpdatedAt(updatedAt);
   if (author === null || time === null) {
     return null;
@@ -111,19 +95,39 @@ function FieldMetaLine({
   );
 }
 
+/** The pencil in a section's header; it stays mounted, so focus can return to it. */
+function EditTrigger({
+  controller,
+  label,
+  triggerRef,
+}: {
+  controller: FieldController;
+  label: string;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+}): ReactElement {
+  const open = controller.draft !== null;
+  return (
+    <button
+      ref={triggerRef}
+      type="button"
+      className="pm-icon-btn pm-focus pm-press"
+      aria-label={open ? `Edytujesz: ${label}` : `Edytuj: ${label}`}
+      aria-expanded={open}
+      aria-disabled={controller.draft?.phase.kind === 'saving'}
+      onClick={open ? () => undefined : controller.open}
+    >
+      <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />
+    </button>
+  );
+}
+
 /**
  * The editor or the conflict comparison of one field, without its own header.
  *
  * The editor keeps the S-003 order — value, validation, actions — and turns into
  * the conflict comparison when the server holds a newer version of that field.
  */
-export function FieldBody({
-  controller,
-  label,
-}: {
-  controller: FieldController;
-  label: string;
-}): ReactElement | null {
+export function FieldBody({ controller }: { controller: FieldController }): ReactElement | null {
   const draft = controller.draft;
   /**
    * The container is the same element in every phase.
@@ -137,7 +141,7 @@ export function FieldBody({
 
   // Focus follows the phase: a conflict takes it to the comparison's first
   // decision, and either decision that leaves the comparison lands it in the
-  // editor — the field for the text fields, the section's text area for details.
+  // editor, on its first field.
   const phaseKind = draft?.phase.kind ?? null;
   const previousPhase = useRef<string | null>(null);
   useEffect(() => {
@@ -151,8 +155,7 @@ export function FieldBody({
       container.querySelector<HTMLElement>('.pm-conflict__actions button')?.focus();
     } else if (previousPhase.current === 'conflict' && phaseKind === 'editing') {
       // "Edytuj na bazie nowszej" opens the editor on the newer value. The first
-      // field in document order is the one the owner came to edit: the name
-      // input, or the details section's text area.
+      // field in document order is the one the owner came to edit.
       const field = container.querySelector<HTMLElement>('input, textarea');
       field?.focus();
       if (field instanceof HTMLInputElement) {
@@ -205,7 +208,6 @@ export function FieldBody({
       {inConflict ? (
         <ConflictCompare
           field={controller.field}
-          label={label}
           serverValue={draft.phase.server.value}
           serverAuthor={draft.phase.server.version.updatedBy}
           serverAuthorType={draft.phase.server.version.updatedByType}
@@ -299,6 +301,12 @@ export function FieldBody({
   );
 }
 
+/** What the owner needs to know about one text while writing it. */
+const TEXT_HINTS: Partial<Record<EditableField, string>> = {
+  description: 'Akapity oddziel pustą linią. ⌘/Ctrl+Enter zapisuje, Esc anuluje.',
+  plan: 'Nazwa pozycji w pierwszej linii, opis pod nią. Pozycje oddziel pustą linią, numery dodamy sami.',
+};
+
 function TextEditor({
   field,
   value,
@@ -354,7 +362,7 @@ function TextEditor({
       />
       <div className="pm-editor__hint">
         <span className="pm-field__hint" id={`card-field-${field}-hint`}>
-          Wyczyszczenie pola usuwa jego wartość.
+          {TEXT_HINTS[field] ?? 'Wyczyszczenie pola usuwa jego wartość.'}
         </span>
         <Counter value={value} max={TEXT_MAX_CHARACTERS} />
       </div>
@@ -362,114 +370,22 @@ function TextEditor({
   );
 }
 
-function DetailsEditor({
+/** One side of a comparison; a description scrolls, so both sides and the actions fit. */
+function ComparedValue({
+  field,
   value,
-  disabled,
-  onChange,
-  invalid,
-  errorId,
+  label,
 }: {
-  value: DetailsDraft;
-  disabled: boolean;
-  onChange: (value: DetailsDraft) => void;
-  invalid: boolean;
-  errorId: string | undefined;
+  field: EditableField;
+  value: DraftValue | ProjectFieldValue;
+  label: string;
 }): ReactElement {
-  const setLink = (index: number, change: LinkDraft): void => {
-    onChange({
-      ...value,
-      links: value.links.map((link, position) => (position === index ? change : link)),
-    });
-  };
-
+  if (field !== 'description') {
+    return <CardValue field={field} value={value} emptyText />;
+  }
   return (
-    <div className="pm-details-editor">
-      <div className="pm-field">
-        <label htmlFor="card-field-details">Tekst</label>
-        <textarea
-          id="card-field-details"
-          className="pm-input pm-editor__textarea"
-          rows={4}
-          value={value.text}
-          readOnly={disabled}
-          onChange={(event) => onChange({ ...value, text: event.target.value })}
-          aria-invalid={invalid}
-          aria-describedby={errorId ?? 'card-field-details-hint'}
-        />
-        <div className="pm-editor__hint">
-          <span className="pm-field__hint" id="card-field-details-hint">
-            Wyczyszczenie usuwa tekst sekcji.
-          </span>
-          <Counter value={value.text} max={TEXT_MAX_CHARACTERS} />
-        </div>
-      </div>
-
-      <fieldset className="pm-link-editor">
-        <legend className="pm-link-editor__legend">Linki</legend>
-        {value.links.length === 0 && (
-          <p className="pm-field__hint">Brak linków. Dodaj link z etykietą i pełnym adresem.</p>
-        )}
-        {value.links.map((link, index) => (
-          <div className="pm-link-editor__row" key={index}>
-            <span className="pm-link-editor__icon" aria-hidden="true">
-              <Link2 size={15} strokeWidth={1.5} />
-            </span>
-            <div className="pm-field">
-              <label htmlFor={`card-link-label-${index}`}>
-                Etykieta <span className="pm-field__hint">np. Repozytorium</span>
-              </label>
-              <input
-                id={`card-link-label-${index}`}
-                className="pm-input"
-                value={link.label}
-                readOnly={disabled}
-                onChange={(event) => setLink(index, { ...link, label: event.target.value })}
-              />
-            </div>
-            <div className="pm-field">
-              <label htmlFor={`card-link-url-${index}`}>
-                Adres <span className="pm-field__hint">http:// lub https://</span>
-              </label>
-              <input
-                id={`card-link-url-${index}`}
-                className="pm-input"
-                inputMode="url"
-                value={link.url}
-                readOnly={disabled}
-                onChange={(event) => setLink(index, { ...link, url: event.target.value })}
-              />
-            </div>
-            <button
-              type="button"
-              className="pm-icon-btn pm-focus pm-press pm-link-editor__remove"
-              aria-label={`Usuń link: ${link.label.trim().length > 0 ? link.label.trim() : 'bez etykiety'}`}
-              aria-disabled={disabled}
-              onClick={
-                disabled
-                  ? undefined
-                  : () => onChange({ ...value, links: value.links.filter((_, position) => position !== index) })
-              }
-            >
-              <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-        ))}
-        <div>
-          <button
-            type="button"
-            className="pm-btn pm-btn--secondary pm-focus pm-press"
-            aria-disabled={disabled}
-            onClick={
-              disabled
-                ? undefined
-                : () => onChange({ ...value, links: [...value.links, { label: '', url: '' }] })
-            }
-          >
-            <Plus size={16} strokeWidth={2} aria-hidden="true" />
-            Dodaj link
-          </button>
-        </div>
-      </fieldset>
+    <div className="pm-conflict__scroll pm-focus" tabIndex={0} role="region" aria-label={label}>
+      <CardValue field={field} value={value} emptyText />
     </div>
   );
 }
@@ -480,7 +396,6 @@ function DetailsEditor({
  */
 function ConflictCompare({
   field,
-  label,
   serverValue,
   serverAuthor,
   serverAuthorType,
@@ -492,8 +407,7 @@ function ConflictCompare({
   onEditOnNewer,
 }: {
   field: EditableField;
-  label: string;
-  serverValue: ProjectFieldValue | ProjectDetails;
+  serverValue: ProjectFieldValue;
   serverAuthor: string | null;
   serverAuthorType?: 'owner' | 'agent' | null;
   serverAuthorName?: string | null;
@@ -511,8 +425,8 @@ function ConflictCompare({
           <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
         </span>
         <span>
-          {label} zmieniło się po rozpoczęciu Twojej edycji. Twoja wersja nie została zapisana — porównaj
-          i wybierz.
+          {field === 'name' ? 'Nazwa' : 'Ta sekcja'} zmieniła się po rozpoczęciu Twojej edycji. Twoja wersja
+          nie została zapisana. Porównaj i wybierz.
         </span>
       </div>
       <div className="pm-conflict__compare">
@@ -526,11 +440,11 @@ function ConflictCompare({
               {time !== null && <time dateTime={serverTime ?? undefined}>{time}</time>}
             </span>
           </p>
-          <CardValue field={field} value={serverValue} />
+          <ComparedValue field={field} value={serverValue} label="Nowsza wersja opisu" />
         </div>
         <div className="pm-conflict__card pm-conflict__card--mine">
           <p className="pm-conflict__label pm-conflict__label--accent">Twoja wersja (niezapisana)</p>
-          <CardValue field={field} value={draftValue} />
+          <ComparedValue field={field} value={draftValue} label="Twoja wersja opisu" />
         </div>
       </div>
       <div className="pm-conflict__actions">
@@ -548,55 +462,62 @@ function ConflictCompare({
   );
 }
 
-/** One editable section of the context column: header, pencil, value or editor. */
-export function CardSection({
-  controller,
-  headingId,
-  savedValue,
-  author,
-  authorType,
-  authorName,
-  updatedAt,
-  emptyText = false,
-}: FieldSurfaceProps & { readonly headingId: string }): ReactElement {
+/** The full-width section with the technologies, the free text and the links. */
+export function DetailsPanel({ controller, savedValue, ...meta }: FieldSurfaceProps): ReactElement {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const bodyRef = useEditorFocus(controller, triggerRef);
-  const label = FIELD_LABELS[controller.field];
-  const open = controller.draft !== null;
-  const saving = controller.draft?.phase.kind === 'saving';
+  const label = FIELD_LABELS.details;
 
   return (
-    <section className="pm-card pm-section__card" aria-labelledby={headingId}>
-      <div className="pm-section__head">
-        <h2 id={headingId} className="pm-section__label">
+    <section className="pm-card pm-panel pm-tech" aria-labelledby="details-h">
+      <div className="pm-panel__head">
+        <h2 id="details-h" className="pm-panel__label">
           {label}
         </h2>
-        <button
-          ref={triggerRef}
-          type="button"
-          className="pm-icon-btn pm-focus pm-press"
-          aria-label={open ? `Edytujesz: ${label}` : `Edytuj: ${label}`}
-          aria-expanded={open}
-          aria-disabled={saving}
-          onClick={open ? () => undefined : controller.open}
-        >
-          <Pencil size={15} strokeWidth={1.5} aria-hidden="true" />
-        </button>
+        <EditTrigger controller={controller} label={label} triggerRef={triggerRef} />
       </div>
       <div ref={bodyRef}>
-        <FieldBody controller={controller} label={label} />
+        <FieldBody controller={controller} />
       </div>
-      {!open && (
+      {controller.draft === null && (
         <>
-          <CardValue field={controller.field} value={savedValue} emptyText={emptyText} />
-          <FieldMetaLine author={author} authorType={authorType} authorName={authorName} updatedAt={updatedAt} />
+          <CardValue field="details" value={savedValue} emptyText />
+          <FieldMetaLine {...meta} />
         </>
       )}
     </section>
   );
 }
 
-/** The current-state panel of the resume band, with its own value and editor. */
+/** The plan next to the steps, under the same kind of heading. */
+export function PlanSection({ controller, savedValue, ...meta }: FieldSurfaceProps): ReactElement {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const bodyRef = useEditorFocus(controller, triggerRef);
+
+  return (
+    <section className="pm-work__plan" aria-labelledby="plan-h">
+      <div className="pm-work__head">
+        <h2 id="plan-h" className="pm-section__title">
+          {FIELD_LABELS.plan}
+        </h2>
+        <EditTrigger controller={controller} label={FIELD_LABELS.plan} triggerRef={triggerRef} />
+      </div>
+      <div className="pm-card pm-plan">
+        <div ref={bodyRef}>
+          <FieldBody controller={controller} />
+        </div>
+        {controller.draft === null && (
+          <>
+            <PlanView plan={savedValue as string} />
+            <FieldMetaLine {...meta} />
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The current-state panel of the card's first row, with its own value and editor. */
 export function StatePanel({
   controller,
   savedValue,
@@ -630,7 +551,7 @@ export function StatePanel({
         </button>
       </div>
       <div ref={bodyRef}>
-        <FieldBody controller={controller} label="Bieżący stan" />
+        <FieldBody controller={controller} />
       </div>
       {!open && (
         <>
@@ -696,7 +617,7 @@ export function ProjectTitle({
       </button>
       {open && (
         <div ref={bodyRef} className="pm-title-editor">
-          <FieldBody controller={controller} label="Nazwa projektu" />
+          <FieldBody controller={controller} />
         </div>
       )}
     </div>

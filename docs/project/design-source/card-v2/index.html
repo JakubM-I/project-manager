@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karta projektu v2 – makieta</title>
+<!-- Makieta do przeglądu. Korzysta z prawdziwych stylów panelu; nowe reguły są tylko w bloku poniżej. -->
+<link rel="stylesheet" href="../../../../web/src/styles/tokens.css">
+<link rel="stylesheet" href="../../../../web/src/styles/app.css">
+<style>
+/* ===== Nowe reguły układu v2 ===== */
+.v2-row { display: grid; gap: 16px; }
+.v2-band { margin-bottom: 16px; }
+.v2-tech { margin-bottom: 32px; }
+.v2-work { display: grid; gap: 32px 16px; }
+@media (min-width: 1024px) {
+  .v2-row, .v2-work { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+  .v2-work { grid-template-rows: auto 1fr; }
+  .v2-work__plan { grid-column: 2; grid-row: 1 / span 2; }
+  .v2-work__history { grid-column: 1; grid-row: 2; }
+  .v2-band:not(.is-empty) .pm-panel { min-height: 208px; }
+}
+/* Opis nie wpływa na wysokość pasa: wyznacza ją Bieżący stan. */
+.v2-desc { position: relative; }
+.v2-desc__inner { display: flex; flex-direction: column; min-height: 0; }
+.v2-desc__clip { position: relative; flex: 1; min-height: 0; overflow: hidden; margin-top: 4px; }
+.v2-desc__clip.is-cut { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+.v2-desc__foot { margin: 4px 0 -8px -12px; }
+@media (min-width: 1024px) {
+  .v2-desc__inner { position: absolute; inset: 0; padding: 20px; }
+}
+@media (max-width: 1023px) { .v2-desc__clip { max-height: 112px; } }
+.v2-more { color: var(--pm-accent-text); }
+.v2-prose p + p { margin-top: 12px; }
+
+/* Technologie i szczegóły: te same dwie kolumny co reszta karty. */
+.v2-tech__grid { display: grid; gap: 16px; margin-top: 8px; }
+@media (min-width: 1024px) {
+  .v2-tech__grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 0; }
+  .v2-tech__links { border-left: 1px solid var(--pm-line); padding-left: 20px; margin-left: 8px; }
+}
+.v2-chips { display: flex; flex-wrap: wrap; gap: 8px; align-content: start; }
+.v2-chip { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px 0 10px; border-radius: 10px; background: var(--pm-surface-2); font-size: 14px; font-weight: 500; white-space: nowrap; }
+.v2-chip > svg { flex-shrink: 0; color: var(--logo-l, var(--pm-text)); }
+html.dark .v2-chip > svg { color: var(--logo-d, var(--pm-text)); }
+.mono .v2-chip > svg, html.dark .mono .v2-chip > svg { color: var(--pm-text-2); }
+.v2-chip__letter { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; background: var(--pm-line); font-size: 11px; font-weight: 600; color: var(--pm-text-2); }
+.v2-link { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 8px; margin: 0 -8px; border-radius: 10px; font-size: 14px; }
+@media (min-width: 768px) { .v2-link { min-height: 40px; } }
+.v2-link:hover { background: var(--pm-surface-2); }
+.v2-link b { flex: 1; font-weight: 500; }
+.v2-link span { font-size: 12px; color: var(--pm-text-3); }
+
+/* Plan i Kroki mają ten sam nagłówek nad kartą, więc karty zaczynają się na równi. */
+.v2-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; margin-bottom: 8px; }
+.v2-plan { padding: 8px 20px; }
+.v2-plan li { display: grid; grid-template-columns: 24px minmax(0, 1fr); padding: 12px 0; }
+.v2-plan__no { font-size: 14px; line-height: inherit; color: var(--pm-text-2); font-variant-numeric: tabular-nums; }
+.v2-plan li + li { border-top: 1px solid var(--pm-line); }
+.v2-plan strong { display: block; font-size: 14px; font-weight: 600; }
+.v2-plan p { margin-top: 2px; font-size: 14px; line-height: 1.55; color: var(--pm-text-2); }
+.pm-step--next .pm-step__row { background: var(--pm-accent-soft); }
+.pm-step--next .pm-step__badge { background: var(--pm-surface); }
+.v2-alldone { font-weight: 400; color: var(--pm-st-active); }
+
+/* Okno z pełnym opisem */
+.v2-dialog { margin: auto; min-height: 0; width: min(680px, calc(100vw - 32px)); max-height: min(80vh, 760px); padding: 0; border: 0; border-radius: 16px; background: var(--pm-surface); color: var(--pm-text); box-shadow: var(--pm-shadow-hover), 0 24px 64px oklch(0 0 0 / .24); overflow: hidden; }
+.v2-dialog[open] { display: flex; flex-direction: column; }
+.v2-dialog::backdrop { background: oklch(0 0 0 / .45); }
+.v2-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 12px 24px; border-bottom: 1px solid var(--pm-line); }
+.v2-dialog__head h2 { font-size: 16px; font-weight: 600; }
+.v2-dialog__tools { display: flex; gap: 4px; }
+.v2-dialog__body { overflow-y: auto; padding: 20px 24px 28px; font-size: 15px; line-height: 1.65; }
+@media (max-width: 767px) {
+  .v2-dialog { width: 100vw; max-width: 100vw; max-height: 88vh; margin: auto 0 0; border-radius: 16px 16px 0 0; }
+}
+/* Okno: edycja, konflikt, błąd */
+html:has(.v2-dialog[open]) { overflow: hidden; }
+.v2-dialog__head h2:focus { outline: none; }
+.v2-dialog__body:focus-visible { outline: 2px solid var(--pm-accent); outline-offset: -2px; }
+.v2-dialog .pm-editor { margin-top: 0; }
+.v2-dialog .pm-editor__textarea { min-height: min(320px, 38vh); padding: 10px 12px; line-height: 1.6; resize: vertical; }
+.v2-dialog .pm-conflict { margin-top: 0; }
+.v2-scrolltext { max-height: 220px; overflow-y: auto; font-size: 14px; line-height: 1.55; }
+.v2-scrolltext p + p { margin-top: 8px; }
+
+/* Wykonane kroki przed następnym są zwinięte, gdy jest ich więcej niż 3. */
+.v2-donebar { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--pm-line); border-radius: 14px 14px 0 0; font-size: 14px; color: var(--pm-text-2); text-align: left; }
+.v2-donebar:hover { background: var(--pm-surface-2); }
+.v2-donebar__ok { display: grid; color: var(--pm-st-active); }
+.v2-donebar b { flex: 1; font-weight: 500; }
+.v2-donebar i { font-style: normal; color: var(--pm-accent-text); font-weight: 500; }
+
+/* Telefon: skrót do następnego kroku, bo lista jest niżej na stronie. */
+.v2-jump { display: none; }
+@media (max-width: 1023px) {
+  .v2-jump { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: -8px 0 16px; padding: 8px 12px; border-radius: 10px; background: var(--pm-accent-soft); color: var(--pm-accent-text); font-size: 14px; }
+  .v2-jump b { flex: 1; font-weight: 600; color: var(--pm-text); }
+  .v2-work section { scroll-margin-top: 72px; }
+}
+
+/* Edycja technologii */
+.v2-techedit { display: grid; gap: 16px; margin-top: 8px; }
+.v2-chip--edit { height: 44px; padding-right: 0; }
+.v2-chip--edit button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; color: var(--pm-text-2); }
+.v2-chip--edit button:hover { background: var(--pm-line); color: var(--pm-text); }
+@media (min-width: 768px) { .v2-chip--edit { height: 40px; } .v2-chip--edit button { width: 40px; height: 40px; } }
+.v2-addtech { display: flex; gap: 8px; align-items: end; max-width: 420px; }
+.v2-addtech .pm-field { flex: 1; }
+.v2-label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 500; }
+
+/* Tylko do przeglądu */
+.rv { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 16px; padding: 4px; border: 1px dashed var(--pm-text-3); border-radius: 12px; font-size: 12px; color: var(--pm-text-2); }
+.rv span { padding: 0 8px; color: var(--pm-text-3); font-weight: 500; }
+  .rv select { min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--pm-surface); box-shadow: var(--pm-shadow); font-size: 12px; }
+.rv button { padding: 4px 8px; border-radius: 8px; }
+.rv button[aria-pressed=true] { background: var(--pm-surface); box-shadow: var(--pm-shadow); color: var(--pm-text); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<p class="pm-sr-only" id="live" role="status" aria-live="polite"></p>
+<dialog class="pm-root v2-dialog" id="dlg" aria-labelledby="dlg-h"></dialog>
+<script>
+const TECH = [{"name": "TypeScript", "path": "M1.125 0C.502 0 0 .502 0 1.125v21.75C0 23.498.502 24 1.125 24h21.75c.623 0 1.125-.502 1.125-1.125V1.125C24 .502 23.498 0 22.875 0zm17.363 9.75c.612 0 1.154.037 1.627.111a6.38 6.38 0 0 1 1.306.34v2.458a3.95 3.95 0 0 0-.643-.361 5.093 5.093 0 0 0-.717-.26 5.453 5.453 0 0 0-1.426-.2c-.3 0-.573.028-.819.086a2.1 2.1 0 0 0-.623.242c-.17.104-.3.229-.393.374a.888.888 0 0 0-.14.49c0 .196.053.373.156.529.104.156.252.304.443.444s.423.276.696.41c.273.135.582.274.926.416.47.197.892.407 1.266.628.374.222.695.473.963.753.268.279.472.598.614.957.142.359.214.776.214 1.253 0 .657-.125 1.21-.373 1.656a3.033 3.033 0 0 1-1.012 1.085 4.38 4.38 0 0 1-1.487.596c-.566.12-1.163.18-1.79.18a9.916 9.916 0 0 1-1.84-.164 5.544 5.544 0 0 1-1.512-.493v-2.63a5.033 5.033 0 0 0 3.237 1.2c.333 0 .624-.03.872-.09.249-.06.456-.144.623-.25.166-.108.29-.234.373-.38a1.023 1.023 0 0 0-.074-1.089 2.12 2.12 0 0 0-.537-.5 5.597 5.597 0 0 0-.807-.444 27.72 27.72 0 0 0-1.007-.436c-.918-.383-1.602-.852-2.053-1.405-.45-.553-.676-1.222-.676-2.005 0-.614.123-1.141.369-1.582.246-.441.58-.804 1.004-1.089a4.494 4.494 0 0 1 1.47-.629 7.536 7.536 0 0 1 1.77-.201zm-15.113.188h9.563v2.166H9.506v9.646H6.789v-9.646H3.375z", "light": "#3178C6", "dark": "#5A9BE0"}, {"name": "React", "path": "M14.23 12.004a2.236 2.236 0 0 1-2.235 2.236 2.236 2.236 0 0 1-2.236-2.236 2.236 2.236 0 0 1 2.235-2.236 2.236 2.236 0 0 1 2.236 2.236zm2.648-10.69c-1.346 0-3.107.96-4.888 2.622-1.78-1.653-3.542-2.602-4.887-2.602-.41 0-.783.093-1.106.278-1.375.793-1.683 3.264-.973 6.365C1.98 8.917 0 10.42 0 12.004c0 1.59 1.99 3.097 5.043 4.03-.704 3.113-.39 5.588.988 6.38.32.187.69.275 1.102.275 1.345 0 3.107-.96 4.888-2.624 1.78 1.654 3.542 2.603 4.887 2.603.41 0 .783-.09 1.106-.275 1.374-.792 1.683-3.263.973-6.365C22.02 15.096 24 13.59 24 12.004c0-1.59-1.99-3.097-5.043-4.032.704-3.11.39-5.587-.988-6.38-.318-.184-.688-.277-1.092-.278zm-.005 1.09v.006c.225 0 .406.044.558.127.666.382.955 1.835.73 3.704-.054.46-.142.945-.25 1.44-.96-.236-2.006-.417-3.107-.534-.66-.905-1.345-1.727-2.035-2.447 1.592-1.48 3.087-2.292 4.105-2.295zm-9.77.02c1.012 0 2.514.808 4.11 2.28-.686.72-1.37 1.537-2.02 2.442-1.107.117-2.154.298-3.113.538-.112-.49-.195-.964-.254-1.42-.23-1.868.054-3.32.714-3.707.19-.09.4-.127.563-.132zm4.882 3.05c.455.468.91.992 1.36 1.564-.44-.02-.89-.034-1.345-.034-.46 0-.915.01-1.36.034.44-.572.895-1.096 1.345-1.565zM12 8.1c.74 0 1.477.034 2.202.093.406.582.802 1.203 1.183 1.86.372.64.71 1.29 1.018 1.946-.308.655-.646 1.31-1.013 1.95-.38.66-.773 1.288-1.18 1.87-.728.063-1.466.098-2.21.098-.74 0-1.477-.035-2.202-.093-.406-.582-.802-1.204-1.183-1.86-.372-.64-.71-1.29-1.018-1.946.303-.657.646-1.313 1.013-1.954.38-.66.773-1.286 1.18-1.868.728-.064 1.466-.098 2.21-.098zm-3.635.254c-.24.377-.48.763-.704 1.16-.225.39-.435.782-.635 1.174-.265-.656-.49-1.31-.676-1.947.64-.15 1.315-.283 2.015-.386zm7.26 0c.695.103 1.365.23 2.006.387-.18.632-.405 1.282-.66 1.933-.2-.39-.41-.783-.64-1.174-.225-.392-.465-.774-.705-1.146zm3.063.675c.484.15.944.317 1.375.498 1.732.74 2.852 1.708 2.852 2.476-.005.768-1.125 1.74-2.857 2.475-.42.18-.88.342-1.355.493-.28-.958-.646-1.956-1.1-2.98.45-1.017.81-2.01 1.085-2.964zm-13.395.004c.278.96.645 1.957 1.1 2.98-.45 1.017-.812 2.01-1.086 2.964-.484-.15-.944-.318-1.37-.5-1.732-.737-2.852-1.706-2.852-2.474 0-.768 1.12-1.742 2.852-2.476.42-.18.88-.342 1.356-.494zm11.678 4.28c.265.657.49 1.312.676 1.948-.64.157-1.316.29-2.016.39.24-.375.48-.762.705-1.158.225-.39.435-.788.636-1.18zm-9.945.02c.2.392.41.783.64 1.175.23.39.465.772.705 1.143-.695-.102-1.365-.23-2.006-.386.18-.63.406-1.282.66-1.933zM17.92 16.32c.112.493.2.968.254 1.423.23 1.868-.054 3.32-.714 3.708-.147.09-.338.128-.563.128-1.012 0-2.514-.807-4.11-2.28.686-.72 1.37-1.536 2.02-2.44 1.107-.118 2.154-.3 3.113-.54zm-11.83.01c.96.234 2.006.415 3.107.532.66.905 1.345 1.727 2.035 2.446-1.595 1.483-3.092 2.295-4.11 2.295-.22-.005-.406-.05-.553-.132-.666-.38-.955-1.834-.73-3.703.054-.46.142-.944.25-1.438zm4.56.64c.44.02.89.034 1.345.034.46 0 .915-.01 1.36-.034-.44.572-.895 1.095-1.345 1.565-.455-.47-.91-.993-1.36-1.565z", "light": "#0E86AB", "dark": "#61DAFB"}, {"name": "Vite", "path": "M13.056 23.238a.57.57 0 0 1-1.02-.355v-5.202c0-.63-.512-1.143-1.144-1.143H5.148a.57.57 0 0 1-.464-.903l3.777-5.29c.54-.753 0-1.804-.93-1.804H.57a.574.574 0 0 1-.543-.746.6.6 0 0 1 .08-.157L5.008.78a.57.57 0 0 1 .467-.24h14.589a.57.57 0 0 1 .466.903l-3.778 5.29c-.54.755 0 1.806.93 1.806h5.745c.238 0 .424.138.513.322a.56.56 0 0 1-.063.603z", "light": "#9135FF", "dark": "#A968FF"}, {"name": "Node.js", "path": "M11.998,24c-0.321,0-0.641-0.084-0.922-0.247l-2.936-1.737c-0.438-0.245-0.224-0.332-0.08-0.383 c0.585-0.203,0.703-0.25,1.328-0.604c0.065-0.037,0.151-0.023,0.218,0.017l2.256,1.339c0.082,0.045,0.197,0.045,0.272,0l8.795-5.076 c0.082-0.047,0.134-0.141,0.134-0.238V6.921c0-0.099-0.053-0.192-0.137-0.242l-8.791-5.072c-0.081-0.047-0.189-0.047-0.271,0 L3.075,6.68C2.99,6.729,2.936,6.825,2.936,6.921v10.15c0,0.097,0.054,0.189,0.139,0.235l2.409,1.392 c1.307,0.654,2.108-0.116,2.108-0.89V7.787c0-0.142,0.114-0.253,0.256-0.253h1.115c0.139,0,0.255,0.112,0.255,0.253v10.021 c0,1.745-0.95,2.745-2.604,2.745c-0.508,0-0.909,0-2.026-0.551L2.28,18.675c-0.57-0.329-0.922-0.945-0.922-1.604V6.921 c0-0.659,0.353-1.275,0.922-1.603l8.795-5.082c0.557-0.315,1.296-0.315,1.848,0l8.794,5.082c0.57,0.329,0.924,0.944,0.924,1.603 v10.15c0,0.659-0.354,1.273-0.924,1.604l-8.794,5.078C12.643,23.916,12.324,24,11.998,24z M19.099,13.993 c0-1.9-1.284-2.406-3.987-2.763c-2.731-0.361-3.009-0.548-3.009-1.187c0-0.528,0.235-1.233,2.258-1.233 c1.807,0,2.473,0.389,2.747,1.607c0.024,0.115,0.129,0.199,0.247,0.199h1.141c0.071,0,0.138-0.031,0.186-0.081 c0.048-0.054,0.074-0.123,0.067-0.196c-0.177-2.098-1.571-3.076-4.388-3.076c-2.508,0-4.004,1.058-4.004,2.833 c0,1.925,1.488,2.457,3.895,2.695c2.88,0.282,3.103,0.703,3.103,1.269c0,0.983-0.789,1.402-2.642,1.402 c-2.327,0-2.839-0.584-3.011-1.742c-0.02-0.124-0.126-0.215-0.253-0.215h-1.137c-0.141,0-0.254,0.112-0.254,0.253 c0,1.482,0.806,3.248,4.655,3.248C17.501,17.007,19.099,15.91,19.099,13.993z", "light": "#4B8A3B", "dark": "#6CC04A"}, {"name": "Express", "path": "M12.262 16.666h1.146l6.975-9.325H19.22zm9.778 1.441v.004l-4.334-5.706-.557.74 4.873 6.682H.945V4.173h9.505l5.026 6.7.574-.772-4.374-5.928h.003l-.719-.945H0v17.544h24zM10.917 8.705a3.8 3.8 0 0 0-1.292-1.183q-.796-.45-1.916-.45c-.746 0-1.37.14-1.906.424a3.76 3.76 0 0 0-1.31 1.12 4.9 4.9 0 0 0-.75 1.581 7.17 7.17 0 0 0 0 3.696c.148.567.402 1.101.75 1.573a3.5 3.5 0 0 0 1.31 1.066q.803.39 1.906.389 1.77 0 2.739-.868.966-.867 1.328-2.457h-1.139q-.271 1.084-.977 1.734-.704.651-1.952.65-.812 0-1.392-.342a3.1 3.1 0 0 1-.957-.869 3.5 3.5 0 0 1-.551-1.182 5 5 0 0 1-.17-1.133 9 9 0 0 0-.015-.286 4.5 4.5 0 0 1 .015-.829c.047-.418.147-.83.296-1.223A3.7 3.7 0 0 1 5.54 9.05a2.9 2.9 0 0 1 .922-.742q.541-.28 1.246-.28c.47 0 .869.093 1.23.28q.541.281.922.742.379.461.587 1.057t.225 1.246H5.625l.004.957h6.182a7.3 7.3 0 0 0-.18-1.924 4.9 4.9 0 0 0-.715-1.68z", "light": null, "dark": null}, {"name": "SQLite", "path": "M21.678.521c-1.032-.92-2.28-.55-3.513.544a8.71 8.71 0 0 0-.547.535c-2.109 2.237-4.066 6.38-4.674 9.544.237.48.422 1.093.544 1.561a13.044 13.044 0 0 1 .164.703s-.019-.071-.096-.296l-.05-.146a1.689 1.689 0 0 0-.033-.08c-.138-.32-.518-.995-.686-1.289-.143.423-.27.818-.376 1.176.484.884.778 2.4.778 2.4s-.025-.099-.147-.442c-.107-.303-.644-1.244-.772-1.464-.217.804-.304 1.346-.226 1.478.152.256.296.698.422 1.186.286 1.1.485 2.44.485 2.44l.017.224a22.41 22.41 0 0 0 .056 2.748c.095 1.146.273 2.13.5 2.657l.155-.084c-.334-1.038-.47-2.399-.41-3.967.09-2.398.642-5.29 1.661-8.304 1.723-4.55 4.113-8.201 6.3-9.945-1.993 1.8-4.692 7.63-5.5 9.788-.904 2.416-1.545 4.684-1.931 6.857.666-2.037 2.821-2.912 2.821-2.912s1.057-1.304 2.292-3.166c-.74.169-1.955.458-2.362.629-.6.251-.762.337-.762.337s1.945-1.184 3.613-1.72C21.695 7.9 24.195 2.767 21.678.521m-18.573.543A1.842 1.842 0 0 0 1.27 2.9v16.608a1.84 1.84 0 0 0 1.835 1.834h9.418a22.953 22.953 0 0 1-.052-2.707c-.006-.062-.011-.141-.016-.2a27.01 27.01 0 0 0-.473-2.378c-.121-.47-.275-.898-.369-1.057-.116-.197-.098-.31-.097-.432 0-.12.015-.245.037-.386a9.98 9.98 0 0 1 .234-1.045l.217-.028c-.017-.035-.014-.065-.031-.097l-.041-.381a32.8 32.8 0 0 1 .382-1.194l.2-.019c-.008-.016-.01-.038-.018-.053l-.043-.316c.63-3.28 2.587-7.443 4.8-9.791.066-.069.133-.128.198-.194Z", "light": "#0F80CC", "dark": "#4DA8E0"}, {"name": "MCP", "path": "M13.85 0a4.16 4.16 0 0 0-2.95 1.217L1.456 10.66a.835.835 0 0 0 0 1.18.835.835 0 0 0 1.18 0l9.442-9.442a2.49 2.49 0 0 1 3.541 0 2.49 2.49 0 0 1 0 3.541L8.59 12.97l-.1.1a.835.835 0 0 0 0 1.18.835.835 0 0 0 1.18 0l.1-.098 7.03-7.034a2.49 2.49 0 0 1 3.542 0l.049.05a2.49 2.49 0 0 1 0 3.54l-8.54 8.54a1.96 1.96 0 0 0 0 2.755l1.753 1.753a.835.835 0 0 0 1.18 0 .835.835 0 0 0 0-1.18l-1.753-1.753a.266.266 0 0 1 0-.394l8.54-8.54a4.185 4.185 0 0 0 0-5.9l-.05-.05a4.16 4.16 0 0 0-2.95-1.218c-.2 0-.401.02-.6.048a4.17 4.17 0 0 0-1.17-3.552A4.16 4.16 0 0 0 13.85 0m0 3.333a.84.84 0 0 0-.59.245L6.275 10.56a4.186 4.186 0 0 0 0 5.902 4.186 4.186 0 0 0 5.902 0L19.16 9.48a.835.835 0 0 0 0-1.18.835.835 0 0 0-1.18 0l-6.985 6.984a2.49 2.49 0 0 1-3.54 0 2.49 2.49 0 0 1 0-3.54l6.983-6.985a.835.835 0 0 0 0-1.18.84.84 0 0 0-.59-.245", "light": null, "dark": null}, {"name": "Docker", "path": "M20.5 5A2.5 2.5 0 0 0 18 7.5 2.5 2.5 0 0 0 15.5 5H12v2a3 3 0 0 0 3 3h1.5v1.5H15A4.5 4.5 0 0 1 10.5 7V5H4a4 4 0 0 0-4 4v6a4 4 0 0 0 4 4h11a4 4 0 0 0 4-4v-5h2a3 3 0 0 0 3-3V5Z", "light": "#2560E0", "dark": "#6C9BFF"}, {"name": "Vitest", "path": "M11.545 23.3a.613.613 0 0 1-.895.197L.252 15.936A.61.61 0 0 1 0 15.439V6.325c0-.502.569-.792.975-.497l6.358 4.624c.594.433 1.432.25 1.793-.39L14.393.7a.62.62 0 0 1 .535-.314h8.455a.613.613 0 0 1 .537.916z", "light": "#3F9142", "dark": "#00E468"}];
+const GH = 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12';
+const P = {
+  house:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>', list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"/>', back:'<path d="m15 6-6 6 6 6"/>', check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  spark:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+  pencil:'<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>', copy:'<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  grip:'<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>', more:'<path d="M5 12h.01M12 12h.01M19 12h.01"/>', plus:'<path d="M12 5v14M5 12h14"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>', open:'<path d="M14 5h5v5M19 5l-7 7M10 5H5v14h14v-5"/>', flag:'<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>', warn:'<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 10v4M12 17.5v.01"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>', link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'
+};
+const ic = (n, s = 16, w = 1.5) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const logo = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
+
+let DESC = ['Project Manager to prywatny rejestr projektów jednego właściciela. Rozwiązuje problem powrotu do pracy po przerwie: na jednej karcie widać, gdzie projekt się zatrzymał, co jest następne i kto ostatnio coś zmienił.',
+ 'Właściciel korzysta z panelu w przeglądarce, na komputerze i telefonie. Dashboard pokazuje projekty w realizacji i ostatnią aktywność, lista pozwala wyszukiwać i filtrować, a karta zbiera stan, opis, plan, kroki i historię.',
+ 'Agenci w Codexie i Claude Code odczytują i aktualizują te same karty przez lokalny serwer MCP. Zwykły postęp zapisują samodzielnie. Utworzenie karty, zmiana statusu oraz zmiana opisu i planu wymagają zgody właściciela w formularzu.',
+ 'Każdy zapis ma autora i czas. Jednoczesne zmiany nie nadpisują się po cichu: panel pokazuje obie wersje i pozwala wybrać. Aplikacja działa w sieci lokalnej na serwerze Zima, bez dostępu z internetu.'];
+const PLAN = [
+ ['Lokalne uruchomienie i próba potwierdzeń w Codexie','Aplikacja startuje na Macu z bazą SQLite, a Codex pokazuje formularz zgody przed zapisem.'],
+ ['Pierwsza obsługa projektu przez właściciela','Logowanie, utworzenie projektu i odczyt jego karty w panelu.'],
+ ['Zarządzanie projektami w panelu','Dashboard, lista, edycja karty, kroki i historia.'],
+ ['Wspólna baza, powiązania katalogów i zapisy przez MCP','Agent czyta i zapisuje te same karty co właściciel, z kontrolą wersji.'],
+ ['Rejestracja projektów i odbiór w Codexie oraz Claude Code','Jedno polecenie tworzy pełną kartę z historią w obu klientach.'],
+ ['Przygotowanie Zimy i próba odtworzenia danych','Serwer, kopie bazy i sprawdzone odtworzenie.'],
+ ['Przełączenie rejestru i odbiór na Zimie','Rejestr produkcyjny działa w sieci lokalnej.'],
+ ['Jakość kart projektów','Pełny opis, zgodny plan z krokami i osobne pole technologii.']];
+const HIST = [
+ ['27.12.2026','Zamknięto główny zakres projektu po ukończeniu wszystkich siedmiu etapów.'],
+ ['27.12.2026','Zakończono odbiór bezpośredniego zapisu postępów przez agentów i kontroli zgodności identyfikatorów karty.'],
+ ['26.12.2026','Zweryfikowano produkcyjne wdrożenie na Zimie z 13 narzędziami MCP.'],
+ ['10.12.2026','Ustalono zakres prywatnego rejestru i przygotowano specyfikację produktu oraz funkcji.']];
+
+const q = new URLSearchParams(location.hash.slice(1));
+let view = q.get('stan') || 'typowy', mono = q.get('logo') === 'mono';
+if (q.get('motyw') === 'dark') document.documentElement.classList.add('dark');
+let extra = false, showDone = false;
+let techs = TECH.map(t => t.name).concat('ZimaOS'), techDraft = null;
+let descMode = 'read', openedToEdit = false, draft = '';
+const TECH_VIEWS = { 'edycja-tech': 'edit', 'konflikt-tech': 'conflict', 'blad-tech': 'error' };
+const DESC_VIEWS = { 'edycja-opisu': 'edit', 'konflikt-opisu': 'conflict', 'blad-opisu': 'error' };
+let techMode = 'read';
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const say = m => { document.getElementById('live').textContent = m; };
+const B = (label, attr, kind = 'secondary', icon = '') => `<button type="button" class="pm-btn pm-btn--${kind} pm-focus pm-press" ${attr}>${icon ? ic(icon, 16, icon === 'check' ? 2 : 1.5) : ''}${label}</button>`;
+const saveError = attr => `<div role="alert" class="pm-save-error"><span class="pm-save-error__icon">${ic('warn')}</span><span class="pm-save-error__text"><strong>Nie potwierdzono zapisu.</strong> Twoja treść jest zachowana, nic nie zostało nadpisane.</span>${B('Ponów', attr)}</div>`;
+const conflict = (newer, mine, a) => `<div class="pm-conflict" role="alert"><div class="pm-conflict__notice"><span class="pm-conflict__icon">${ic('warn')}</span><span>Ta sekcja zmieniła się po rozpoczęciu Twojej edycji. Twoja wersja nie została zapisana. Porównaj i wybierz.</span></div>
+ <div class="pm-conflict__compare"><div class="pm-conflict__card"><p class="pm-conflict__label"><span>Nowsza wersja · dziś, 21:14</span><span class="pm-conflict__meta">${author}</span></p>${newer}</div><div class="pm-conflict__card pm-conflict__card--mine"><p class="pm-conflict__label pm-conflict__label--accent">Twoja wersja (niezapisana)</p>${mine}</div></div>
+ <div class="pm-conflict__actions">${B('Zachowaj nowszą', a + '="keep"')}${B('Zapisz moją wersję', a + '="mine"')}${B('Edytuj na bazie nowszej', a + '="newer"', 'primary')}</div></div>`;
+const chip = (n, edit = false) => { const k = TECH.find(x => x.name.toLowerCase() === n.toLowerCase()); return `<li class="v2-chip ${edit ? 'v2-chip--edit' : ''}" style="${k && k.light ? `--logo-l:${k.light};--logo-d:${k.dark}` : ''}">${k ? logo(k.path) : `<span class="v2-chip__letter" aria-hidden="true">${esc(n[0].toUpperCase())}</span>`}${esc(n)}${edit ? `<button type="button" class="pm-focus" data-rmtech="${esc(n)}" aria-label="Usuń technologię: ${esc(n)}">${ic('x', 14, 2)}</button>` : ''}</li>`; };
+const chips = (l, edit = false) => `<ul class="v2-chips" aria-label="Technologie">${l.map(n => chip(n, edit)).join('')}</ul>`;
+const prose = l => l.map(p => `<p>${esc(p)}</p>`).join('');
+
+function techBody() {
+  const m = techMode;
+  if (m === 'conflict') return conflict(chips(techs.concat('Caddy')), chips(techs.filter(n => n !== 'Vitest')), 'data-tc');
+  if (m === 'edit' || m === 'error') return `<div class="v2-techedit">
+   ${chips(techDraft, true)}
+   <form class="v2-addtech" data-addtech><div class="pm-field"><label class="v2-label" for="nt">Dodaj technologię</label><input id="nt" class="pm-input" list="known" autocomplete="off" placeholder="np. PostgreSQL" maxlength="40"><datalist id="known">${TECH.map(x => `<option value="${x.name}">`).join('')}</datalist></div><button class="pm-btn pm-btn--secondary pm-focus pm-press">${ic('plus', 16, 2)}Dodaj</button></form>
+   <div class="pm-field"><label class="v2-label" for="dt">Szczegóły <span class="pm-field__hint">opcjonalnie</span></label><textarea id="dt" class="pm-input pm-editor__textarea" style="padding:10px 12px" placeholder="np. gałąź robocza, środowisko, ważne uwagi"></textarea></div>
+   <fieldset class="pm-link-editor"><legend class="pm-link-editor__legend">Linki</legend><div class="pm-link-editor__row"><span class="pm-link-editor__icon" aria-hidden="true">${ic('link')}</span><div class="pm-field"><label class="v2-label" for="ll">Etykieta</label><input id="ll" class="pm-input" value="Repozytorium"></div><div class="pm-field"><label class="v2-label" for="lu">Adres</label><input id="lu" class="pm-input" type="url" value="https://github.com/JakubM-I/project-manager"></div>${btn('trash', 'Usuń link: Repozytorium')}</div><div>${B('Dodaj link', '', 'secondary', 'plus')}</div></fieldset>
+   ${m === 'error' ? saveError('data-techsave') : ''}
+   <div class="pm-editor__actions">${B('Anuluj', 'data-techcancel')}${B('Zapisz', 'data-techsave', 'primary', 'check')}</div></div>`;
+  return `<div class="v2-tech__grid">${chips(techs)}<div class="v2-tech__links"><a class="v2-link pm-focus" href="#" onclick="return false">${logo(GH, 16)}<b>Repozytorium</b><span>github.com</span></a></div></div>`;
+}
+
+function renderDlg() {
+  const m = descMode, d = document.getElementById('dlg');
+  const title = m === 'read' ? 'Opis projektu' : m === 'conflict' ? 'Opis projektu: konflikt zapisu' : 'Edycja opisu';
+  const newer = DESC.slice(0, 3).concat('Każdy zapis ma autora i czas. Aplikacja działa na Zimie, a kopie bazy powstają codziennie.');
+  const body = m === 'read' ? `<div class="v2-dialog__body v2-prose" tabindex="0" role="region" aria-labelledby="dlg-h">${prose(DESC)}</div>`
+   : m === 'conflict' ? `<div class="v2-dialog__body">${conflict(`<div class="v2-scrolltext" tabindex="0" role="region" aria-label="Nowsza wersja opisu">${prose(newer)}</div>`, `<div class="v2-scrolltext" tabindex="0" role="region" aria-label="Twoja wersja opisu">${prose(DESC.slice(0, 2))}</div>`, 'data-dc')}</div>`
+   : `<div class="v2-dialog__body"><div class="pm-editor"><div class="pm-field"><label class="pm-sr-only" for="de">Opis projektu</label><textarea id="de" class="pm-input pm-editor__textarea" aria-describedby="de-h" autofocus>${esc(draft)}</textarea><div class="pm-editor__hint"><span class="pm-field__hint" id="de-h">Akapity oddziel pustą linią. ⌘/Ctrl+Enter zapisuje, Esc anuluje.</span></div></div>
+     ${m === 'error' ? saveError('data-descsave') : ''}<div class="pm-editor__actions">${B('Anuluj', 'data-desccancel')}${B('Zapisz', 'data-descsave', 'primary', 'check')}</div></div></div>`;
+  d.innerHTML = `<div class="v2-dialog__head"><h2 id="dlg-h" tabindex="-1" ${m === 'read' || m === 'conflict' ? 'autofocus' : ''}>${title}</h2><div class="v2-dialog__tools">${m === 'read' ? btn('pencil', 'Edytuj opis projektu', 'data-descedit') : ''}${m === 'read' ? btn('x', 'Zamknij', 'data-close') : ''}</div></div>${body}`;
+  if (d.open) (d.querySelector('textarea') || d.querySelector('h2')).focus();
+}
+function openDesc(mode) {
+  descMode = mode; openedToEdit = mode !== 'read';
+  if (mode !== 'read') draft = view === 'nowy' ? '' : DESC.join('\n\n');
+  renderDlg();
+  const d = document.getElementById('dlg'); if (!d.open) d.showModal();
+}
+/* Po edycji: powrót do czytania, a gdy okno otwarto ołówkiem na karcie, zamknięcie. */
+function leaveEdit(msg = '') {
+  const d = document.getElementById('dlg'), close = openedToEdit;
+  if (DESC_VIEWS[view]) view = 'typowy';
+  if (close) d.close();
+  descMode = 'read'; render();
+  if (close) document.querySelector('[data-descopen]')?.focus();
+  if (msg) say(msg);
+}
+function closeTech(msg = '') {
+  techMode = 'read'; techDraft = null; if (TECH_VIEWS[view]) view = 'typowy';
+  render(); document.querySelector('[data-techedit]')?.focus(); if (msg) say(msg);
+}
+const saveDesc = () => { DESC = document.getElementById('de').value.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean); leaveEdit('Zapisano opis'); };
+
+const author = '<span class="pm-author pm-author--agent"><span class="pm-author__mark">' + ic('spark', 12, 2) + '</span>Agent · Codex</span>';
+const btn = (n, l, a = '') => `<button type="button" class="pm-icon-btn pm-focus pm-press" aria-label="${l}" title="${l}" ${a}>${ic(n)}</button>`;
+
+function render() {
+  const fresh = view === 'nowy', done = view === 'wykonane', short = view === 'krotki';
+  const plan = fresh ? [] : done ? PLAN.slice(0, 7) : PLAN;
+  const steps = plan.map(([t], i) => ({ t, d: i < 7 || extra }));
+  const next = steps.findIndex(s => !s.d);
+  const desc = fresh ? [] : short ? [DESC[0]] : DESC;
+  const collapse = steps.filter(s => s.d).length > 3, hide = collapse && !showDone, nDone = steps.filter(s => s.d).length;
+  const nav = (c, s) => `<a href="#" class="${c}" onclick="return false">${ic('house', s)}Dashboard</a><a href="#" class="${c} ${c}--current" aria-current="page" onclick="return false">${ic('list', s, 2)}${s === 20 ? 'Projekty' : 'Wszystkie projekty'}</a>`;
+  const brand = `<div class="pm-brand"><span class="pm-brand__mark">${ic('flag', 16, 2)}</span><span>Project Manager</span></div>`;
+  const theme = `<button class="pm-btn pm-btn--ghost pm-focus" data-theme aria-label="Zmień motyw">${ic('moon', 18)}</button>`;
+  document.getElementById('root').innerHTML = `
+  <div class="pm-root pm-shell ${mono ? 'mono' : ''}">
+   <aside class="pm-sidebar">${brand}<nav class="pm-nav">${nav('pm-nav__item', 18)}</nav><div class="pm-sidebar__footer">${theme}</div></aside>
+   <div class="pm-main-column"><header class="pm-topbar">${brand}${theme}</header>
+   <main class="pm-content"><div class="pm-content__inner">
+    <div class="rv"><span>Podgląd</span>${picker()}<span>Logotypy</span><button data-mono="0" aria-pressed="${!mono}">Kolorowe</button><button data-mono="1" aria-pressed="${mono}">Jednobarwne</button></div>
+    <a href="#" class="pm-back-link pm-focus" onclick="return false">${ic('back')}Wszystkie projekty</a>
+    <header class="pm-detail-header"><div class="pm-detail-title-row"><h1 class="pm-detail-title">${fresh ? 'Aplikacja do nauki hiszpańskiego' : 'Project Manager'}</h1>${btn('pencil', 'Zmień nazwę projektu')}<span class="pm-status pm-status--${fresh ? 'planned' : 'active'}"><span class="pm-status__dot"></span>${fresh ? 'Planowany' : 'W realizacji'}</span></div>
+     <div class="pm-detail-meta"><button class="pm-id-button pm-focus"><span class="pm-id-button__value">ID 00000000-0000-4000-8000-000000000000</span>${ic('copy', 13)}</button><span class="pm-detail-created">Utworzony 27 gru 2026</span></div></header>
+
+    ${next >= 0 ? `<a class="v2-jump pm-focus" href="#k-h" data-jump><span>Następny:</span><b>${steps[next].t}</b>${ic('down')}</a>` : ''}
+    <div class="v2-row v2-band ${fresh ? 'is-empty' : ''}">
+     <section class="pm-card pm-panel" aria-labelledby="st-h"><div class="pm-panel__head"><h2 id="st-h" class="pm-panel__label">Bieżący stan</h2>${btn('pencil', 'Edytuj bieżący stan')}</div>
+      ${fresh ? `<p class="pm-panel__empty">Nie opisano jeszcze, gdzie jest projekt.</p><div class="pm-panel__action"><button class="pm-btn pm-btn--secondary pm-focus pm-press">${ic('pencil')}Opisz bieżący stan</button></div>`
+      : `<p class="pm-state-text">Główny zakres zakończony 27.12.2026. Ukończono 7 z 7 etapów.\n\n${done ? '' : 'Etap: jakość kart projektów, 1 z 2 zadań wdrożone.\n\n'}• Panel i serwer MCP działają na Zimie.\n• Zakończono odbiór integracji z Codexem i Claude Code.</p><div style="margin-top:12px;font-size:12px;color:var(--pm-text-3);display:flex;gap:8px;align-items:center">${author}· dziś, 20:10</div>`}</section>
+     <section class="pm-card pm-panel v2-desc" aria-labelledby="ds-h"><div class="v2-desc__inner"><div class="pm-panel__head"><h2 id="ds-h" class="pm-panel__label">Opis</h2>${btn('pencil', 'Edytuj opis', 'data-descopen aria-haspopup="dialog"')}</div>
+      ${fresh ? '<p class="pm-panel__empty">Brak opisu.</p>' : `<div class="v2-desc__clip pm-section__body" style="white-space:normal"><div class="v2-prose">${desc.map(p => `<p>${p}</p>`).join('')}</div></div><div class="v2-desc__foot" hidden><button class="pm-btn pm-btn--ghost pm-focus pm-press v2-more" data-open aria-haspopup="dialog">${ic('open')}Czytaj całość</button></div>`}</div></section>
+    </div>
+
+    <section class="pm-card pm-panel v2-tech" aria-labelledby="tc-h"><div class="pm-panel__head"><h2 id="tc-h" class="pm-panel__label">Technologie i szczegóły</h2>${techMode === 'read' ? btn('pencil', 'Edytuj technologie i szczegóły', 'data-techedit') : ''}</div>
+     ${fresh && techMode === 'read' ? '<p class="pm-panel__empty">Brak technologii, szczegółów i linków.</p>' : techBody()}</section>
+
+    <div class="v2-work">
+     <section aria-labelledby="k-h"><div class="v2-head"><h2 id="k-h" class="pm-section__title">Kroki ${steps.length ? `<span class="pm-num pm-steps__count">${steps.filter(s => s.d).length}/${steps.length}</span>` : ''}${steps.length && next < 0 ? ' <span class="v2-alldone">· wszystkie wykonane</span>' : ''}</h2></div>
+      <div class="pm-card pm-steps__box ${steps.length ? '' : 'pm-steps__box--empty'}">${collapse ? `<button type="button" class="v2-donebar pm-focus" data-done aria-expanded="${showDone}"><span class="v2-donebar__ok">${ic('check', 16, 2.5)}</span><b>Wykonane kroki: ${nDone}</b><i>${showDone ? 'Ukryj' : 'Pokaż'}</i></button>` : ''}${steps.length ? `<ol class="pm-steps__list">${steps.map((s, i) => hide && s.d ? '' : `<li class="pm-step ${s.d ? 'pm-step--done' : ''} ${i === next ? 'pm-step--next' : ''}"><div class="pm-step__row"><span class="pm-step__grip">${ic('grip')}</span><button class="pm-step__checkbox pm-focus pm-press" role="checkbox" aria-checked="${!!s.d}" aria-label="${s.t}" ${i === 7 ? 'data-step' : ''}><span class="pm-step__box ${s.d ? 'pm-step__box--done' : ''}">${s.d ? ic('check', 14, 2.5) : ''}</span></button><span class="pm-step__index pm-num">${i + 1}.</span><span class="pm-step__text">${s.t}</span>${i === next ? '<span class="pm-step__badge">Następny</span>' : ''}${btn('more', 'Działania dla kroku: ' + s.t)}</div></li>`).join('')}</ol>` : ''}
+      <form class="pm-steps__add pm-focus-within" onsubmit="return false"><span class="pm-steps__add-icon">${ic('plus', 16, 2)}</span><label class="pm-steps__add-field"><span class="pm-sr-only">Nowy krok</span><input class="pm-steps__add-input" placeholder="${steps.length ? 'Dodaj krok…' : 'Dodaj pierwszy krok…'}"></label></form></div></section>
+
+     <section class="v2-work__plan" aria-labelledby="p-h"><div class="v2-head"><h2 id="p-h" class="pm-section__title">Plan</h2>${btn('pencil', 'Edytuj plan')}</div>
+      <div class="pm-card v2-plan">${plan.length ? `<ol>${plan.map(([t, d], i) => `<li><span class="v2-plan__no">${i + 1}.</span><div><strong>${t}</strong><p>${d}</p></div></li>`).join('')}</ol>` : '<p class="pm-section__empty" style="padding:12px 0">Plan jest opcjonalny. Możesz prowadzić same kroki.</p>'}</div></section>
+
+     <section class="v2-work__history" aria-labelledby="h-h"><div class="pm-history"><h2 id="h-h" class="pm-section__title">Historia</h2>
+      <form class="pm-card pm-history__composer pm-focus-within" onsubmit="return false"><label class="pm-history__composer-field"><span class="pm-sr-only">Nowy wpis w historii</span><textarea rows="2" class="pm-history__composer-input" placeholder="Co się zmieniło? Wynik, decyzja, blokada…"></textarea></label><div class="pm-history__composer-foot"><button class="pm-btn pm-btn--primary pm-focus pm-press">Dodaj wpis</button></div></form>
+      ${fresh ? '<div class="pm-inline-notice"><p class="pm-inline-notice__title">Brak zapisanych aktualizacji</p></div>' : `<ol class="pm-history__list">${HIST.map(([d, t]) => `<li class="pm-history__entry"><span class="pm-history__mark"><span class="pm-author pm-author--agent"><span class="pm-author__mark">${ic('spark', 12, 2)}</span></span></span><div class="pm-history__body"><div class="pm-history__meta"><span class="pm-history__author pm-history__author--agent">Agent · Codex</span><span class="pm-history__time pm-num">${d}</span></div><p class="pm-history__text">${t}</p></div><div class="pm-history__actions">${btn('pencil', `Koryguj wpis z ${d}: ${t.slice(0, 40)}…`)}${btn('trash', `Usuń wpis z ${d}: ${t.slice(0, 40)}…`)}</div></li>`).join('')}</ol>`}</div></section>
+    </div>
+   </div></main><nav class="pm-bottom-nav">${nav('pm-bottom-nav__item', 20)}</nav></div></div>`;
+  renderDlg();
+  if (view === 'ladowanie') return skeleton();
+  fit();
+}
+const VIEWS = [['typowy','Typowy'],['krotki','Krótki opis'],['wykonane','Wszystkie kroki wykonane'],['nowy','Nowy projekt'],['ladowanie','Ładowanie'],['edycja-opisu','Opis: edycja'],['konflikt-opisu','Opis: konflikt zapisu'],['blad-opisu','Opis: błąd zapisu'],['edycja-tech','Technologie: edycja'],['konflikt-tech','Technologie: konflikt zapisu'],['blad-tech','Technologie: błąd zapisu']];
+const picker = () => `<label for="rv-s" class="pm-sr-only">Stan makiety</label><select id="rv-s">${VIEWS.map(([k, l]) => `<option value="${k}" ${k === view ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+const bar = (w, h = 12) => `<span class="pm-skeleton" style="display:block;width:${w};height:${h}px;margin-top:12px"></span>`;
+function skeleton() {
+  const box = (n, s = '') => `<div class="pm-card pm-panel" style="${s}">${bar('30%', 11)}${Array.from({ length: n }, (_, i) => bar(i % 2 ? '70%' : '92%')).join('')}</div>`;
+  document.querySelector('.pm-content__inner').innerHTML = `<div class="rv"><span>Podgląd</span>${picker()}</div><p class="pm-sr-only" role="status">Wczytywanie karty projektu…</p><div aria-hidden="true">${bar('40%', 26)}${bar('25%')}<div class="v2-row v2-band" style="margin-top:24px">${box(5)}${box(5)}</div><div class="v2-tech">${box(2)}</div><div class="v2-work">${box(4)}${box(6)}</div></div>`;
+}
+function setView(v) {
+  const d = document.getElementById('dlg'); if (d.open) d.close();
+  view = v; extra = false; showDone = false; descMode = 'read';
+  techMode = TECH_VIEWS[v] || 'read'; techDraft = techMode === 'read' ? null : [...techs];
+  render();
+  if (DESC_VIEWS[v]) openDesc(DESC_VIEWS[v]);
+}
+/* „Czytaj całość” pojawia się tylko wtedy, gdy tekst faktycznie się nie mieści. */
+function fit() {
+  const c = document.querySelector('.v2-desc__clip'); if (!c) return;
+  const f = document.querySelector('.v2-desc__foot');
+  f.hidden = true; c.classList.remove('is-cut');
+  if (c.scrollHeight > c.clientHeight + 1) { f.hidden = false; c.classList.add('is-cut'); }
+}
+const dlg = document.getElementById('dlg');
+document.addEventListener('click', e => {
+  const t = e.target.closest('button');
+  if (e.target === dlg) { if (descMode === 'read') dlg.close(); return; } // klik w tło nie odrzuca edycji
+  if (e.target.closest('[data-jump]')) { e.preventDefault(); const s = document.querySelector('.pm-step--next [role=checkbox]'); s.scrollIntoView({ block: 'center' }); s.focus({ preventScroll: true }); return; }
+  if (!t) return;
+  const a = t.dataset;
+  if ('done' in a) { showDone = !showDone; render(); document.querySelector('[data-done]').focus(); }
+  else if ('descopen' in a) openDesc('edit');
+  else if ('descedit' in a) { descMode = 'edit'; openedToEdit = false; draft = DESC.join('\n\n'); renderDlg(); }
+  else if ('descsave' in a) saveDesc();
+  else if ('desccancel' in a) leaveEdit();
+  else if (a.dc === 'newer') { descMode = 'edit'; renderDlg(); }
+  else if (a.dc) leaveEdit(a.dc === 'keep' ? 'Zachowano nowszą wersję opisu' : 'Zapisano Twoją wersję opisu');
+  else if ('techedit' in a) { techMode = 'edit'; techDraft = view === 'nowy' ? [] : [...techs]; render(); document.getElementById('nt').focus(); }
+  else if ('techcancel' in a) closeTech();
+  else if ('techsave' in a) { techs = techDraft; closeTech('Zapisano technologie i szczegóły'); }
+  else if (a.tc === 'newer') { techMode = 'edit'; techDraft = techs.concat('Caddy'); render(); document.getElementById('nt').focus(); }
+  else if (a.tc) closeTech(a.tc === 'keep' ? 'Zachowano nowszą wersję' : 'Zapisano Twoją wersję');
+  else if (a.rmtech) { techDraft = techDraft.filter(n => n !== a.rmtech); render(); document.getElementById('nt').focus(); say('Usunięto: ' + a.rmtech); }
+  else if (t.dataset.mono) { mono = t.dataset.mono === '1'; render(); }
+  else if ('theme' in t.dataset) document.documentElement.classList.toggle('dark');
+  else if ('step' in t.dataset) { extra = !extra; render(); }
+  else if ('open' in t.dataset) openDesc('read');
+  else if ('close' in t.dataset) dlg.close();
+});
+document.addEventListener('change', e => { if (e.target.id === 'rv-s') setView(e.target.value); });
+document.addEventListener('submit', e => {
+  if (!e.target.matches('[data-addtech]')) return;
+  e.preventDefault(); const f = document.getElementById('nt'), n = f.value.trim();
+  if (!n) return;
+  if (techDraft.some(x => x.toLowerCase() === n.toLowerCase())) { say(n + ' jest już na liście'); f.select(); return; }
+  techDraft.push(n); render(); document.getElementById('nt').focus(); say('Dodano: ' + n);
+});
+dlg.addEventListener('cancel', e => { if (descMode === 'edit' || descMode === 'error') { e.preventDefault(); leaveEdit(); } });
+/* Karta mogła się odświeżyć pod oknem, więc fokus wraca na aktualny przycisk. */
+dlg.addEventListener('close', () => { if (document.activeElement === document.body || dlg.contains(document.activeElement)) (document.querySelector('.v2-desc__foot:not([hidden]) [data-open]') || document.querySelector('[data-descopen]'))?.focus(); });
+document.addEventListener('keydown', e => {
+  if (e.target.id === 'de' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveDesc();
+  if (e.key === 'Escape' && !dlg.open && (techMode === 'edit' || techMode === 'error')) closeTech();
+});
+addEventListener('resize', fit);
+setView(view);
+document.fonts?.ready.then(fit);
+if (q.get('okno')) openDesc('read');
+</script>
+</body>
+</html>

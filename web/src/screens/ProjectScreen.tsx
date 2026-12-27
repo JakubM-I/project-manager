@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Check, ChevronLeft, Copy, GitBranch, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Check, ChevronLeft, Copy, GitBranch, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { getProjectCard, initialCurrentStateMeta, initialDetailsMeta, isUnauthorized, type ProjectCardView } from '../api';
-import { CardSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
+import { DetailsPanel, PlanSection, ProjectTitle, StatePanel, StatusMenu } from '../components/CardField';
+import { DescriptionPanel } from '../components/DescriptionPanel';
 import { HistoryFailureBanner, HistorySection } from '../components/HistorySection';
-import { NextStepPanel } from '../components/NextStepPanel';
 import { Notice } from '../components/Notice';
 import { StoredAuthorTag } from '../components/StoredAuthorTag';
 import { StepList } from '../components/StepList';
@@ -22,6 +22,22 @@ type CardState =
   | { readonly kind: 'missing'; readonly projectId: string | undefined }
   | { readonly kind: 'error'; readonly projectId: string };
 
+function SkeletonPanel({ lines }: { lines: number }) {
+  return (
+    <div className="pm-card pm-panel">
+      <span className="pm-skeleton" style={{ display: 'block', width: '30%', height: 11 }} />
+      {Array.from({ length: lines }, (_, index) => (
+        <span
+          key={index}
+          className="pm-skeleton"
+          style={{ display: 'block', width: index % 2 === 0 ? '92%' : '70%', height: 12, marginTop: 12 }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The approved layout in outline, so the loaded card does not move the page. */
 function CardSkeleton() {
   return (
     <div aria-hidden="true">
@@ -29,16 +45,16 @@ function CardSkeleton() {
         <span className="pm-skeleton" style={{ width: '40%', height: 26 }} />
         <span className="pm-skeleton" style={{ width: '25%', height: 12 }} />
       </div>
-      <div className="pm-resume-band">
-        <div className="pm-card pm-panel">
-          <span className="pm-skeleton" style={{ width: '30%', height: 11 }} />
-          <span className="pm-skeleton" style={{ display: 'block', width: '85%', height: 14, marginTop: 12 }} />
-          <span className="pm-skeleton" style={{ display: 'block', width: '60%', height: 14, marginTop: 8 }} />
-        </div>
-        <div className="pm-next-panel">
-          <span className="pm-skeleton" style={{ width: '35%', height: 11 }} />
-          <span className="pm-skeleton" style={{ display: 'block', width: '70%', height: 16, marginTop: 12 }} />
-        </div>
+      <div className="pm-band">
+        <SkeletonPanel lines={5} />
+        <SkeletonPanel lines={5} />
+      </div>
+      <div className="pm-tech">
+        <SkeletonPanel lines={2} />
+      </div>
+      <div className="pm-work">
+        <SkeletonPanel lines={4} />
+        <SkeletonPanel lines={6} />
       </div>
     </div>
   );
@@ -301,7 +317,6 @@ function ProjectCard({
   const steps = useStepEditing(card, updateCard, projectId);
   const history = useHistoryEditing(updateCard, projectId);
   const cardSource = useCardSource();
-  const addField = useRef<HTMLInputElement | null>(null);
   const createdAt = formatCardDate(card.createdAt);
   const nameChangedAt = formatUpdatedAt(card.versions.name.updatedAt);
   const initialStateMeta = initialCurrentStateMeta(card);
@@ -311,8 +326,8 @@ function ProjectCard({
   const currentStateAuthorName =
     initialStateMeta?.updatedByName ?? card.versions.currentState.updatedByName;
   const currentStateUpdatedAt = initialStateMeta?.updatedAt ?? card.versions.currentState.updatedAt;
-  // The same rule for the "Szczegóły i linki" section: links an agent supplied at
-  // creation are described by the stored creation author and time while the
+  // The same rule for the "Technologie i szczegóły" section: links or technologies an
+  // agent supplied at creation are described by the stored creation author and time while the
   // section still sits at version 0.
   const initialLinksMeta = initialDetailsMeta(card);
   const detailsAuthor = initialLinksMeta?.updatedBy ?? card.versions.details.updatedBy;
@@ -320,11 +335,8 @@ function ProjectCard({
   const detailsAuthorName = initialLinksMeta?.updatedByName ?? card.versions.details.updatedByName;
   const detailsUpdatedAt = initialLinksMeta?.updatedAt ?? card.versions.details.updatedAt;
 
-  const focusAddField = (): void => {
-    const field = addField.current;
-    field?.scrollIntoView({ block: 'center' });
-    field?.focus();
-  };
+  // A card with neither text has nothing to line up, so its first row stays low.
+  const bandEmpty = (card.currentState ?? '') === '' && (card.description ?? '') === '';
 
   return (
     <>
@@ -447,7 +459,26 @@ function ProjectCard({
 
       <HistoryFailureBanner editing={history} />
 
-      <div className="pm-resume-band">
+      {card.steps.nextStep !== null && (
+        <a
+          className="pm-jump pm-focus"
+          href="#steps-h"
+          onClick={(event) => {
+            const checkbox = document.querySelector<HTMLElement>('.pm-step--next [role="checkbox"]');
+            if (checkbox !== null) {
+              event.preventDefault();
+              checkbox.scrollIntoView({ block: 'center' });
+              checkbox.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <span>Następny:</span>
+          <span className="pm-jump__text">{card.steps.nextStep.text}</span>
+          <ArrowDown size={16} strokeWidth={1.5} aria-hidden="true" />
+        </a>
+      )}
+
+      <div className={bandEmpty ? 'pm-band pm-band--empty' : 'pm-band'}>
         <StatePanel
           controller={editing.fields.currentState}
           savedValue={card.currentState ?? ''}
@@ -456,56 +487,45 @@ function ProjectCard({
           authorName={currentStateAuthorName}
           updatedAt={currentStateUpdatedAt}
         />
-
-        <NextStepPanel card={card} editing={steps} onFocusAdd={focusAddField} />
+        <DescriptionPanel
+          controller={editing.fields.description}
+          savedValue={card.description ?? ''}
+          meta={{
+            author: card.versions.description.updatedBy,
+            authorType: card.versions.description.updatedByType,
+            authorName: card.versions.description.updatedByName,
+            updatedAt: card.versions.description.updatedAt,
+          }}
+          announcement={editing.announcement}
+        />
       </div>
 
-      <div className="pm-detail-columns">
-        <div className="pm-detail-work">
-          <section className="pm-section" aria-labelledby="steps-h">
-            <StepList card={card} editing={steps} addFieldRef={addField} />
-          </section>
+      <DetailsPanel
+        controller={editing.fields.details}
+        savedValue={card.details}
+        author={detailsAuthor}
+        authorType={detailsAuthorType}
+        authorName={detailsAuthorName}
+        updatedAt={detailsUpdatedAt}
+      />
 
-          <section className="pm-section" aria-labelledby="hist-h">
-            <HistorySection card={card} editing={history} />
-          </section>
-        </div>
+      <div className="pm-work">
+        <section aria-labelledby="steps-h">
+          <StepList card={card} editing={steps} />
+        </section>
 
-        <aside className="pm-detail-aside" aria-labelledby="context-h">
-          <h2 id="context-h" className="pm-sr-only">
-            Kontekst projektu
-          </h2>
-          <CardSection
-            controller={editing.fields.description}
-            headingId="desc-h"
-            savedValue={card.description ?? ''}
-            author={card.versions.description.updatedBy}
-            authorType={card.versions.description.updatedByType}
-            authorName={card.versions.description.updatedByName}
-            updatedAt={card.versions.description.updatedAt}
-            emptyText
-          />
-          <CardSection
-            controller={editing.fields.plan}
-            headingId="plan-h"
-            savedValue={card.plan ?? ''}
-            author={card.versions.plan.updatedBy}
-            authorType={card.versions.plan.updatedByType}
-            authorName={card.versions.plan.updatedByName}
-            updatedAt={card.versions.plan.updatedAt}
-            emptyText
-          />
-          <CardSection
-            controller={editing.fields.details}
-            headingId="links-h"
-            savedValue={card.details}
-            author={detailsAuthor}
-            authorType={detailsAuthorType}
-            authorName={detailsAuthorName}
-            updatedAt={detailsUpdatedAt}
-            emptyText
-          />
-        </aside>
+        <PlanSection
+          controller={editing.fields.plan}
+          savedValue={card.plan ?? ''}
+          author={card.versions.plan.updatedBy}
+          authorType={card.versions.plan.updatedByType}
+          authorName={card.versions.plan.updatedByName}
+          updatedAt={card.versions.plan.updatedAt}
+        />
+
+        <section className="pm-work__history" aria-labelledby="hist-h">
+          <HistorySection card={card} editing={history} />
+        </section>
       </div>
     </>
   );

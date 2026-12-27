@@ -2,6 +2,7 @@ import type { SqliteDatabase } from '../db/database.js';
 import type { HistoryActor } from './history.js';
 import type { ProjectLink, ProjectStatus } from './project.js';
 import type { StepState } from './step.js';
+import { parseTechnologies } from './technologies.js';
 
 /**
  * Technical change log of project cards.
@@ -53,6 +54,7 @@ export interface ProjectLogState {
   readonly currentState: string | null;
   readonly plan: string | null;
   readonly details: string | null;
+  readonly technologies: readonly string[];
   readonly source: { readonly id: string; readonly name: string } | null;
   readonly createdAt: string | null;
 }
@@ -86,6 +88,7 @@ interface ProjectLogRow {
   current_state: string | null;
   plan: string | null;
   details_text: string | null;
+  technologies: string | null;
   created_at: string | null;
   source_project_id: string | null;
   source_project_name: string | null;
@@ -126,7 +129,7 @@ const DELETE_EXPIRED_SQL = `
 
 const SELECT_PROJECT_LOG_SQL = `
   SELECT projects.name, projects.status, projects.description, projects.current_state,
-         projects.plan, projects.details_text, projects.created_at, projects.source_project_id,
+         projects.plan, projects.details_text, projects.technologies, projects.created_at, projects.source_project_id,
          source.name AS source_project_name
   FROM projects
   LEFT JOIN projects AS source ON source.id = projects.source_project_id
@@ -279,6 +282,7 @@ export function readProjectLogState(
     currentState: row.current_state,
     plan: row.plan,
     details: row.details_text,
+    technologies: parseTechnologies(row.technologies),
     source:
       row.source_project_id === null || row.source_project_name === null
         ? null

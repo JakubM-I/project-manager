@@ -154,16 +154,17 @@ export interface ProjectDashboardView {
   readonly activity: readonly ProjectActivityItem[];
 }
 
-/** One saved link of the "Szczegóły i linki" section, in editor order. */
+/** One saved link of the "Technologie i szczegóły" section, in editor order. */
 export interface ProjectLink {
   readonly label: string;
   readonly url: string;
 }
 
-/** The details section text together with its ordered links. */
+/** The details section: its text, ordered links and ordered technologies. */
 export interface ProjectDetails {
   readonly text: string | null;
   readonly links: readonly ProjectLink[];
+  readonly technologies: readonly string[];
 }
 
 /** Every card field that carries its own version. */
@@ -301,11 +302,11 @@ export function initialCurrentStateMeta(card: {
 }
 
 /**
- * Author and time of an initial "Szczegóły i linki" section that still sits at
+ * Author and time of an initial "Technologie i szczegóły" section that still sits at
  * version 0.
  *
  * Version 0 means no field command has written the section. When an agent
- * supplied links at creation, the stored creation author and time describe them,
+ * supplied links or technologies at creation, the stored creation author and time describe them,
  * exactly as they describe an initial current state.
  */
 export function initialDetailsMeta(card: {
@@ -325,7 +326,7 @@ export function initialDetailsMeta(card: {
     return null;
   }
   const hasText = card.details.text !== null && card.details.text.trim().length > 0;
-  if (!hasText && card.details.links.length === 0) {
+  if (!hasText && card.details.links.length === 0 && card.details.technologies.length === 0) {
     return null;
   }
   if (card.createdByType !== 'agent' || card.createdBy === null || card.createdAt === null) {
@@ -580,8 +581,13 @@ function readDetails(value: unknown): ProjectDetails | null {
     return null;
   }
   const candidate = value as Record<string, unknown>;
-  const { text, links } = candidate;
-  if (!isOptionalString(text) || !Array.isArray(links)) {
+  const { text, links, technologies } = candidate;
+  if (
+    !isOptionalString(text) ||
+    !Array.isArray(links) ||
+    !Array.isArray(technologies) ||
+    !technologies.every((name) => typeof name === 'string')
+  ) {
     return null;
   }
   const parsed: ProjectLink[] = [];
@@ -592,7 +598,7 @@ function readDetails(value: unknown): ProjectDetails | null {
     }
     parsed.push(link);
   }
-  return { text, links: parsed };
+  return { text, links: parsed, technologies };
 }
 
 function readVersion(value: unknown): ProjectFieldVersion | null {

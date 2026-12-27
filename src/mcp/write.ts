@@ -3,6 +3,7 @@ import type { SqliteDatabase } from '../db/database.js';
 import { canonicalPayload } from './approvals.js';
 import {
   contextProposalHasNoChange,
+  technologiesChange,
   contextVersionConflict,
   findStepConflicts,
   fingerprintUpdateProjectContext,
@@ -289,7 +290,7 @@ export type WriteAnswer =
   | { readonly outcome: 'unauthorized'; readonly detail: string }
   | { readonly outcome: 'unavailable'; readonly detail: string }
   /**
-   * The named description, plan or step order is no longer the version the
+   * The named description, plan, details section or step order is no longer the version the
    * proposal presented. Nothing was written.
    */
   | {
@@ -336,6 +337,12 @@ export interface WriteForm {
     readonly description: {
       readonly current: string | null;
       readonly proposed: string | null;
+      readonly expectedVersion: number;
+    } | null;
+    /** The whole current and proposed lists, in their order. */
+    readonly technologies: {
+      readonly current: readonly string[];
+      readonly proposed: readonly string[];
       readonly expectedVersion: number;
     } | null;
     readonly plan: {
@@ -512,6 +519,16 @@ function decisionPayload(
                 write.command.appendSteps.expectedOrderVersion,
                 write.command.appendSteps.steps.map((step) => [step.text, step.state]),
               ],
+        // A proposal without technologies keeps the payload it had before they
+        // existed, so an open confirmation still matches its own request.
+        ...(write.command.technologies === undefined
+          ? {}
+          : {
+              technologies: [
+                write.command.technologies.value,
+                write.command.technologies.expectedVersion,
+              ],
+            }),
       };
   }
 }
@@ -774,7 +791,7 @@ function applyWrite(
       return {
         outcome: 'version_conflict',
         detail:
-          'a named description, plan or step order changed after the presented version; refresh the card before writing again',
+          'a named description, plan, details section or step order changed after the presented version; refresh the card before writing again',
         current: outcome.current,
       };
     }
@@ -1224,6 +1241,14 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
               proposed: write.command.plan.value,
               expectedVersion: write.command.plan.expectedVersion,
             },
+      technologies:
+        write.command.technologies === undefined || !technologiesChange(card, write.command)
+          ? null
+          : {
+              current: card.details.technologies,
+              proposed: write.command.technologies.value,
+              expectedVersion: write.command.technologies.expectedVersion,
+            },
       appendSteps:
         write.command.appendSteps === undefined
           ? null
@@ -1236,6 +1261,7 @@ function formOf(write: NormalizedWrite, card: ProjectCardView): WriteForm {
     currentValue = {
       description: card.description,
       plan: card.plan,
+      technologies: card.details.technologies,
       stepCount: card.stepList.length,
     };
     proposedValue = context;
@@ -1450,6 +1476,7 @@ export function readWriteRequest(
       'attestation',
       'description',
       'plan',
+      'technologies',
       'appendSteps',
     ]);
     if (Object.keys(raw).some((key) => !accepted.has(key))) {
@@ -1458,13 +1485,14 @@ export function readWriteRequest(
     const command = readUpdateProjectContextCommand({
       ...(raw['description'] !== undefined && { description: raw['description'] }),
       ...(raw['plan'] !== undefined && { plan: raw['plan'] }),
+      ...(raw['technologies'] !== undefined && { technologies: raw['technologies'] }),
       ...(raw['appendSteps'] !== undefined && { appendSteps: raw['appendSteps'] }),
     });
     if (command === undefined) {
       return {
         outcome: 'invalid_input',
         detail:
-          'at least one of description, plan or appendSteps is required; each present part must name every key, follow the shared text and step rules, and appendSteps.steps must hold at least one milestone',
+          'at least one of description, plan, technologies or appendSteps is required; each present part must name every key, follow the shared text, technology and step rules, and appendSteps.steps must hold at least one milestone',
       };
     }
     return { operation, projectId, projectName, idempotencyKey, command, mode, attestation };
@@ -1612,7 +1640,7 @@ function openConfirmation(
 /**
  * The section as the write is about to present it, or the reason it cannot.
  *
- * A link command names one version of the whole "Szczegóły i linki" section, so
+ * A link command names one version of the whole "Technologie i szczegóły" section, so
  * a stale version is answered first: the caller gets the current text, the
  * ordered list and the version with its author and time, and decides again from
  * a fresh read. Only a current version lets the exact pair, the address conflict
@@ -1682,7 +1710,7 @@ function contextPrecheck(write: NormalizedWrite, card: ProjectCardView): WriteAn
     return {
       outcome: 'version_conflict',
       detail:
-        'a named description, plan or step order changed after the presented version; refresh the card before writing again',
+        'a named description, plan, details section or step order changed after the presented version; refresh the card before writing again',
       current: stale,
     };
   }

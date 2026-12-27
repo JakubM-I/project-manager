@@ -36,6 +36,7 @@ describe('MCP create input', () => {
         sourceProjectId: null,
         consideredCandidateIds: null,
         links: [],
+        technologies: null,
         plan: null,
         steps: [],
       },
@@ -120,6 +121,7 @@ describe('MCP create input', () => {
         sourceProjectId: null,
         consideredCandidateIds: null,
         links: [],
+        technologies: null,
         plan: '1. Moduły\n2. Platforma',
         steps: [
           { text: 'Moduły 1–2', state: 'done' },
@@ -203,6 +205,7 @@ describe('MCP create input', () => {
       fingerprintMcpCreateProjectInput({
         ...bareOmitted.input,
         links: [],
+        technologies: null,
         plan: null,
         steps: [],
       }),

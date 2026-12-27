@@ -29,7 +29,7 @@ related:
 
 - Main scope: Complete (M-001–M-007, 2026-12-27)
 - Current stage: Task Specification / Delivery, post-V1 development (M-008)
-- Next action: Local verification passed (DL-091). Owner rollout of [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) revision 1 on Zima and T1-10 in both clients. Production remains on 0a42c28 (schema 013). Revisit off-device backup when the external drive is installed.
+- Next action: Codex verifies [M-008-TASK-002](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md) revision 2 (card layout v2 and technologies), implemented locally and not deployed. Owner reported M-008-TASK-001 deployed on 2026-12-27; `/healthz` and the new MCP field texts were confirmed, T1-10 is still open and moves to a temporary database together with T2-15. The deployed image ID is not recorded in [production](zima-production.md) and must be read on Zima before the rollback rehearsal. Revisit off-device backup when the external drive is installed.
 - Blockers: None for the accepted scope.
 
 ## Stage Register
@@ -39,7 +39,7 @@ related:
 | Init | complete | `AGENTS.md`, `CLAUDE.md` | 2026-12-10 | Workspace initialized. |
 | Brief | complete | [Brief](brief.md) | 2026-12-10 | Both Claude Code reviews assessed. [Follow-up assessment](reviews/brief-review-2026-12-10-2.md#owner-assessment) recorded. |
 | Product / Functional Specification | complete | [Product](product-spec.md), [Functional](functional-spec.md) | 2026-12-10 | Standard Claude Code review and follow-ups assessed. [Final assessment](reviews/product-functional-spec-review-2026-12-10-3.md#owner-assessment) recorded. |
-| Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-13 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
+| Designer | complete | [Design brief](design-brief.md), [Screens](screen-spec.md), [Design system](design-system.md), [Assets](asset-manifest.md) | 2026-12-27 | Owner approved final mockups ([MagicPath](https://www.magicpath.ai/files/481890422722015232)) on 2026-12-10 and the login screen S-005 on 2026-12-13 (no external review of S-005). Card layout v2 (VR-010, VR-011) approved 2026-12-27 after an internal layout and accessibility review, without an external one. Antigravity reviews assessed: [1](reviews/design-review-2026-12-10.md#owner-assessment), [2](reviews/design-review-2026-12-10-2.md#owner-assessment), [3](reviews/design-review-2026-12-10-3.md). |
 | Architect | complete | [Technical architecture](technical-architecture.md) | 2026-12-12 | Standard independent review passed. Codex first, then Claude Code and Cursor on Mac. Zima setup deferred to phase 2. |
 | Implementation Plan | complete | [Plan](implementation-plan.md) | 2026-12-12 | Standard Claude Code review and follow-up assessed. [Final assessment](reviews/implementation-plan-review-2026-12-12-3.md#owner-assessment) recorded. |
 | Task Specification / Delivery | in-progress | [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) | 2026-12-27 | M-008 opened after V1, first task implementation-reported. Main scope delivered: M-005 complete (DL-090). Both clients passed restart writes. Rename and conflict retest passed. |
@@ -54,6 +54,10 @@ related:
 | agy | Yes / 1.5.13 | verified-by-request | gemini-4-neon-high | passed | Yes | 2026-12-10 20:13:00 +01:00 |
 
 ## Recent Updates
+
+- 2026-12-27 - Claude Code implemented M-008-TASK-002 revision 2 on owner request: migration 014, technologies in the panel and MCP, and card layout v2. Type checks, build and 225 selected tests passed. No browser check, full regression or deployment; independent verification by Codex pending.
+
+- 2026-12-27 - Owner approved card layout v2 with numbered Plan items and decided to ship it together with the technologies field. Claude Code prepared [M-008-TASK-002](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md) revision 1, then revision 2 after owner review (draft): test registration on a temporary database, rollback rehearsal and test ownership. No application code changed.
 
 - 2026-12-27 - Claude Code implemented M-008-TASK-001 revision 1 on owner request. 452 local tests and an HTTP probe passed. Not deployed, independent verification pending.
 

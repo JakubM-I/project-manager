@@ -21,6 +21,8 @@ import {
   PLAN_GUIDANCE,
   REPOSITORY_LINK_GUIDANCE,
   STEPS_GUIDANCE,
+  TECHNOLOGIES_GUIDANCE,
+  TECHNOLOGIES_UPDATE_GUIDANCE,
 } from './field-guidance.js';
 import { createProjectManagerMcpServer } from './server.js';
 import { McpClientTokenRepository } from './tokens.js';
@@ -205,7 +207,15 @@ describe('MCP content guidance', () => {
       for (const tool of ['create_project', 'update_project_context']) {
         expect(field(tool, 'description')).toContain(DESCRIPTION_GUIDANCE);
         expect(field(tool, 'plan')).toContain(PLAN_GUIDANCE);
+        expect(field(tool, 'technologies')).toContain(TECHNOLOGIES_GUIDANCE);
       }
+      // M-008-TASK-002: technologies have their own field, so no description asks for them.
+      expect(DESCRIPTION_GUIDANCE).not.toContain('Dodaj akapit');
+      expect(field('create_project', 'technologies')).toContain('Wymagane dla prowadzonego projektu.');
+      expect(field('update_project_context', 'technologies')).toContain(TECHNOLOGIES_UPDATE_GUIDANCE);
+      expect(surface.instructions).toContain('technologii');
+      expect(surface.instructions.length).toBeLessThanOrEqual(4096);
+      expect(JSON.stringify(surface)).not.toContain('Szczegóły i linki');
       expect(field('create_project', 'steps')).toContain(STEPS_GUIDANCE);
       expect(field('update_project_context', 'appendSteps')).toContain(STEPS_GUIDANCE);
       expect(field('update_project_context', 'appendSteps')).toContain(APPEND_STEPS_GUIDANCE);

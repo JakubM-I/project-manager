@@ -21,6 +21,7 @@ import {
   type CreateDependencies,
   type CreateForm,
 } from './create.js';
+import { technologyNames } from './field-guidance.js';
 import type { AuthenticatedMcpClient } from './tokens.js';
 import { formMessageFits, formMessageSize, FORM_MESSAGE_MAX_BYTES } from './form-size.js';
 import { closeMismatchedConfirmation, type WriteDependencies } from './write.js';
@@ -141,6 +142,9 @@ export function createConfirmationMessage(form: CreateForm): string {
   } else {
     lines.push('Linki nowej karty: brak.');
   }
+
+  // `null` means the proposal did not name technologies, which only an idea may do.
+  lines.push(`Technologie nowej karty: ${technologyNames(form.technologies ?? [])}.`);
 
   // The plan is shown as the stored text, so its line breaks reach the owner the
   // same way the card will show them.

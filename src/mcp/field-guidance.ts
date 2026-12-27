@@ -8,13 +8,25 @@
  */
 
 export const DESCRIPTION_GUIDANCE =
-  'Wyjaśnij, kto korzysta z projektu, jaki problem rozwiązuje, jak działa i co obejmuje. Wymień główne funkcje i integracje. Dodaj akapit „Technologie” na podstawie konfiguracji i kodu: języki, frameworki, baza danych i środowisko uruchomienia. Akapity oddziel pustą linią.';
+  'Wyjaśnij, kto korzysta z projektu, jaki problem rozwiązuje, jak działa i co obejmuje. Wymień główne funkcje i integracje. Technologie podaj w osobnym polu technologies. Akapity oddziel pustą linią.';
+
+export const TECHNOLOGIES_GUIDANCE =
+  'Podaj główne technologie na podstawie konfiguracji i kodu: języki, frameworki, bazę danych, narzędzia budowania i testów oraz środowisko uruchomienia. Jedna nazwa na pozycję, w powszechnie używanej pisowni i bez wersji, np. TypeScript, React, SQLite, Docker. Zacznij od najważniejszych. Pomiń drobne biblioteki. Dla projektu bez technologii podaj pustą listę.';
+
+/** What only an update has to say: older cards keep technologies in the description. */
+export const TECHNOLOGIES_UPDATE_GUIDANCE =
+  'value to pełna nowa lista. Jeśli opis zawiera akapit „Technologie”, przenieś go tutaj i w tej samej propozycji usuń go z opisu.';
 
 export const PLAN_GUIDANCE =
   'Wypisz wszystkie kamienie milowe z planu implementacji, także ukończone, w kolejności źródłowej. Nazwę każdego zapisz w osobnej linii, bez kodu typu M-001. W następnej linii dodaj 1–2 zdania o tym, czego dotyczy lub jaki efekt ma przynieść. Pustą linią oddzielaj tylko kamienie, nie nazwę od opisu. Nie łącz kamieni i pomiń zadania techniczne. Przy aktualizacji zachowaj wcześniejsze kamienie. Bez wiarygodnego źródła pomiń plan.';
 
 export const STEPS_GUIDANCE =
   'Jeden krok na każdy kamień milowy z Planu, z tą samą nazwą i w tej samej kolejności, bez opisu. Stan done tylko po potwierdzeniu wykonania całego kamienia, w pozostałych przypadkach open. Krok, którego nie ma w Planie, jest celowym dodatkiem właściciela: nie usuwaj go, nie zgłaszaj jako błędu i nie dopisuj do Planu bez polecenia.';
+
+/** The names of one list as a form shows them, in the order the card keeps. */
+export function technologyNames(names: readonly string[]): string {
+  return names.length === 0 ? 'brak' : names.join(', ');
+}
 
 /** What only an update of an existing step list has to say. */
 export const APPEND_STEPS_GUIDANCE =

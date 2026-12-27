@@ -28,6 +28,7 @@ export interface McpProjectCardAnswer {
   readonly details: {
     readonly text: string | null;
     readonly links: readonly ProjectLink[];
+    readonly technologies: readonly string[];
   };
   /** Creation time as an ISO 8601 UTC string, or `null` for earlier records. */
   readonly createdAt: string | null;
@@ -49,7 +50,7 @@ export interface McpProjectCardAnswer {
    * Versions a later write must present. Added beside the earlier fields so an
    * existing reader still sees the same card values.
    *
-   * `details` is the version of the "Szczegóły i linki" section, which carries
+   * `details` is the version of the "Technologie i szczegóły" section, which carries
    * its text and its ordered links together; a link command presents it and
    * receives the version it produced.
    */
@@ -75,7 +76,7 @@ export interface McpProjectCardAnswer {
     readonly updatedByName: string | null;
   };
   /**
-   * Author and time of the "Szczegóły i linki" section as the card shows them.
+   * Author and time of the "Technologie i szczegóły" section as the card shows them.
    *
    * It follows the same rule as the current state: version 0 keeps its empty
    * metadata unless an agent supplied initial details or links, and every later
@@ -145,7 +146,9 @@ export function projectCardAnswer(card: ProjectCardView): McpProjectCardAnswer {
     description: card.description,
     currentState: card.currentState,
     plan: card.plan,
-    details: { text: card.details.text, links: [...card.details.links] },
+    details: { text: card.details.text, links: [...card.details.links],
+      technologies: [...card.details.technologies],
+    },
     createdAt: card.createdAt,
     createdBy: card.createdBy,
     createdByType: card.createdByType,

@@ -6,6 +6,7 @@ import {
   contextProposalHasNoChange,
   contextVersionConflict,
   findStepConflicts,
+  technologiesChange,
   textPartChanges,
   type ContextVersionConflict,
   type StepConflict,
@@ -59,6 +60,7 @@ import {
 import { matchProjects, PROJECT_SEARCH_LIMIT, type ProjectSearchResult, type SearchableProject } from './search.js';
 import { readRepositoryUrl, type CanonicalRepository } from './repository-url.js';
 import { CHANGE_LOG_RETENTION_MS } from './change-log.js';
+import { isTechnologyList, parseTechnologies, serializeTechnologies } from './technologies.js';
 import { insertInitialHistory, readDeletedHistoryEntryIds, readHistory } from './history-repository.js';
 import type { InitialHistoryEntry } from './history-repository.js';
 import {
@@ -99,6 +101,7 @@ interface ProjectRow {
   current_state: string | null;
   plan: string | null;
   details_text: string | null;
+  technologies: string | null;
   created_at: string | null;
   created_by: string | null;
   created_by_type: string | null;
@@ -158,6 +161,11 @@ export interface CreateProjectRecordOptions {
    */
   readonly links?: readonly ProjectLink[];
   /**
+   * The ordered technologies the new card starts with, under the same section
+   * version 0 as the initial links. Absent means the create did not name them.
+   */
+  readonly technologies?: readonly string[];
+  /**
    * The plan the new card starts with.
    *
    * It is stored in the card's own plan column and keeps the plan field at
@@ -202,6 +210,8 @@ export type CreateProjectOutcome =
 export interface StoredCreateSnapshot extends Omit<ProjectView, 'steps'> {
   readonly plan: string | null;
   readonly links: readonly ProjectLink[];
+  /** Absent when the create did not name technologies, as in every older snapshot. */
+  readonly technologies?: readonly string[];
   readonly steps: ProjectView['steps'];
   /** The milestones the create wrote, in the order it wrote them. */
   readonly stepList: readonly ProjectStepSnapshot[];
@@ -245,6 +255,8 @@ export type FieldCommandOutcome =
 export interface ContextUpdateEffect {
   readonly projectId: string;
   readonly description?: { readonly value: string | null; readonly version: ProjectFieldVersion };
+  /** The new list and the version of the details section it belongs to. */
+  readonly technologies?: { readonly value: readonly string[]; readonly version: ProjectFieldVersion };
   readonly plan?: { readonly value: string | null; readonly version: ProjectFieldVersion };
   readonly appendedSteps?: readonly ProjectStepView[];
   readonly stepOrder?: ProjectStepVersion;
@@ -312,7 +324,7 @@ export type LinkWriteOutcome =
 
 const PROJECT_COLUMNS = `
   projects.id, projects.name, projects.status, projects.description, projects.current_state,
-  projects.plan, projects.details_text, projects.created_at, projects.created_by,
+  projects.plan, projects.details_text, projects.technologies, projects.created_at, projects.created_by,
   projects.created_by_type, projects.created_by_name, projects.source_project_id,
   source.name AS source_project_name
 `;
@@ -365,9 +377,9 @@ const SELECT_NAME_CHANGE_EVIDENCE_SQL = `
 
 const INSERT_PROJECT_SQL = `
   INSERT INTO projects
-    (id, name, status, description, current_state, plan, details_text, created_at, created_by,
+    (id, name, status, description, current_state, plan, details_text, technologies, created_at, created_by,
      created_by_type, created_by_name, source_project_id)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
 const SELECT_CREATE_COMMAND_SQL = `
@@ -586,7 +598,11 @@ function storedCreateEffect(snapshot: string): StoredCreateSnapshot {
   const plan = storedCreatePlan(parsed);
   const stepList = storedCreateStepList(parsed);
   const historyEntryIds = storedCreateHistoryEntryIds(parsed);
-  const historyPart = historyEntryIds === undefined ? {} : { historyEntryIds };
+  const technologies = storedCreateTechnologies(parsed);
+  const historyPart = {
+    ...(historyEntryIds === undefined ? {} : { historyEntryIds }),
+    ...(technologies === undefined ? {} : { technologies }),
+  };
   if (rawSteps === undefined) {
     return { ...stored, plan, links, steps: emptyStepSummary(), stepList, ...historyPart };
   }
@@ -705,6 +721,18 @@ function storedCreateStepList(parsed: unknown): readonly ProjectStepSnapshot[] {
   });
 }
 
+/** The technologies one stored create named, or `undefined` when it named none. */
+function storedCreateTechnologies(parsed: unknown): readonly string[] | undefined {
+  const stored = isPlainObject(parsed) ? parsed['technologies'] : undefined;
+  if (stored === undefined) {
+    return undefined;
+  }
+  if (!isTechnologyList(stored)) {
+    throw new Error('The stored create result carries technologies of the wrong shape.');
+  }
+  return stored;
+}
+
 /**
  * The original links one stored create wrote.
  *
@@ -758,6 +786,17 @@ function readFieldSnapshot(snapshot: string): StoredFieldResult {
     throw new Error('The stored field result carries a value of the wrong shape.');
   }
 
+  if (field === 'details') {
+    // A result stored before technologies existed has no list to repeat.
+    const details = value as ProjectDetails;
+    return {
+      projectId,
+      field,
+      value: { text: details.text, links: details.links, technologies: details.technologies ?? [] },
+      version,
+    };
+  }
+
   return { projectId, field, value, version };
 }
 
@@ -777,7 +816,8 @@ function isStoredValue(field: ProjectField, value: unknown): value is ProjectFie
     return (
       optionalString(candidate['text']) &&
       Array.isArray(candidate['links']) &&
-      candidate['links'].every(isLink)
+      candidate['links'].every(isLink) &&
+      (candidate['technologies'] === undefined || isTechnologyList(candidate['technologies']))
     );
   }
   if (field === 'name') {
@@ -786,7 +826,7 @@ function isStoredValue(field: ProjectField, value: unknown): value is ProjectFie
   return optionalString(value);
 }
 
-/** Whether a stored value is one complete "Szczegóły i linki" section. */
+/** Whether a stored value is one complete "Technologie i szczegóły" section. */
 function isDetailsValue(value: unknown): value is ProjectDetails {
   return isStoredValue('details', value);
 }
@@ -864,6 +904,7 @@ function readContextSnapshot(snapshot: string): ContextUpdateEffect {
   const effect: {
     projectId: string;
     description?: { value: string | null; version: ProjectFieldVersion };
+    technologies?: { value: readonly string[]; version: ProjectFieldVersion };
     plan?: { value: string | null; version: ProjectFieldVersion };
     appendedSteps?: ProjectStepView[];
     stepOrder?: ProjectStepVersion;
@@ -876,6 +917,13 @@ function readContextSnapshot(snapshot: string): ContextUpdateEffect {
       throw new Error('The stored context result carries a description of the wrong shape.');
     }
     effect.description = { value: part['value'] as string | null, version: part['version'] };
+  }
+  if (parsed['technologies'] !== undefined) {
+    const part = parsed['technologies'];
+    if (!isPlainObject(part) || !isTechnologyList(part['value']) || !isFieldVersion(part['version'])) {
+      throw new Error('The stored context result carries technologies of the wrong shape.');
+    }
+    effect.technologies = { value: part['value'], version: part['version'] };
   }
   if (parsed['plan'] !== undefined) {
     const part = parsed['plan'];
@@ -906,6 +954,15 @@ function readContextSnapshot(snapshot: string): ContextUpdateEffect {
   return effect;
 }
 
+/** The stored details section of one row with its links. */
+function detailsOf(row: ProjectRow, links: readonly ProjectLink[]): ProjectDetails {
+  return {
+    text: row.details_text,
+    links: [...links],
+    technologies: parseTechnologies(row.technologies),
+  };
+}
+
 /** The current value of one field, in the shape the field writes. */
 function fieldValueOf(row: ProjectRow, field: ProjectField, links: readonly ProjectLink[]): ProjectFieldValue {
   switch (field) {
@@ -920,7 +977,7 @@ function fieldValueOf(row: ProjectRow, field: ProjectField, links: readonly Proj
     case 'plan':
       return row.plan;
     case 'details':
-      return { text: row.details_text, links: [...links] } satisfies ProjectDetails;
+      return detailsOf(row, links);
   }
 }
 
@@ -942,15 +999,23 @@ function fieldLogValue(state: ProjectLogState, field: ProjectField): string | nu
   }
 }
 
-/** The value one command writes, in the shape stored for the field. */
-function commandValueOf(command: ProjectFieldCommand): ProjectFieldValue {
+/**
+ * The value one command writes, in the shape stored for the field.
+ *
+ * A details command that does not name technologies keeps the stored list.
+ */
+function commandValueOf(command: ProjectFieldCommand, row: ProjectRow): ProjectFieldValue {
   switch (command.field) {
     case 'name':
       return command.name;
     case 'status':
       return command.status;
     case 'details':
-      return command.details;
+      return {
+        text: command.details.text,
+        links: command.details.links,
+        technologies: command.details.technologies ?? parseTechnologies(row.technologies),
+      };
     default:
       return command.text;
   }
@@ -1101,7 +1166,7 @@ export class ProjectRepository {
     return {
       ...toProjectView(row, stepList.length === 0 ? emptyStepSummary() : summarizeSteps(stepList)),
       plan: row.plan,
-      details: { text: row.details_text, links },
+      details: detailsOf(row, links),
       versions,
       stepList,
       stepOrder: readStepVersion(this.database, id),
@@ -1263,6 +1328,7 @@ export class ProjectRepository {
         ? null
         : { id: sourceProjectId, name: this.findProject(sourceProjectId)?.name ?? '' };
     const links = options?.links ?? [];
+    const technologies = options?.technologies;
     const plan = options?.plan ?? null;
     const initialSteps = options?.steps ?? [];
     const initialHistory = options?.history ?? [];
@@ -1289,6 +1355,7 @@ export class ProjectRepository {
         project.currentState,
         plan,
         null,
+        serializeTechnologies(technologies ?? []),
         project.createdAt,
         project.createdBy,
         project.createdByType,
@@ -1335,7 +1402,7 @@ export class ProjectRepository {
         idempotencyKey,
         fingerprint,
         id,
-        JSON.stringify({ ...project, plan, links, steps: summary, stepList, historyEntryIds }),
+        JSON.stringify({ ...project, plan, links, technologies, steps: summary, stepList, historyEntryIds }),
         createdAt,
       );
 
@@ -1423,7 +1490,7 @@ export class ProjectRepository {
         };
       }
 
-      const value = commandValueOf(command);
+      const value = commandValueOf(command, row);
       const updatedAt = new Date(nowMs).toISOString();
       const version: ProjectFieldVersion = {
         version: current.version + 1,
@@ -1475,8 +1542,8 @@ export class ProjectRepository {
           logCommand,
           'project',
           projectId,
-          { details: beforeState.details },
-          { details: afterState.details },
+          { details: beforeState.details, technologies: beforeState.technologies },
+          { details: afterState.details, technologies: afterState.technologies },
         );
         logLinkListReplacement(
           this.database,
@@ -1583,10 +1650,12 @@ export class ProjectRepository {
       const beforeState = {
         description: card.description,
         plan: card.plan,
+        technologies: card.details.technologies,
       };
       const effect: {
         projectId: string;
         description?: { value: string | null; version: ProjectFieldVersion };
+        technologies?: { value: readonly string[]; version: ProjectFieldVersion };
         plan?: { value: string | null; version: ProjectFieldVersion };
         appendedSteps?: readonly ProjectStepView[];
         stepOrder?: ProjectStepVersion;
@@ -1619,6 +1688,33 @@ export class ProjectRepository {
             version.updatedByName,
           );
         effect.description = { value: command.description.value, version };
+      }
+
+      if (command.technologies !== undefined && technologiesChange(card, command)) {
+        // Only the list changes: the text and the links of the section stay as
+        // they are, while the shared section version moves by one.
+        const version: ProjectFieldVersion = {
+          version: card.versions.details.version + 1,
+          updatedAt,
+          updatedBy: writer.id,
+          updatedByType: writer.type,
+          updatedByName: writer.name,
+        };
+        this.database
+          .prepare('UPDATE projects SET technologies = ? WHERE id = ?')
+          .run(serializeTechnologies(command.technologies.value), projectId);
+        this.database
+          .prepare(INSERT_FIELD_VERSION_SQL)
+          .run(
+            projectId,
+            FIELD_STORAGE_NAMES.details,
+            version.version,
+            version.updatedAt,
+            version.updatedBy,
+            version.updatedByType,
+            version.updatedByName,
+          );
+        effect.technologies = { value: command.technologies.value, version };
       }
 
       if (textPartChanges(card.plan, command.plan) && command.plan !== undefined) {
@@ -1693,7 +1789,11 @@ export class ProjectRepository {
         'project',
         projectId,
         beforeState,
-        { description: written.description, plan: written.plan },
+        {
+          description: written.description,
+          plan: written.plan,
+          technologies: written.details.technologies,
+        },
       );
       if (effect.appendedSteps !== undefined) {
         for (const step of effect.appendedSteps) {
@@ -1790,7 +1890,7 @@ export class ProjectRepository {
         return {
           result: 'version_conflict',
           expectedVersion: command.expectedVersion,
-          current: { value: { text: row.details_text, links }, version: current },
+          current: { value: detailsOf(row, links), version: current },
         };
       }
 
@@ -1805,7 +1905,7 @@ export class ProjectRepository {
         return { result: 'target_mismatch', links };
       }
 
-      const details: ProjectDetails = { text: row.details_text, links: computed.links };
+      const details = detailsOf(row, computed.links);
       const updatedAt = new Date(nowMs).toISOString();
       const version: ProjectFieldVersion = {
         version: current.version + 1,
@@ -1882,6 +1982,7 @@ export class ProjectRepository {
       currentState: stored.currentState,
       plan: stored.plan,
       details: stored.details,
+      technologies: stored.technologies,
       source: stored.source,
       createdAt: stored.createdAt,
     });
@@ -2016,8 +2117,10 @@ export class ProjectRepository {
     }
 
     if (command.field === 'details') {
-      const details = command.details;
-      this.database.prepare('UPDATE projects SET details_text = ? WHERE id = ?').run(details.text, projectId);
+      const details = value as ProjectDetails;
+      this.database
+        .prepare('UPDATE projects SET details_text = ?, technologies = ? WHERE id = ?')
+        .run(details.text, serializeTechnologies(details.technologies), projectId);
       this.insertLinks(projectId, details.links);
       return;
     }

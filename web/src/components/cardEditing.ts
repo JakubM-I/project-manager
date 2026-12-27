@@ -6,6 +6,8 @@ import type {
   ProjectStatus,
 } from '../api';
 import { isLinkAddress } from '../format';
+import { technologiesError, withPendingTechnology } from './technologyList';
+import { countCharacters } from './text';
 import { mergeHistory } from './historyEditing';
 import { mergeCardSteps } from './stepEditing';
 
@@ -49,6 +51,9 @@ export interface LinkDraft {
 export interface DetailsDraft {
   text: string;
   links: LinkDraft[];
+  technologies: readonly string[];
+  /** A typed name the owner has not added yet; saving adds it. */
+  pendingTechnology: string;
 }
 
 export type DraftValue = string | DetailsDraft;
@@ -83,11 +88,6 @@ export function trimOrNull(value: string): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
-/** Counts Unicode code points the way the server's limits do. */
-export function countCharacters(value: string): number {
-  return [...value].length;
-}
-
 /** The editor model of one card field, as the card currently stores it. */
 export function draftValueFromCard(field: EditableField, card: ProjectCardView): DraftValue {
   switch (field) {
@@ -116,6 +116,8 @@ function detailsDraftOf(details: ProjectDetails): DetailsDraft {
   return {
     text: details.text ?? '',
     links: details.links.map((link) => ({ label: link.label, url: link.url })),
+    technologies: details.technologies,
+    pendingTechnology: '',
   };
 }
 
@@ -137,8 +139,8 @@ function filledLinks(details: DetailsDraft): readonly LinkDraft[] {
  * The JSON value one draft sends.
  *
  * The name is trimmed and required; the other texts are trimmed and an empty
- * one becomes `null`; the details section sends its text and its links in the
- * editor's order, so the server can keep that order as written.
+ * one becomes `null`; the details section sends its text, links and technologies in
+ * the editor's order, so the server can keep that order as written.
  */
 export function apiValueOf(field: EditableField, value: DraftValue): unknown {
   if (field === 'details') {
@@ -146,6 +148,7 @@ export function apiValueOf(field: EditableField, value: DraftValue): unknown {
     return {
       text: trimOrNull(details.text),
       links: filledLinks(details).map((link) => ({ label: link.label.trim(), url: link.url.trim() })),
+      technologies: withPendingTechnology(details.technologies, details.pendingTechnology),
     };
   }
   const text = value as string;
@@ -194,6 +197,12 @@ export function linkError(link: LinkDraft): string | null {
 
 /** Why the details section may not be saved, or `null` when it may. */
 export function detailsError(value: DetailsDraft): string | null {
+  const listError = technologiesError(
+    withPendingTechnology(value.technologies, value.pendingTechnology),
+  );
+  if (listError !== null) {
+    return listError;
+  }
   if (countCharacters(value.text.trim()) > TEXT_MAX_CHARACTERS) {
     return `Tekst może mieć najwyżej ${TEXT_MAX_CHARACTERS} znaków.`;
   }

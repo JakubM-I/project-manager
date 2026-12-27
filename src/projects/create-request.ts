@@ -11,6 +11,11 @@ import { readEventDate, type EventDateFailure } from './event-date.js';
 import { HISTORY_TEXT_MAX_CHARACTERS } from './history.js';
 import { isStepState, type StepState } from './step.js';
 import { readStepTextValue } from './step-request.js';
+import {
+  TECHNOLOGIES_MAX_COUNT,
+  TECHNOLOGY_NAME_MAX_CHARACTERS,
+  readTechnologies,
+} from './technologies.js';
 
 /**
  * The normal form of one create command.
@@ -204,6 +209,13 @@ export interface McpCreateProjectInput extends CreateProjectInput {
    */
   readonly links: readonly ProjectLink[];
   /**
+   * The ordered technologies the new card starts with.
+   *
+   * An empty list is a deliberate answer: the project has none. `null` means the
+   * proposal did not name the field, which a registration must settle first.
+   */
+  readonly technologies: readonly string[] | null;
+  /**
    * The optional plan the new card starts with.
    *
    * It follows the shared optional-text rules of the plan field, so a proposal
@@ -269,6 +281,7 @@ const MCP_ACCEPTED_FIELDS = new Set([
   'sourceProjectId',
   'consideredCandidateIds',
   'links',
+  'technologies',
   'plan',
   'steps',
   'planUnavailableReason',
@@ -276,6 +289,9 @@ const MCP_ACCEPTED_FIELDS = new Set([
   'historyUnavailableReason',
   'idempotencyKey',
 ]);
+
+/** The sentence a refused list of technologies answers with. */
+const TECHNOLOGIES_RULE = `technologies must be a list of at most ${TECHNOLOGIES_MAX_COUNT} different names, each one line of 1 to ${TECHNOLOGY_NAME_MAX_CHARACTERS} characters; letter case does not make two names different`;
 
 /** Keys one proposed step accepts; anything else is a malformed proposal. */
 const ACCEPTED_STEP_KEYS = new Set(['text', 'state']);
@@ -659,6 +675,15 @@ export function readMcpCreateProjectInput(body: unknown, nowMs: number = Date.no
     };
   }
 
+  let technologies: readonly string[] | null = null;
+  if (body['technologies'] !== undefined) {
+    const list = readTechnologies(body['technologies']);
+    if (list === undefined) {
+      return { ok: false, gap: 'invalid_input', detail: TECHNOLOGIES_RULE };
+    }
+    technologies = list;
+  }
+
   const plan = readOptionalPlan(body['plan']);
   if (plan === INVALID) {
     return { ok: false, gap: 'invalid_input', detail: 'plan must match the shared optional-text rules' };
@@ -747,6 +772,7 @@ export function readMcpCreateProjectInput(body: unknown, nowMs: number = Date.no
       sourceProjectId,
       consideredCandidateIds,
       links,
+      technologies,
       plan,
       steps,
       planUnavailableReason,
@@ -816,6 +842,7 @@ export function fingerprintMcpCreateProjectInput(input: McpCreateProjectInput): 
     ...(input.historyUnavailableReason === null
       ? []
       : [['historyUnavailableReason', input.historyUnavailableReason] as const]),
+    ...(input.technologies === null ? [] : [['technologies', input.technologies] as const]),
   ]);
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

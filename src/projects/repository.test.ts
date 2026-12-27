@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openDatabase, type SqliteDatabase } from '../db/database.js';
 import { prepareMigrations, runMigrations } from '../db/migrations.js';
 import { fingerprintFieldCommand, readFieldCommand, readStatusCommand } from './field-request.js';
+import type { LinkCommand } from './link-request.js';
 import { ProjectRepository } from './repository.js';
 
 let directory: string;
@@ -77,7 +78,7 @@ describe('field commands', () => {
       updatedByType: null,
       updatedByName: null,
     });
-    expect(card?.details).toEqual({ text: null, links: [] });
+    expect(card?.details).toEqual({ text: null, links: [], technologies: [] });
   });
 
   it('writes one field, keeps the others untouched and records author and time', () => {
@@ -241,7 +242,7 @@ describe('field commands', () => {
       throw new Error('the clear command was rejected');
     }
     repository.applyFieldCommand(OWNER, 'details-2', fingerprintFieldCommand(id, cleared), id, cleared, NOW + 1000);
-    expect(repository.findCard(id)?.details).toEqual({ text: null, links: [] });
+    expect(repository.findCard(id)?.details).toEqual({ text: null, links: [], technologies: [] });
   });
 
   it('changes the status through its own command and version', () => {
@@ -550,6 +551,7 @@ describe('link commands', () => {
         { label: 'Repozytorium', url: 'https://github.com/a/b' },
         { label: 'Dokumentacja', url: 'https://example.com/docs' },
       ],
+      technologies: [],
     });
     expect(card?.versions.details.version).toBe(0);
     // The stored snapshot keeps the same original list.
@@ -667,6 +669,7 @@ describe('link commands', () => {
         { label: 'Repository', url: 'https://example.com/repo' },
         { label: 'Docs', url: 'https://example.com/docs' },
       ],
+      technologies: [],
     });
 
     // The owner writes the whole section afterwards.
@@ -697,6 +700,7 @@ describe('link commands', () => {
     expect(replay.card.details).toEqual({
       text: 'Later owner text',
       links: [{ label: 'Only', url: 'https://example.com/only' }],
+      technologies: [],
     });
     expect(repository.findCard(id)?.versions.details.version).toBe(2);
   });
@@ -761,5 +765,76 @@ describe('link commands', () => {
     // different register row, so neither can answer for the other.
     expect(repository.findLinkCommand(OWNER, 'shared-key')).toEqual({ fingerprint: 'a'.repeat(64) });
     expect(repository.findFieldCommand(OWNER, 'set_project_field:details', 'shared-key')).toBeUndefined();
+  });
+});
+
+describe('technologies', () => {
+  function saveDetails(id: string, key: string, expectedVersion: number, value: Record<string, unknown>) {
+    const command = readFieldCommand('details', { value, expectedVersion });
+    if (command === undefined) throw new Error('the command was rejected');
+    return repository.applyFieldCommand(OWNER, key, fingerprintFieldCommand(id, command), id, command, NOW);
+  }
+
+  it('keeps the list when a save does not name it and clears it on an empty one (T2-3)', () => {
+    const id = createProject();
+    saveDetails(id, 'tech-1', 0, { text: null, links: [], technologies: ['TypeScript', 'React'] });
+    const kept = saveDetails(id, 'tech-2', 1, { text: 'Tekst', links: [] });
+    expect(kept).toMatchObject({ result: 'applied', value: { text: 'Tekst', technologies: ['TypeScript', 'React'] } });
+    expect(repository.findCard(id)?.details.technologies).toEqual(['TypeScript', 'React']);
+    saveDetails(id, 'tech-3', 2, { text: 'Tekst', links: [], technologies: [] });
+    expect(repository.findCard(id)?.details.technologies).toEqual([]);
+    expect(database.prepare('SELECT technologies FROM projects WHERE id = ?').pluck().get(id)).toBeNull();
+  });
+
+  it('answers a stale save with the current list (T2-5)', () => {
+    const id = createProject();
+    saveDetails(id, 'tech-1', 0, { text: null, links: [], technologies: ['Vite'] });
+    expect(saveDetails(id, 'tech-2', 0, { text: null, links: [], technologies: ['React'] })).toMatchObject({
+      result: 'version_conflict',
+      current: { value: { technologies: ['Vite'] }, version: { version: 1 } },
+    });
+  });
+
+  it('replays a result stored before the list existed (T2-3)', () => {
+    const id = createProject();
+    const value = { text: 'Dawny tekst', links: [] };
+    saveDetails(id, 'old', 0, value);
+    const stored = JSON.parse(
+      database.prepare('SELECT result_snapshot FROM project_field_command').pluck().get() as string,
+    ) as { value: Record<string, unknown> };
+    delete stored.value['technologies'];
+    database.prepare('UPDATE project_field_command SET result_snapshot = ?').run(JSON.stringify(stored));
+    expect(saveDetails(id, 'old', 0, value)).toMatchObject({
+      result: 'replayed',
+      value: { text: 'Dawny tekst', links: [], technologies: [] },
+      version: { version: 1 },
+    });
+  });
+
+  it('logs the list as its own key', () => {
+    const id = createProject();
+    saveDetails(id, 'tech-1', 0, { text: null, links: [], technologies: ['Vite'] });
+    expect(
+      database
+        .prepare('SELECT before_json, after_json FROM project_change_log ORDER BY id DESC LIMIT 1')
+        .get(),
+    ).toEqual({ before_json: '{"technologies":[]}', after_json: '{"technologies":["Vite"]}' });
+  });
+
+  it('keeps the list through every single-link command (T2-4)', () => {
+    const id = createProject();
+    saveDetails(id, 'tech-1', 0, { text: null, links: [], technologies: ['Docker', 'SQLite'] });
+    const link = { label: 'Kod', url: 'https://example.com/a' };
+    const changed = { label: 'Kod', url: 'https://example.com/b' };
+    const commands: LinkCommand[] = [
+      { action: 'add', expectedVersion: 1, link, target: null },
+      { action: 'update', expectedVersion: 2, link: changed, target: { position: 0, ...link } },
+      { action: 'remove', expectedVersion: 3, link: null, target: { position: 0, ...changed } },
+    ];
+    commands.forEach((command, index) => {
+      const outcome = repository.applyLinkCommand(OWNER, `link-${index}`, 'a'.repeat(64), id, command, NOW);
+      expect(outcome).toMatchObject({ result: 'applied', details: { technologies: ['Docker', 'SQLite'] } });
+    });
+    expect(repository.findCard(id)?.details).toEqual({ text: null, links: [], technologies: ['Docker', 'SQLite'] });
   });
 });

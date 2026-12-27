@@ -80,7 +80,7 @@ function parse(raw: Record<string, unknown>) {
 }
 
 /** What a registration outside these scenarios needs besides its history. */
-const NO_PLAN = { description: 'Opis projektu.', planUnavailableReason: 'Brak planu' };
+const NO_PLAN = { description: 'Opis projektu.', technologies: [], planUnavailableReason: 'Brak planu' };
 
 function projectCount(): number {
   return (database.prepare('SELECT COUNT(*) AS count FROM projects').get() as { count: number }).count;
@@ -512,6 +512,7 @@ describe('MCP create', () => {
       historyUnavailableReason: 'Brak archiwum',
         status: 'active',
         description: 'Kurs dla zespołu.',
+        technologies: [],
         currentState: 'Etap: 2 z 8 modułów gotowe.',
         plan: '1. Moduły 1–2\nPodstawy.\n\n2. Moduły 3–4\nĆwiczenia.',
         steps: [
@@ -1149,6 +1150,7 @@ describe('MCP create', () => {
       status: 'active',
       currentState: 'Etap: 2 z 8 modułów gotowe.',
       description: 'Materiały kursu.\n\nPlatforma czytelnika.',
+      technologies: [],
       plan,
       steps: [
         { text: 'Moduły 1–2', state: 'done' },

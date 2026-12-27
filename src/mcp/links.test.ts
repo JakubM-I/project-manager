@@ -389,6 +389,7 @@ describe('MCP link command', () => {
         { label: 'Stare repozytorium', url: 'https://github.com/a/old' },
         { label: 'Zadania', url: 'https://example.com/tasks' },
       ],
+      technologies: [],
     });
     expect(card?.versions.details.version).toBe(4);
     expect(card?.versions.details.updatedByType).toBe('agent');
@@ -705,6 +706,7 @@ describe('MCP link command', () => {
           value: {
             text: 'Owner text',
             links: [{ label: 'Repository', url: 'https://example.com/repo' }],
+            technologies: [],
           },
           version: { version: 1, updatedBy: OWNER, updatedByType: 'owner' },
         },
@@ -812,6 +814,7 @@ describe('MCP link command', () => {
           { label: 'Repository', url: 'https://example.com/repo' },
           { label: 'Docs', url: 'https://example.com/docs' },
         ],
+        technologies: [],
       },
       version: { version: 1 },
     });
@@ -819,6 +822,7 @@ describe('MCP link command', () => {
     expect(replay.currentCard.details).toEqual({
       text: 'Later owner text',
       links: [{ label: 'Only', url: 'https://example.com/only' }],
+      technologies: [],
     });
     expect(replay.currentCard.versions.details).toBe(2);
     expect(detailsVersion(fixture.projectId)).toBe(2);
@@ -1067,6 +1071,7 @@ describe('MCP link replay effect', () => {
     expect(replay.currentCard.details).toEqual({
       text: 'Later owner text',
       links: [{ label: 'Only', url: 'https://example.com/only' }],
+      technologies: [],
     });
     expect(replay.currentCard.versions.details).toBe(detailsVersion(fixture.projectId));
     expect(detailsVersion(fixture.projectId)).toBe(2);
@@ -1095,6 +1100,7 @@ describe('MCP link replay effect', () => {
           { label: 'Repository', url: 'https://example.com/repo' },
           { label: 'Docs', url: 'https://example.com/docs' },
         ],
+        technologies: [],
       },
       version: { version: 1, updatedByType: 'agent', updatedByName: 'Codex' },
     });
@@ -1116,6 +1122,7 @@ describe('MCP link replay effect', () => {
       value: {
         text: null,
         links: [{ label: 'Renamed', url: 'https://example.com/repo' }],
+        technologies: [],
       },
       version: { version: 1 },
     });
@@ -1140,6 +1147,7 @@ describe('MCP link replay effect', () => {
       value: {
         text: null,
         links: [{ label: 'Docs', url: 'https://example.com/docs' }],
+        technologies: [],
       },
       version: { version: 1 },
     });
@@ -1268,6 +1276,7 @@ describe('DL-041 correction scenarios', () => {
         value: {
           text: 'Owner text',
           links: [{ label: 'Repository', url: 'https://example.com/repo' }],
+          technologies: [],
         },
         version: { version: 1, updatedBy: OWNER },
       },
@@ -1299,6 +1308,7 @@ describe('DL-041 correction scenarios', () => {
           { label: 'Repository', url: 'https://example.com/repo' },
           { label: 'Docs', url: 'https://example.com/docs' },
         ],
+        technologies: [],
       },
       version: { version: 1 },
     });
@@ -1332,6 +1342,7 @@ describe('DL-041 correction scenarios', () => {
     expect(replay.currentCard.details).toEqual({
       text: 'Later owner text',
       links: [{ label: 'Only', url: 'https://example.com/only' }],
+      technologies: [],
     });
     expect(detailsVersion(fixture.projectId)).toBe(2);
     expect(database.prepare('SELECT COUNT(*) AS count FROM project_field_command').get()).toEqual({
@@ -1431,7 +1442,7 @@ describe('DL-043 correction scenarios', () => {
     expect(message).toContain('„Secondary” — https://example.com/repo, pozycja 1');
     expect(message).toContain('„Renamed secondary” — https://example.com/repo');
     expect(message).toContain('Pozostałe linki: 2');
-    expect(message).toContain('Tekst szczegółów i inne linki pozostają bez zmian');
+    expect(message).toContain('Technologie, tekst szczegółów i inne linki pozostają bez zmian');
     expect(message).toContain(fixture.projectId);
     expect(message).toContain('Zatwierdzam zapis');
   });
@@ -1457,6 +1468,7 @@ describe('DL-043 correction scenarios', () => {
         { label: 'Primary', url: 'https://example.com/repo' },
         { label: 'Secondary', url: 'https://example.com/repo' },
       ],
+      technologies: [],
     });
     expect(detailsVersion(fixture.projectId)).toBe(0);
     expect(database.prepare('SELECT COUNT(*) AS count FROM project_field_command').get()).toEqual({
@@ -1489,6 +1501,7 @@ describe('DL-043 correction scenarios', () => {
         { label: 'Primary', url: 'https://example.com/repo' },
         { label: 'Renamed secondary', url: 'https://example.com/repo' },
       ],
+      technologies: [],
     });
     expect(card?.versions.details.version).toBe(1);
     // The effect is the section the command stored, with the same address twice.
@@ -1501,6 +1514,7 @@ describe('DL-043 correction scenarios', () => {
           { label: 'Primary', url: 'https://example.com/repo' },
           { label: 'Renamed secondary', url: 'https://example.com/repo' },
         ],
+        technologies: [],
       },
       version: { version: 1, updatedByType: 'agent', updatedByName: 'Codex' },
     });
@@ -2099,6 +2113,7 @@ describe('MCP link form', () => {
       value: {
         text: 'Tekst właściciela',
         links: [{ label: 'Dokumentacja', url: 'https://example.com/docs' }],
+        technologies: [],
       },
       version: { version: 1, updatedBy: OWNER },
     });
@@ -2106,6 +2121,7 @@ describe('MCP link form', () => {
     expect(projects.findCard(fixture.projectId)?.details).toEqual({
       text: 'Tekst właściciela',
       links: [{ label: 'Dokumentacja', url: 'https://example.com/docs' }],
+      technologies: [],
     });
   });
 
@@ -2702,6 +2718,7 @@ describe('MCP create with initial links', () => {
     expect(replay.currentCard.details).toEqual({
       text: 'Nowy tekst',
       links: [{ label: 'Dokumentacja', url: 'https://example.com/docs' }],
+      technologies: [],
     });
     expect(replay.currentCard.versions.details).toBe(1);
 
