@@ -238,7 +238,7 @@ Główny zakres (M-001–M-007) ukończono 27.12.2026. Poniższe etapy rozwijaj�
 Task Delivery Register:
 
 - Delivery status: in-progress
-- [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) — definicje pól, krótsza instrukcja serwera oraz kontrola kompletności i zgodności przy rejestracji; depends on: M-005-TASK-010; status: implementation-reported
+- [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) — definicje pól, krótsza instrukcja serwera oraz kontrola kompletności i zgodności przy rejestracji; depends on: M-005-TASK-010; status: blocked
 - M-008-TASK-002 — osobne pole technologii w bazie, panelu i MCP; depends on: M-008-TASK-001; status: planned
 - Completion rule: oba zadania zaakceptowane przez `cc-task-verify`, wdrożone na Zimie i sprawdzone w obu klientach. Karta Project Managera jest uzupełniona według nowych zasad.
 

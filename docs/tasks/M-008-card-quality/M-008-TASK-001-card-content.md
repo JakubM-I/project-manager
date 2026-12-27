@@ -1,7 +1,7 @@
 ---
 artifact: cursor-task-spec
 version: 1
-status: implementation-reported
+status: blocked
 stage: task-specification
 task_id: TASK-001
 task_ref: M-008-TASK-001
@@ -207,3 +207,10 @@ Cursor nie wykonuje prób natywnych klientów, wdrożenia ani odbioru.
 - Zmiana w testach: dwa testy kroków bez planu używają teraz pomysłu, ponieważ prowadzony projekt nie może już mieć kroków bez planu.
 - Obserwacja: jawne `description: null` nadal daje `invalid_input` zamiast listy braków. Pilnuje tego wcześniejszy test, więc zachowanie zostało.
 - Do zrobienia: niezależny przegląd, wdrożenie na Zimie i T1-10 w Codexie i Claude Code.
+
+### 2026-12-27 — Codex, revision 1, blocked (DL-091)
+
+- 5ba5a33. T1-1–T1-9 lokalnie zaliczone. npm run typecheck, npm run build, npm test (452/452), git diff --check 5ba5a33^ HEAD. Testy HTTP wymagały lokalnego nasłuchu poza sandboxem (EPERM).
+- node .local-data/verification/m008-task001-r1/http.mjs z nowym katalogiem tymczasowym: 3489 znaków instrukcji, braki, odrzucenie 7/6, formularz, zapis i ponowienie OK.
+- T1-7: w tymczasowej kopii ostatniego testu registration.test.ts po dopisaniu kroku przez MCP przeniesiono jego ID na indeks 2 przez reorderSteps z aktualną wersją kolejności. Ponowny findCard potwierdził krok na pozycji 3 i identyczny Plan. Test warstwy danych, bez interakcji z panelem.
+- Wskazówka dla change_project_link poza listą pól A zachowuje regułę repozytorium. T1-10 wymaga wdrożenia przez właściciela i nowych sesji obu klientów.

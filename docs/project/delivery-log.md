@@ -1162,3 +1162,15 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: none
 - Impact and action: M-005 complete. All nine required tasks accepted including Claude Code (DL-080) and real project (DL-082). Cursor remains optional under DL-081. M-006 and M-007 already delivered.
 - Next action: owner selects follow-up scope.
+
+## DL-091 - M-008-TASK-001 / revision 1
+
+- Milestone: M-008
+- Outcome: blocked
+- Date: 2026-12-27
+- Verification evidence: [Task history](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md). T1-1–T1-9 passed locally, 452 tests, build, typecheck, HTTP and manual step reorder probe.
+- Delivery decision: pending T1-10.
+- Deviations: repository label guidance also on change_project_link.
+- Downstream implications: M-008-TASK-002 awaits acceptance.
+- Impact and action: M-008 remains in progress.
+- Next action: owner rollout on Zima after backup and T1-10 in fresh Codex and Claude Code sessions.

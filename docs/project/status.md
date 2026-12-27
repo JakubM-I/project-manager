@@ -29,7 +29,7 @@ related:
 
 - Main scope: Complete (M-001–M-007, 2026-12-27)
 - Current stage: Task Specification / Delivery, post-V1 development (M-008)
-- Next action: Independent verification of [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) revision 1, then Zima rollout and T1-10 in both clients. Production remains on 0a42c28 (schema 013). Revisit off-device backup when the external drive is installed.
+- Next action: Local verification passed (DL-091). Owner rollout of [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) revision 1 on Zima and T1-10 in both clients. Production remains on 0a42c28 (schema 013). Revisit off-device backup when the external drive is installed.
 - Blockers: None for the accepted scope.
 
 ## Stage Register
