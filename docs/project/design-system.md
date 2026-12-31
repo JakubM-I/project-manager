@@ -104,6 +104,12 @@ Mały, semantyczny system: kilka ról kolorów w dwóch motywach, jeden krój pi
 | LinkList | Linki projektu | — | view, edit (dodaj/usuń: etykieta + adres) | Wiersz 40 px z ikoną, etykietą i domeną |
 | Notice | Komunikat sekcji/ekranu | empty, warn, error | — | Jedna akcja |
 | Skeleton | Ładowanie | karta, wiersz, panel | — | Bez migotania przy szybkich odpowiedziach |
+| TaskBoard | Tablica zadań (S-006) | trzy kolumny (od 1024 px), jedna z przełącznikiem | loading, empty, no-results, error | Reguły CSS: [tasks.css](design-source/tasks-v1/tasks.css) |
+| TaskColumn | Kolumna stanu | planned (z grupami), active, done (z „Pokaż starsze”) | default, empty, drag-over | Tło `surface-2`, w ciemnym motywie `bg`, żeby karty pozostały uniesione. Kropka w kolorze statusu i etykieta |
+| TaskCard | Krok jako zadanie | planned, active, done, z odznaką statusu projektu | hover, focus, dragging, menu-open, saving, conflict, error | Nazwa projektu zawsze widoczna. Cała karta nie jest linkiem |
+| ColumnTabs | Wybór kolumny poniżej 1024 px | — | selected, unselected, focus | `tablist` z licznikami |
+| AddTaskForm | Dodanie zadania | — | default, invalid, saving, save-error | Pola: projekt, zadanie. Ten sam zapis co „Dodaj krok” |
+| UndoToast | Potwierdzenie zmiany z „Cofnij” | — | visible, hidden | `role="status"`. Na telefonie nad dolną nawigacją |
 
 ## Core Components
 

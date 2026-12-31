@@ -77,7 +77,7 @@ Ruch ograniczony do krótkich przejść koloru i cienia (≤150 ms, ease-out) or
 
 ## UX Structure
 
-Dwa miejsca w nawigacji głównej: Dashboard i Wszystkie projekty. Karta projektu jest widokiem szczegółowym otwieranym z obu miejsc, z powrotem do widoku, z którego ją otwarto. Dodawanie projektu odbywa się na liście, w rozwijanym formularzu. Przed panelem właściciel widzi osobny ekran logowania z jednym polem hasła. Szczegóły w [screen-spec.md](screen-spec.md).
+Trzy miejsca w nawigacji głównej: Dashboard, Wszystkie projekty i Zadania (od M-009). Karta projektu jest widokiem szczegółowym otwieranym z każdego z nich, z powrotem do widoku, z którego ją otwarto. Dodawanie projektu odbywa się na liście, w rozwijanym formularzu. Przed panelem właściciel widzi osobny ekran logowania z jednym polem hasła. Szczegóły w [screen-spec.md](screen-spec.md).
 
 ## References And Inspiration
 
@@ -122,6 +122,8 @@ Każdy komponent ma u góry przerywaną ramkę „Podgląd stanu”. Służy ona
 | VR-013 | S-001 Dashboard v2, mobile, te same stany | https://designs.magicpath.ai/v1/keen-creek-8657 |
 | VR-014 | S-002 Wszystkie projekty v2, desktop, te same stany | https://designs.magicpath.ai/v1/steadily-pool-5660 |
 | VR-015 | S-002 Wszystkie projekty v2, mobile, te same stany | https://designs.magicpath.ai/v1/serene-hour-9501 |
+| VR-016 | S-006 Zadania, desktop, typowy (także: pierwsze otwarcie, wszystkie projekty, menu, dodawanie, po przeniesieniu, konflikt, błąd zapisu, brak wyników, brak zadań, ładowanie, błąd odczytu) | https://designs.magicpath.ai/v1/crisp-room-8167 |
+| VR-017 | S-006 Zadania, mobile, te same stany | https://designs.magicpath.ai/v1/fine-tower-4652 |
 
 Przy cytowaniu stanu używaj formy `VR-005 / Konflikt zapisu`.
 
@@ -131,6 +133,8 @@ Właściciel zatwierdził VR-010 i VR-011 2026-12-27, z uwagą o numerach przed 
 
 Właściciel zatwierdził VR-012–VR-015 2026-12-31, razem z dwiema zmianami wcześniejszych ustaleń: projekty na obu ekranach są ułożone według ostatniej zmiany, a karty w sekcji W realizacji nie mają odznaki statusu. Makiety powstały po przeglądzie działającego panelu na prawdziwych kartach, bez zewnętrznego przeglądu. Zastępują VR-001–VR-004 w układzie obu ekranów. Ładowanie, błąd odczytu, brak wyników i formularz dodawania pozostają według VR-001–VR-004 i działającego panelu. Kod makiety: [design-source/lists-v2/index.html](design-source/lists-v2/index.html). Stany otwiera `?embed=true#stan=<stan>`, a ciemny motyw `&motyw=dark`. Wartości: `typowy`, `wszystkie`, `bez-aktywnych`, `pusty`.
 
+Właściciel zatwierdził VR-016 i VR-017 2026-12-31 razem z [planem M-009](tasks-board-plan.md), bez zewnętrznego przeglądu. Dane w makietach są przykładowe, a Zakończone pokazują 5 pozycji zamiast docelowych 10. Kod: [design-source/tasks-v1/index.html](design-source/tasks-v1/index.html). Stany otwiera `?embed=true#stan=<stan>`, a ciemny motyw `&motyw=dark`. Wartości: `typowy`, `start`, `wszystkie`, `menu`, `dodawanie`, `przeniesiono`, `konflikt`, `blad-zapisu`, `brak-wynikow`, `pusty`, `ladowanie`, `blad`.
+
 ## Assumptions To Validate
 
 - Dwie kolumny kart w sekcji W realizacji wystarczają dla typowej liczby aktywnych projektów (3–6). Sprawdzone 2026-12-27 na pięciu prawdziwych kartach. Przy 768–1023 px karty są w jednej kolumnie, bo dwie łamały nazwy nawet na sześć linii.
@@ -138,7 +142,7 @@ Właściciel zatwierdził VR-012–VR-015 2026-12-31, razem z dwiema zmianami wc
 
 ## Open Design Decisions
 
-- Brak. Właściciel zatwierdził kierunek wizualny i końcowe makiety 2026-12-10, a ekran logowania S-005 (VR-008, VR-009) 2026-12-13. Karta v2 (VR-010, VR-011) jest zatwierdzona 2026-12-27, a dashboard i lista v2 (VR-012–VR-015) 2026-12-31.
+- Brak. Właściciel zatwierdził kierunek wizualny i końcowe makiety 2026-12-10, a ekran logowania S-005 (VR-008, VR-009) 2026-12-13. Karta v2 (VR-010, VR-011) jest zatwierdzona 2026-12-27, a dashboard i lista v2 (VR-012–VR-015) oraz Zadania (VR-016, VR-017) 2026-12-31.
 
 ## Handoff To Screen Spec
 

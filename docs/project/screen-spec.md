@@ -20,11 +20,11 @@ related:
 
 ## Screen Inventory Summary
 
-Panel ma trzy widoki: Dashboard (S-001) jako punkt wejścia, Wszystkie projekty (S-002) z wyszukiwaniem, filtrem i dodawaniem projektu oraz Kartę projektu (S-003), na której wznawia się i prowadzi pracę. Interakcja agenta przez MCP (S-004) nie ma ekranu. W panelu jej skutki widać jako zapisy oznaczone autorem. Przed panelem jest ekran Logowania właściciela (S-005), dodany 2026-12-13 na potrzeby M-002-TASK-003.
+Panel ma cztery widoki: Dashboard (S-001) jako punkt wejścia, Wszystkie projekty (S-002) z wyszukiwaniem, filtrem i dodawaniem projektu, Kartę projektu (S-003), na której wznawia się i prowadzi pracę, oraz Zadania (S-006, od M-009) z krokami wszystkich projektów. Interakcja agenta przez MCP (S-004) nie ma ekranu. W panelu jej skutki widać jako zapisy oznaczone autorem. Przed panelem jest ekran Logowania właściciela (S-005), dodany 2026-12-13 na potrzeby M-002-TASK-003.
 
 ## Navigation And Information Architecture
 
-Nawigacja główna ma dwie pozycje: Dashboard i Wszystkie projekty. Na desktopie jest to boczny pasek z przełącznikiem motywu, a na telefonie górny pasek i dolne zakładki. Karta projektu otwiera się z karty na dashboardzie, z pozycji ostatniej aktywności lub z wiersza listy. Link powrotu wraca do widoku, z którego otwarto kartę („Dashboard” albo „Wszystkie projekty”), i ta pozycja jest zaznaczona w nawigacji. Przy wejściu bezpośrednim (np. z zakładki) powrót prowadzi do listy. Odnośnik „Na podstawie” na karcie otwiera kartę projektu źródłowego. Bez ważnej sesji zamiast panelu widać Logowanie (S-005), bez nawigacji głównej.
+Nawigacja główna ma trzy pozycje: Dashboard, Wszystkie projekty i Zadania (od M-009). Na desktopie jest to boczny pasek z przełącznikiem motywu, a na telefonie górny pasek i dolne zakładki. Karta projektu otwiera się z karty na dashboardzie, z pozycji ostatniej aktywności, z wiersza listy lub z nazwy projektu przy zadaniu. Link powrotu wraca do widoku, z którego otwarto kartę („Dashboard”, „Wszystkie projekty” albo „Zadania”), i ta pozycja jest zaznaczona w nawigacji. Przy wejściu bezpośrednim (np. z zakładki) powrót prowadzi do listy. Odnośnik „Na podstawie” na karcie otwiera kartę projektu źródłowego. Bez ważnej sesji zamiast panelu widać Logowanie (S-005), bez nawigacji głównej.
 
 ```mermaid
 flowchart TD
@@ -34,6 +34,9 @@ flowchart TD
   S002 -->|wiersz| S003
   S002 -->|Dodaj projekt| Add[Formularz dodawania]
   Add -->|zapisano| S003
+  S001 -->|Zadania| S006[S-006 Zadania]
+  S006 -->|nazwa projektu| S003
+  S003 -->|powrót do widoku źródłowego| S006
   S003 -->|Na podstawie| S003b[S-003 Karta projektu źródłowego]
   S003 -->|powrót do widoku źródłowego| S001
   S003 -->|powrót do widoku źródłowego| S002
@@ -48,6 +51,7 @@ flowchart TD
 | S-003 | Karta projektu | Wznowienie pracy, prowadzenie kroków, historii i kontekstu | Właściciel | Flow-001, Flow-002, Flow-004 | approved-for-architecture |
 | S-004 | Interakcja przez MCP | Odczyt i zapis przez agenta, bez ekranu | Agent | Flow-002–Flow-004 | not-applicable (bez UI) |
 | S-005 | Logowanie | Wejście właściciela do panelu | Właściciel | Wejście do Flow-001–Flow-004 | approved-for-architecture |
+| S-006 | Zadania | Przegląd i zmiana stanu kroków ze wszystkich projektów | Właściciel | F-003 | approved-for-architecture |
 
 ## Screens And States
 
@@ -379,6 +383,80 @@ References:
 Open Questions:
 
 - Brak. Właściciel zatwierdził ekran 2026-12-13.
+
+### S-006 - Zadania
+
+**M-009.** Właściciel zatwierdził ekran (VR-016, VR-017) 2026-12-31. Zakres i zasady: [plan M-009](tasks-board-plan.md).
+
+Purpose:
+
+Pokazać w jednym miejscu, co jest zaplanowane, co trwa i co zakończono we wszystkich projektach, oraz pozwolić zmienić stan zadania bez otwierania karty.
+
+Primary Users:
+
+- Właściciel (zapisy agenta są tu widoczne).
+
+Related Product Areas, Features, And Flows:
+
+- F-003. Zadanie i krok to ten sam zapis: karta pokazuje go jako krok, a tablica jako zadanie. Trzy stany zadania Codex dopisze do specyfikacji funkcjonalnej w ramach M-009.
+
+Layout And Hierarchy:
+
+- Nagłówek: tytuł „Zadania”, podtytuł „Kroki ze wszystkich projektów w jednym miejscu” i przycisk „Dodaj zadanie”.
+- Pasek: wyszukiwanie po treści zadania i nazwie projektu oraz wybór projektów: „Planowane i prowadzone projekty” (domyślnie), „Wszystkie projekty” albo jeden projekt.
+- Trzy kolumny z licznikami: Planowane (krok otwarty, nierozpoczęty), W realizacji (otwarty i rozpoczęty), Zakończone (wykonany).
+- Planowane mają dwie grupy: „Następne w projektach” (następny krok każdego projektu, jeśli nie jest rozpoczęty) i „Dalsze”. Projekty od ostatnio zmienionego, zadania w kolejności kroków. Przy wyborze jednego projektu jest jedna lista, a następny krok ma odznakę „Następny”.
+- W realizacji i Zakończone są ułożone od najnowszej zmiany. Zakończone pokazują 10 pozycji i „Pokaż starsze (N)”.
+- Karta zadania: nazwa projektu, menu „…”, treść (do 4 linii), stopka. W Planowanych stopka ma „Krok 3 z 8” i „Rozpocznij”, w W realizacji autora, czas rozpoczęcia i „Zakończ”, a w Zakończonych autora i czas zakończenia.
+- Zadanie projektu wstrzymanego lub zakończonego ma odznakę statusu projektu.
+
+Primary Actions:
+
+- Zmiana stanu przyciskiem, z menu zadania lub przeciągnięciem do innej kolumny (od 1024 px). Dozwolone są przejścia między dowolnymi kolumnami.
+- „Cofnij” w komunikacie po zmianie.
+- Otwarcie karty projektu z nazwy projektu lub z menu.
+- Dodanie zadania: formularz nad paskiem z polami Projekt i Zadanie. Zadanie trafia na koniec listy kroków projektu.
+
+Visible Information:
+
+- Projekt, treść, stan, miejsce w kolejności kroków, autor i czas rozpoczęcia lub zakończenia.
+
+States:
+
+- Typowy (VR-016, VR-017).
+- Pierwsze otwarcie: kolumna W realizacji jest pusta z podpowiedzią, żeby wybrać „Rozpocznij”.
+- Pusta kolumna: krótki tekst w kolumnie. Brak zadań: „Nie masz jeszcze zadań” z akcją „Dodaj pierwsze zadanie”.
+- Brak wyników: komunikat z zapytaniem i „Wyczyść wyszukiwanie i filtr”.
+- Dodawanie: pusta treść blokuje zapis z komunikatem przy polu.
+- Konflikt: komunikat przy zadaniu, a tablica pokazuje aktualny stan. Błąd zapisu: zadanie zostaje w dotychczasowej kolumnie z akcją „Ponów”.
+- Ładowanie: szkielety kart. Błąd odczytu: komunikat, że zadania nie zostały usunięte, i „Spróbuj ponownie”.
+
+Interaction Notes:
+
+- Przeciąganie zmienia tylko stan. Kolejność kroków ustala się na karcie projektu.
+- Zaznaczenie kroku na karcie przenosi zadanie do Zakończonych, a ponowne otwarcie do Planowanych. Nowy krok, także dodany przez agenta, jest od razu zadaniem.
+- Rozpoczęcie lub zakończenie zadania nie zmienia statusu projektu ani zasady wyboru następnego kroku.
+- Stan jest ostateczny po potwierdzeniu zapisu. Makieta przenosi zadanie od razu, bo nie ma serwera.
+
+Responsive Notes:
+
+- Od 1024 px trzy kolumny. Poniżej jedna kolumna wybierana przełącznikiem z licznikami. Na początku jest to W realizacji, a gdy jest pusta, Planowane.
+- Na telefonie przycisk dodawania jest ikoną „+”, a stan zmienia się przyciskiem lub z menu.
+
+Accessibility Notes:
+
+- Każde przejście działa z klawiatury bez przeciągania. Menu ma `role="menu"`, strzałki i Esc z powrotem fokusu na „…”.
+- Przyciski „Rozpocznij”, „Zakończ” i „…” mają w nazwie dostępnej treść zadania. Zmianę ogłasza `role="status"`, a konflikt i błąd `role="alert"`.
+- Przełącznik kolumn to `tablist` obsługiwany strzałkami. Kontrolki mają co najmniej 44 px na telefonie i 40 px na desktopie.
+- Nie testowano makiety czytnikiem ekranu.
+
+References:
+
+- Prośba właściciela o tablicę kanban z 2026-12-31. Bez zewnętrznych referencji.
+
+Open Questions:
+
+- Brak.
 
 ## Cross-Screen Patterns
 
