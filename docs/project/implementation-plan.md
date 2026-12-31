@@ -4,7 +4,7 @@ version: 1
 status: ready-for-task-specification
 stage: implementation-plan
 created: 2026-12-12
-updated: 2026-12-27
+updated: 2026-12-31
 sources:
   - docs/project/functional-spec.md
   - docs/project/asset-manifest.md
@@ -227,11 +227,11 @@ Główny zakres (M-001–M-007) ukończono 27.12.2026. Poniższe etapy rozwijaj�
 
 **Cel.** Karta zapisana przez agenta wystarcza do wznowienia pracy bez otwierania repozytorium.
 
-**Zakres i wynik.** Pełny opis z technologiami, Plan i Kroki oparte na tych samych kamieniach milowych oraz trwała informacja o ukończeniu głównego zakresu. Zasady treści przechodzą z instrukcji serwera do opisów pól, a serwer sprawdza kompletność i zgodność przy rejestracji. Następnie technologie otrzymują osobne pole, a karta zatwierdzony układ v2 (VR-010, VR-011). [Uzgodnione zasady](../mcp-card-content.md).
+**Zakres i wynik.** Pełny opis z technologiami, Plan i Kroki oparte na tych samych kamieniach milowych oraz trwała informacja o ukończeniu głównego zakresu. Zasady treści przechodzą z instrukcji serwera do opisów pól, a serwer sprawdza kompletność i zgodność przy rejestracji. Następnie technologie otrzymują osobne pole, a karta zatwierdzony układ v2 (VR-010, VR-011). Na końcu dashboard i lista projektów dostają układ v2 (VR-012–VR-015), który pokazuje treść tych kart w skrócie. [Uzgodnione zasady](../mcp-card-content.md).
 
-**Zależności i przygotowanie.** M-005 i M-007 są zaakceptowane. Pierwsze zadanie nie wymaga migracji, drugie dodaje migrację 014. Właściciel zdecydował 2026-12-27, że drugie zadanie nie czeka na formalny odbiór pierwszego (T1-10).
+**Zależności i przygotowanie.** M-005 i M-007 są zaakceptowane. Pierwsze zadanie nie wymaga migracji, drugie dodaje migrację 014, a trzecie nie zmienia bazy. Właściciel zdecydował 2026-12-27, że drugie zadanie nie czeka na formalny odbiór pierwszego (T1-10).
 
-**Ślad wymagań.** F-005, AC-021, AC-025.
+**Ślad wymagań.** F-002, F-005, AC-004, AC-005, AC-021, AC-025.
 
 **Weryfikacja.** Testy lokalne i rejestracja projektu testowego w nowych sesjach Codexa i Claude Code na tymczasowej bazie, bez podpowiedzi o treści pól. Następnie próba powrotu do poprzedniej wersji na kopii bazy i wdrożenie na Zimie. Na produkcji tylko uzupełnienie istniejącej karty Project Managera za zgodą właściciela i jej odczyt po ID w obu klientach.
 
@@ -239,8 +239,9 @@ Task Delivery Register:
 
 - Delivery status: in-progress
 - [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) — definicje pól, krótsza instrukcja serwera oraz kontrola kompletności i zgodności przy rejestracji; depends on: M-005-TASK-010; status: blocked
-- [M-008-TASK-002](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md) — nowy układ karty i osobne pole technologii w bazie, panelu i MCP; depends on: M-008-TASK-001; status: implementation-reported
-- Completion rule: oba zadania zaakceptowane przez `cc-task-verify`, wdrożone na Zimie i sprawdzone w obu klientach. Karta Project Managera jest uzupełniona według nowych zasad.
+- [M-008-TASK-002](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md) — nowy układ karty i osobne pole technologii w bazie, panelu i MCP; depends on: M-008-TASK-001; status: blocked
+- [M-008-TASK-003](../tasks/M-008-card-quality/M-008-TASK-003-dashboard-list-layout.md) — nowy układ dashboardu i listy projektów, kolejność według ostatniej zmiany; depends on: M-008-TASK-002; status: draft
+- Completion rule: wszystkie trzy zadania zaakceptowane przez `cc-task-verify`, wdrożone na Zimie i sprawdzone w obu klientach. Karta Project Managera jest uzupełniona według nowych zasad.
 
 ## Dependency Map
 

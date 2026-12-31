@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-27
+updated: 2026-12-31
 sources:
   - https://www.magicpath.ai/files/481890422722015232
 related:
@@ -53,6 +53,8 @@ flowchart TD
 
 ### S-001 - Dashboard
 
+**M-008-TASK-003.** Właściciel zatwierdził układ v2 (VR-012, VR-013) 2026-12-31. Poniższy opis dotyczy układu v2.
+
 Purpose:
 
 Pokazać, czym właściciel się teraz zajmuje i gdzie ostatnio coś się zmieniło, oraz pozwolić przejść do karty jednym kliknięciem.
@@ -68,9 +70,10 @@ Related Product Areas, Features, And Flows:
 Layout And Hierarchy:
 
 - Nagłówek: tytuł „Dashboard”, podtytuł i przycisk „Dodaj projekt”.
-- Sekcja „W realizacji” z licznikiem: siatka kart, dwie kolumny od ok. 768 px. Karta zawiera nazwę, odznakę statusu, bieżący stan (do 3 linii), wyróżniony panel „Następny krok”, postęp kroków (np. 3/7), autora i czas ostatniej zmiany.
-- Sekcja „Ostatnia aktywność”: lista ostatnich zmian, od ok. 1280 px w prawej kolumnie, a poniżej pod kartami. Pozycja zawiera znacznik autora, nazwę projektu, opis zmiany, czas i status projektu.
-- Linki do „Wszystkich projektów” przy obu sekcjach.
+- Sekcja „W realizacji” z licznikiem: siatka kart ułożonych od ostatnio zmienionej, dwie kolumny od 1024 px. Karta zawiera nazwę, pierwszy akapit bieżącego stanu (do 2 linii), wyróżniony panel „Następny krok”, postęp kroków (np. 3/7), autora z nazwą i czas ostatniej zmiany. Nie ma odznaki statusu, bo mówi o nim nagłówek sekcji.
+- Karty w jednym rzędzie mają wspólne linie: nazwa, stan, następny krok i stopka zaczynają się na tej samej wysokości.
+- Sekcja „Ostatnia aktywność”: lista ostatnich zmian, od ok. 1280 px w prawej kolumnie, a poniżej pod kartami. Pozycja zawiera znacznik autora, nazwę projektu, opis zmiany i czas. Odznaka statusu pojawia się tylko wtedy, gdy projekt nie jest w realizacji. Długa nazwa skraca się i nie wypycha czasu.
+- Jeden link do „Wszystkich projektów”, w nagłówku sekcji W realizacji.
 
 Primary Actions:
 
@@ -79,15 +82,15 @@ Primary Actions:
 
 Visible Information:
 
-- Stan, następny krok lub komunikat „Wszystkie kroki wykonane” / „Brak zaplanowanego kroku”, postęp, autor i czas.
+- Stan, następny krok lub komunikat „Wszystkie kroki wykonane” (ze znakiem wykonania) / „Brak zaplanowanego kroku”, postęp, autor i czas. Oba komunikaty są bez etykiety „Następny krok”.
 
 States:
 
-- Typowy (VR-001, VR-002).
+- Typowy (VR-012, VR-013).
 - Brak projektów w realizacji: komunikat w sekcji, aktywność nadal widoczna.
 - Brak aktywności: komunikat „Brak aktywności” w sekcji Ostatnia aktywność.
 - Projekt bez opisu stanu: karta pokazuje „Bez opisu bieżącego stanu” wyciszonym tekstem.
-- Pusty rejestr: jeden komunikat z akcją „Dodaj pierwszy projekt” i podpowiedzią o agencie.
+- Pusty rejestr: komunikat „Nie masz jeszcze projektów” z akcją „Dodaj pierwszy projekt” i podpowiedzią o agencie, taki sam jak na S-002. Przycisk w nagłówku jest wtedy ukryty.
 - Błąd odczytu: komunikat błędu z „Spróbuj ponownie” i informacją, że projekty nie zostały usunięte.
 - Ładowanie: szkielety kart i wierszy w miejscu treści, bez komunikatu „pusto”. Opisane, bez osobnej makiety.
 
@@ -103,6 +106,7 @@ Responsive Notes:
 Accessibility Notes:
 
 - Sekcje mają nagłówki `h2` powiązane z `aria-labelledby`. Lista aktywności jest uporządkowana (`ol`).
+- Nazwą linku karty jest nazwa projektu, a następny krok, postęp i ostatnia zmiana są jego opisem.
 
 References:
 
@@ -113,6 +117,8 @@ Open Questions:
 - Brak.
 
 ### S-002 - Wszystkie projekty
+
+**M-008-TASK-003.** Właściciel zatwierdził układ v2 (VR-014, VR-015) 2026-12-31. Poniższy opis dotyczy układu v2.
 
 Purpose:
 
@@ -130,7 +136,8 @@ Layout And Hierarchy:
 
 - Nagłówek z przyciskiem „Dodaj projekt”.
 - Pasek: pole wyszukiwania po nazwie oraz filtr statusu jako grupa przełączników z licznikami (Wszystkie, W realizacji, Planowany, Wstrzymany, Zakończony).
-- Tabela-lista: projekt (nazwa i skrót stanu), status, następny krok, postęp kroków, ostatnia zmiana (autor i czas).
+- Lista ułożona od ostatnio zmienionego projektu: projekt (nazwa i pierwszy akapit stanu w jednej linii), status, następny krok (do 2 linii), postęp kroków, ostatnia zmiana (autor i czas).
+- Od 1280 px lista jest tabelą z nagłówkami kolumn. Przy 768–1279 px wiersz ma dwie kolumny: treść po lewej, postęp i ostatnia zmiana po prawej.
 
 Primary Actions:
 
@@ -140,15 +147,15 @@ Primary Actions:
 
 Visible Information:
 
-- Status, następny krok albo „Wszystkie kroki wykonane” / „Brak kroku”, postęp, autor i czas.
+- Status, następny krok albo „Wszystkie kroki wykonane” / „Brak zaplanowanego kroku”, postęp, autor i czas.
 
 States:
 
-- Typowy (VR-003, VR-004).
+- Typowy (VR-014, VR-015).
 - Dodawanie projektu: formularz z walidacją pustej nazwy przy polu. Przy błędzie zapisu formularz zostaje wypełniony z komunikatem i możliwością ponowienia (Flow-001).
 - Podobny projekt: pod polem Nazwa podpowiedź „Podobny projekt już istnieje” z linkiem do karty. Zapis pozostaje możliwy.
 - Brak wyników: komunikat z treścią zapytania i/lub nazwą filtra oraz przyciskiem „Wyczyść wyszukiwanie i filtr”.
-- Pusty rejestr: komunikat z akcją „Dodaj projekt”.
+- Pusty rejestr: ten sam komunikat i akcja co na S-001.
 - Błąd odczytu: komunikat z informacją, że błąd nie oznacza pustego rejestru.
 - Zapisywanie: przycisk zapisu zablokowany z etykietą postępu. Sukces dopiero po potwierdzeniu.
 
@@ -159,10 +166,12 @@ Interaction Notes:
 
 Responsive Notes:
 
-- Telefon: wiersz zmienia się w blok (nazwa ze statusem, skrót stanu, następny krok, autor i czas). Filtry przewijają się poziomo bez widocznego paska.
+- Telefon: wiersz zmienia się w blok (nazwa ze statusem, skrót stanu, następny krok, postęp, autor i czas). Filtry przewijają się poziomo bez widocznego paska.
+- Poniżej 1280 px filtry są w osobnym wierszu pod wyszukiwaniem. Przy 768–1023 px zawijają się, żeby żaden nie był ucięty.
 
 Accessibility Notes:
 
+- Nazwą linku wiersza jest nazwa projektu, a status, następny krok, postęp i ostatnia zmiana są jego opisem.
 - Filtr jako `radiogroup` z `aria-checked`. Pole wyszukiwania ma ukrytą etykietę. Komunikat walidacji jest powiązany z polem (`aria-invalid`).
 
 References:

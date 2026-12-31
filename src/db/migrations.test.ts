@@ -38,6 +38,18 @@ function apply(upTo?: string): void {
   );
 }
 
+describe('migration 014', () => {
+  it('preserves existing project data and starts with no technologies (T2-1)', () => {
+    apply('013');
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Karta', 'planned');
+    const before = database.prepare('SELECT *, NULL AS technologies FROM projects').all();
+    apply();
+    expect(database.prepare('SELECT * FROM projects').all()).toEqual(before);
+    expect(database.pragma('foreign_key_check')).toEqual([]);
+    expect(database.pragma('integrity_check', { simple: true })).toBe('ok');
+  });
+});
+
 describe('migration 004', () => {
   it('keeps projects, create results and metadata stored before it runs', () => {
     apply('003');

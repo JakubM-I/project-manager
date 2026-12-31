@@ -4,7 +4,7 @@ version: 1
 status: approved-for-architecture
 stage: design
 created: 2026-12-10
-updated: 2026-12-27
+updated: 2026-12-31
 sources:
   - https://www.magicpath.ai/files/481890422722015232
   - docs/project/design-source/pm.css
@@ -52,7 +52,7 @@ Mały, semantyczny system: kilka ról kolorów w dwóch motywach, jeden krój pi
 
 - Skala 4 px: 4, 6, 8, 12, 16, 20, 24, 32, 40.
 - Kontener treści maks. ok. 1150 px. Odstępy boczne 40 px na desktopie i 16 px na telefonie.
-- Desktop: pasek boczny 240 px. Karta projektu ma kolumny robocza i kontekstu (320 px), dashboard ma karty i aktywność (340 px od 1280 px).
+- Desktop: pasek boczny 240 px. Karta projektu ma kolumny robocza i kontekstu (320 px), dashboard ma karty i aktywność (340 px od 1280 px). Karty W realizacji są w dwóch kolumnach od 1024 px.
 - Przełamanie nawigacji ok. 768 px.
 
 ### Radius, Borders, Shadows, And Surfaces
@@ -60,7 +60,7 @@ Mały, semantyczny system: kilka ról kolorów w dwóch motywach, jeden krój pi
 - Promienie: karta i komunikat 14 px, przycisk i pole 10 px, wewnętrzne panele w karcie 10 px, odznaki i filtry w pełni zaokrąglone. Elementy zagnieżdżone zachowują koncentryczność.
 - Cień karty: warstwowy, przezroczysty (pierścień 1 px + dwa miękkie cienie), mocniejszy przy najechaniu.
 - Obramowania tylko jako separatory wierszy i podziały układu (`line`).
-- Fokus: obrys 2 px w kolorze akcentu z odsunięciem 2 px.
+- Fokus: obrys 2 px w kolorze akcentu z odsunięciem 2 px. W wierszach listy i aktywności odsunięcie wynosi −2 px, bo ich kontener przycina zawartość.
 
 ### Motion
 
@@ -82,9 +82,9 @@ Mały, semantyczny system: kilka ról kolorów w dwóch motywach, jeden krój pi
 | Button | Akcje | primary, secondary, ghost, tylko ikona | default, hover, focus, active, disabled, loading | Wysokość 40 px desktop / 44 px telefon. Wariant z ukrytą etykietą ma `aria-label` |
 | StatusBadge | Status projektu | sm, md, klikalna (menu) | default, focus (gdy klikalna) | Kropka + etykieta tekstowa |
 | AuthorTag | Autor zapisu | owner (ikona osoby), agent (z nazwą lub bez), compact | — | Agent zawsze fioletowy z ikoną. Compact ma etykietę dla czytników i podpowiedź |
-| ProjectCard | Projekt w realizacji na dashboardzie | z krokiem, wszystkie wykonane, bez kroku | default, hover, focus | Cała karta jest linkiem |
-| ActivityItem | Pozycja ostatniej aktywności | — | default, hover, focus | Opis zmiany do 2 linii |
-| ProjectRow | Wiersz listy | desktop (kolumny), mobile (blok) | default, hover, focus | — |
+| ProjectCard | Projekt w realizacji na dashboardzie | z krokiem, wszystkie wykonane, bez kroku | default, hover, focus | Cała karta jest linkiem. Bez odznaki statusu. Pierwszy akapit stanu do 2 linii, wspólne linie kart w rzędzie, widoczna nazwa autora (VR-012) |
+| ActivityItem | Pozycja ostatniej aktywności | — | default, hover, focus | Opis zmiany do 2 linii. Odznaka statusu tylko poza „W realizacji” |
+| ProjectRow | Wiersz listy | tabela (od 1280 px), dwie kolumny (768–1279 px), blok (telefon) | default, hover, focus | Następny krok do 2 linii, postęp w każdym wariancie |
 | SearchField | Wyszukiwanie po nazwie | — | empty, filled, focus | Ukryta etykieta |
 | StatusFilter | Filtr statusu z licznikami | — | selected, unselected, focus | `radiogroup` |
 | AddProjectForm | Dodanie projektu | — | default, invalid, similar-match, saving, save-error | Pola: nazwa, status, opis, bieżący stan. Zapis otwiera kartę |

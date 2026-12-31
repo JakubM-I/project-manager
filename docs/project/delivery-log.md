@@ -1174,3 +1174,19 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 - Downstream implications: M-008-TASK-002 awaits acceptance.
 - Impact and action: M-008 remains in progress.
 - Next action: owner rollout on Zima after backup and T1-10 in fresh Codex and Claude Code sessions.
+
+## DL-092 - M-008-TASK-002 / revision 2
+
+- Milestone: M-008
+- Outcome: blocked
+- Date: 2026-12-27
+- Verification evidence: [Task history](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md). 474 tests, typecheck, build, Chromium and Axe sample.
+- Delivery decision: pending remaining local and environment checks.
+- Deviations: temporary SQLite only.
+- Downstream implications: T1-10 remains open with T2-15.
+- Impact and action: M-008 remains in progress.
+- Next action: Codex completes panel and isolated client checks. Owner supplies previous image ID and verified copy for T2-16 before rollout.
+
+### DL-092 visual follow-up
+
+VR-010/011 layout passed in Chromium (120 pairs, both themes, five widths). Owner waived further keyboard checks. See task history for differences. Conflict actions, HTTP, isolated MCP clients and rollback rehearsal remain open before rollout.

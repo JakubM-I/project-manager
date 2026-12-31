@@ -1,7 +1,7 @@
 ---
 artifact: cursor-task-spec
 version: 1
-status: implementation-reported
+status: blocked
 stage: task-specification
 task_id: TASK-002
 task_ref: M-008-TASK-002
@@ -274,3 +274,15 @@ Uruchomić na bieżącej bazie obraz z kroku 1 próby, wskazany przez `sha256`. 
 - `src/db/migrations.test.ts` nie wymagał zmiany, bo sprawdza brak wersji 013. Test odrzucenia wydania bez 014 do rozważenia przez Codexa.
 - Decyzje w granicach zadania: wiersz zwiniętego kroku z otwartą edycją lub komunikatem pozostaje widoczny. Przeciągnięcie kroku nad wiersz zwinięcia rozwija listę. Komunikat konfliktu ma wspólne brzmienie „Ta sekcja zmieniła się…”, dla nazwy „Nazwa zmieniła się…”.
 - Do sprawdzenia w pierwszej kolejności: „Czytaj całość” przy zmianie szerokości, Esc i cofnięcie na telefonie podczas edycji w oknie oraz fokus po oznaczeniu czwartego wykonanego kroku.
+
+### Codex verification — revision 2, DL-092
+
+- Blocked. Local commit 669c312. npm run typecheck, npm run build, npm test (474/474 including the added 013 → 014 legacy project regression). HTTP tests require loopback.
+- Chromium on temporary SQLite, node .local-data/verification/m008-v2-669c312/ui.mjs. Both themes, 1440/1024/768/390/320 px without page overflow, paired desktop heights 208 px. Description Escape restores focus. Two editors reproduced a stale technology conflict. Axe at 320 px found no A/AA violations in typical, new, editing and conflict views.
+- Codex to finish conflict actions, HTTP coverage and isolated two-client T2-15. Owner to provide exact Zima image and verified database copy for T2-16. T2-17–19 pending authorized rollout.
+
+### Visual review — revision 2, VR-010 and VR-011
+
+- T2-10 layout passed on 669c312. Chromium, local card-v2/index.html with preview controls hidden, temporary SQLite, 1440/1024/768/390/320 px × light/dark × 12 states. No horizontal page overflow in 120 application views. The four read states match column positions and desktop band heights are equal within each pair. The two themes were checked via the root dark class. Compared representative captures manually. Local evidence: .local-data/verification/m008-v2-669c312/porownanie.html, compare.json, states.json. Run visual.mjs after the regular build for the eight transient states.
+- Differences: state attribution is closer to its text; the details section includes a field author and time. On a typical 1440 px card these change the two heights by −12 and +20 px. The panel retains sign-out, edit controls and input hints. No layout correction requested.
+- Owner waived remaining keyboard checks for personal use. T2-11 partially exercised, no full keyboard claim. Other gates unchanged.
