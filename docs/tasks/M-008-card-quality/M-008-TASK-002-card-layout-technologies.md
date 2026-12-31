@@ -286,3 +286,22 @@ Uruchomić na bieżącej bazie obraz z kroku 1 próby, wskazany przez `sha256`. 
 - T2-10 layout passed on 669c312. Chromium, local card-v2/index.html with preview controls hidden, temporary SQLite, 1440/1024/768/390/320 px × light/dark × 12 states. No horizontal page overflow in 120 application views. The four read states match column positions and desktop band heights are equal within each pair. The two themes were checked via the root dark class. Compared representative captures manually. Local evidence: .local-data/verification/m008-v2-669c312/porownanie.html, compare.json, states.json. Run visual.mjs after the regular build for the eight transient states.
 - Differences: state attribution is closer to its text; the details section includes a field author and time. On a typical 1440 px card these change the two heights by −12 and +20 px. The panel retains sign-out, edit controls and input hints. No layout correction requested.
 - Owner waived remaining keyboard checks for personal use. T2-11 partially exercised, no full keyboard claim. Other gates unchanged.
+
+### 2026-12-31 — local acceptance follow-up, 4dede61
+
+- Build, typecheck, 474 tests in 35 files and artifact validation passed. Reproduce with node .local-data/verification/m008-v2-669c312/accept.mjs after building.
+- T2-5 passed in Chromium with two editors. Keep newer retained Rust at version 1, save mine replaced Rust with Go at version 2, editing on newer retained Rust and added Ruby at version 2.
+- T2-8 passed on temporary SQLite. Synthetic approval through beginWrite/resumeWrite and replay, followed by HTTP panel, read_project_card and verified read_project_context via MCP HTTP. All returned the same description, React, SQLite, Docker in order, and both versions at 1.
+- T2-15 and T2-16 open. Production healthz returned ok. SSH access failed before image inspection. No production changes.
+
+### DL-092 — T2-16, 2026-12-31
+
+Owner reported PASS for candidate 4dede61 on Zima backup pm-20261231T144434Z.sqlite. Migration 013 → 014, old-image edits, return to candidate, integrity and readback passed. Image IDs recorded in zima-production.md. Production still runs 5ba5a33. T2-15 is the remaining pre-rollout check.
+
+### DL-092 — T2-15 and T1-10, 2026-12-31
+
+Five scenarios passed in both clients on separate local databases. Each preserved seven completed milestones, added monthly statistics, kept the owner's eighth step outside the plan and retained the V1 date 2026-12-20 when reporting progress on 2026-12-31. Codex supplied Python 3 and SQLite, Claude Code supplied Python and SQLite. Codex included a major version despite the naming guidance. T2-17–19 pending production activation and readback.
+
+### DL-092 — T2-17, 2026-12-31
+
+4dede61 activated on Zima. Owner reported successful activation, verified post-deployment backup and active timer. Independent HTTPS checks confirmed the tested JS and CSS, health, anonymous access checks, 13 live tools with both technologies inputs and successful project card read. T2-17 passed. Pending T2-18 in refreshed clients with owner form and T2-19 desktop and phone review.

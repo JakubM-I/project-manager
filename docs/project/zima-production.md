@@ -7,7 +7,7 @@ Właściciel rozpoczął M-007 od pustej bazy produkcyjnej i utworzył konto doc
 | Element | Stan |
 | --- | --- |
 | Adres panelu | https://192.0.2.10:3100/ |
-| Obraz aplikacji | project-manager:mac-accepted-zima1 (kod i build z M-006) |
+| Obraz aplikacji | project-manager:card-4dede61 (M-008-TASK-002, aktywacja po ID obrazu) |
 | Backend | project-manager, restart unless-stopped, sieć Docker project-manager, port niepublikowany |
 | Proxy | project-manager-proxy, Caddy 2.11.9, restart unless-stopped, port hosta 192.0.2.10:3100 |
 | Baza SQLite | /srv/AppData/project-manager/db/project-manager.sqlite |
@@ -110,3 +110,19 @@ Obraz project-manager:mcp-accepted-602e1e3 aktywny. Kopie 164327Z i 164337Z zwer
 ### 2026-12-27 — 0a42c28
 
 Aktywny project-manager:mcp-accepted-0a42c28, proxy działa. Schemat 013 bez migracji, 23 tabele zachowane, 5 projektów, 3 tokeny. Kopia po zmianie pm-20261227T183725Z.sqlite OK. Poprzedni kontener project-manager-pre-mcp-0a42c28 i katalog db-pre-mcp-0a42c28 zachowane. HTTPS healthz i panel 200, API bez sesji 401, MCP bez tokenu 403. server/discover zwraca regułę konfliktu ID, tools/list 13 narzędzi. Ręczna próba initialize zwróciła 404. Pozostaje próba w nowej sesji Codexa.
+
+### 2026-12-31 — stan przed próbą migracji 014
+
+Właściciel odczytał przez docker inspect stan running kontenera project-manager. Obraz project-manager:mcp-accepted-5ba5a33 ma identyfikator sha256:0a85217f98efc2b5cf61af969f4f35564ef2cece540b177ed7fc3ee545a7a165. Tag wskazuje commit 5ba5a3383ffcedd02d57db261027249d13070aba.
+
+Kandydat 4dede61478cf3451dcbf3b166c44783fc7d76010, archiwum pm-card-4dede61-7e26bf65.tar.gz, SHA-256 7e26bf65da74a3b87a25c8af7d47b297eb69a8e7ddfd105f8eef7d3d4f6c6751 potwierdzone po transferze. Próba lokalna na danych syntetycznych przeszła migrację 013 → 014, zapis technologii, zmianę linku i tekstu w poprzedniej wersji i ponowną weryfikację w nowej wersji (SQLite, API panelu i MCP).
+
+### 2026-12-31 — T2-16 zaliczone
+
+Właściciel przekazał wynik próby z /srv/DockerProjects/pm-check-4dede61.2Uijc6bw. Obraz kandydujący sha256:255c81959feff033c9ef3ac5d6f4fec51256575dcac287c32b339cdc27250a5b. Kontrola SHA-256 kopii backup/pm-20261231T144434Z.sqlite przeszła. Migracja 013 → 014 zachowała liczebność danych w 24 tabelach z uwzględnieniem nowego wpisu migracji. Etapy new, old i final zakończyły się powodzeniem. Próba dotyczyła oddzielnej kopii. Przed przełączeniem potrzebna będzie świeża kopia.
+
+### 2026-12-31 — aktywacja 4dede61, schemat 014
+
+Właściciel potwierdził zakończenie aktywacji obrazu sha256:255c81959feff033c9ef3ac5d6f4fec51256575dcac287c32b339cdc27250a5b. Procedura wymagała świeżej kopii, sprawdzenia liczby wierszy przy migracji, integralności SQLite i kluczy obcych. Timer aktywny. Zweryfikowana kopia po aktywacji: /srv/DockerProjects/project-manager/backups/mcp-4dede61/after-20261231T182627Z/pm-20261231T182639Z.sqlite. Poprzedni kontener project-manager-pre-mcp-4dede61 i katalog db-pre-mcp-4dede61 zachowane zgodnie ze skryptem. Przy powrocie zachować zapisy po przełączeniu na bieżącej bazie 014.
+
+Niezależna kontrola HTTPS z Maca z systemowym zaufaniem: panel i healthz 200, oba pliki JS i CSS identyczne z lokalnym buildem, API bez sesji 401, MCP bez tokena 403. tools/list 200, 13 narzędzi, technologies w create_project i update_project_context. Karta Project Managera odczytana po ID, nameMatch current, lista technologii pusta przed T2-18.

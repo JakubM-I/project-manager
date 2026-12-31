@@ -22,3 +22,4 @@ dist/
 .env.*
 !.env.example
 /project-manager-ca.crt
+/.project-manager.json

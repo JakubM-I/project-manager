@@ -27,6 +27,16 @@ describe('technology list (T2-2)', () => {
 });
 
 describe('technology logos', () => {
+  it('recognizes the Apple project stack and its build and test tools', () => {
+    const names = [
+      'Swift', 'SwiftUI', 'PDFKit', 'Vision', 'AppKit', 'macOS', 'Xcode', 'XcodeGen',
+      'Swift Package Manager', 'Make', 'Swift Testing', 'XCTest', 'GitHub Actions',
+    ];
+    for (const name of names) {
+      expect(technologyLogo(name)?.path, name).toMatch(/^M/);
+    }
+  });
+
   it('finds a logo by name and by its other spellings', () => {
     for (const name of ['Node.js', 'node', 'NodeJS']) {
       expect(technologyLogo(name)).toBe(technologyLogo('Node.js'));

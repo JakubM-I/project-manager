@@ -1190,3 +1190,19 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 ### DL-092 visual follow-up
 
 VR-010/011 layout passed in Chromium (120 pairs, both themes, five widths). Owner waived further keyboard checks. See task history for differences. Conflict actions, HTTP, isolated MCP clients and rollback rehearsal remain open before rollout.
+
+### DL-092 — 2026-12-31
+
+Local T2-5 and T2-8 passed on 4dede61. Full regression 474/474. See task history for reproduction. Blocked pending isolated client sessions and rollback rehearsal with verified production backup and exact image ID. SSH access required.
+
+### DL-092 — T2-16, 2026-12-31
+
+Owner reported PASS for candidate 4dede61 on Zima backup pm-20261231T144434Z.sqlite. Migration 013 → 014, old-image edits, return to candidate, integrity and readback passed. Image IDs recorded in zima-production.md. Production still runs 5ba5a33. T2-15 is the remaining pre-rollout check.
+
+### DL-092 — T2-15 and T1-10, 2026-12-31
+
+Five scenarios passed in both clients on separate local databases. Each preserved seven completed milestones, added monthly statistics, kept the owner's eighth step outside the plan and retained the V1 date 2026-12-20 when reporting progress on 2026-12-31. Codex supplied Python 3 and SQLite, Claude Code supplied Python and SQLite. Codex included a major version despite the naming guidance. T2-17–19 pending production activation and readback.
+
+### DL-092 — T2-17, 2026-12-31
+
+4dede61 activated on Zima. Owner reported successful activation, verified post-deployment backup and active timer. Independent HTTPS checks confirmed the tested JS and CSS, health, anonymous access checks, 13 live tools with both technologies inputs and successful project card read. T2-17 passed. Pending T2-18 in refreshed clients with owner form and T2-19 desktop and phone review.
