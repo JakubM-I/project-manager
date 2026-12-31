@@ -126,3 +126,16 @@ Właściciel przekazał wynik próby z /srv/DockerProjects/pm-check-4dede61.2Uij
 Właściciel potwierdził zakończenie aktywacji obrazu sha256:255c81959feff033c9ef3ac5d6f4fec51256575dcac287c32b339cdc27250a5b. Procedura wymagała świeżej kopii, sprawdzenia liczby wierszy przy migracji, integralności SQLite i kluczy obcych. Timer aktywny. Zweryfikowana kopia po aktywacji: /srv/DockerProjects/project-manager/backups/mcp-4dede61/after-20261231T182627Z/pm-20261231T182639Z.sqlite. Poprzedni kontener project-manager-pre-mcp-4dede61 i katalog db-pre-mcp-4dede61 zachowane zgodnie ze skryptem. Przy powrocie zachować zapisy po przełączeniu na bieżącej bazie 014.
 
 Niezależna kontrola HTTPS z Maca z systemowym zaufaniem: panel i healthz 200, oba pliki JS i CSS identyczne z lokalnym buildem, API bez sesji 401, MCP bez tokena 403. tools/list 200, 13 narzędzi, technologies w create_project i update_project_context. Karta Project Managera odczytana po ID, nameMatch current, lista technologii pusta przed T2-18.
+
+### 2026-12-31 — aktywacja 28cc4a1, schemat 014
+
+O 19:13 UTC właściciel zakończył wdrożenie poprawek logotypów technologii i instrukcji rejestracji MCP. Na Zimie działa obraz `sha256:0ee2e86ba32c0eddca2019b48265dd58b4a07c0a7b4356ca4af7e6994c486e8b`. Sumy SHA-256 paczki `pm-28cc4a1.tar.gz` i skryptu `activate-28cc4a1.sh` na Zimie zgadzały się z lokalnymi. Przed wdrożeniem przeszły kontrola typów, 475 testów i build.
+
+Skrypt potwierdził zgodność liczby wierszy w 24 tabelach, integralność SQLite, poprawność kluczy obcych i obecność 6 projektów. Timer kopii aktywny. Zweryfikowane kopie w `/srv/DockerProjects/project-manager/backups/mcp-28cc4a1/`:
+
+- przed przełączeniem `activate-20261231T191344Z/pm-20261231T191354Z.sqlite`
+- po przełączeniu `after-20261231T191344Z/pm-20261231T191356Z.sqlite`
+
+Zachowano kontener `project-manager-pre-mcp-28cc4a1` i katalog `/srv/AppData/project-manager/db-pre-mcp-28cc4a1`. Przy powrocie do poprzedniego obrazu zachować późniejsze zapisy w bieżącej bazie 014.
+
+Kontrola HTTPS z Maca z weryfikacją certyfikatu potwierdziła status `ok` pod `/healthz` oraz identyczną zawartość produkcyjnych plików JS i CSS z lokalnym buildem.
