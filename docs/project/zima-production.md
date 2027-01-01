@@ -139,3 +139,14 @@ Skrypt potwierdził zgodność liczby wierszy w 24 tabelach, integralność SQLi
 Zachowano kontener `project-manager-pre-mcp-28cc4a1` i katalog `/srv/AppData/project-manager/db-pre-mcp-28cc4a1`. Przy powrocie do poprzedniego obrazu zachować późniejsze zapisy w bieżącej bazie 014.
 
 Kontrola HTTPS z Maca z weryfikacją certyfikatu potwierdziła status `ok` pod `/healthz` oraz identyczną zawartość produkcyjnych plików JS i CSS z lokalnym buildem.
+
+### 2027-01-01 — aktywacja a93cff5, schemat 015
+
+Próba na kopii z Zimy zakończyła się powodzeniem (T1-11). Po migracji nowa wersja rozpoczęła dwa kroki, poprzednia wykonała i otworzyła pierwszy, a nowa potwierdziła zachowanie danych i wersji. Aktywny obraz `sha256:dc9db147343661040bec2093b2af43fcf3bf259d244082142ac198c8ada4b5be`. Zachowano kontener `project-manager-pre-mcp-a93cff5` i katalog `/srv/AppData/project-manager/db-pre-mcp-a93cff5`. Przy powrocie zachować zapisy po przełączeniu na bazie 015. Po aktualizacji odświeżyć otwarte karty panelu.
+
+Skrypt potwierdził liczbę wierszy w 24 tabelach aplikacji, w tym 6 projektów i 39 kroków, integralność bazy i klucze obce. Timer aktywny. Zweryfikowane kopie w `/srv/DockerProjects/project-manager/backups/mcp-a93cff5/`:
+
+- przed aktywacją `activate-20270101T130146Z/pm-20270101T130156Z.sqlite`
+- po aktywacji `after-20270101T130146Z/pm-20270101T130158Z.sqlite`
+
+HTTPS z Maca potwierdził healthz OK oraz zgodność HTML dla /, /projects i /tasks oraz JS i CSS z buildem. Dostępnych 13 narzędzi MCP, odczyt karty Project Managera po ID udany.

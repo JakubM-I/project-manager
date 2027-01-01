@@ -4,7 +4,7 @@ version: 1
 project_status: active
 current_stage: implementation
 created: 2026-12-10
-updated: 2026-12-31
+updated: 2027-01-01
 related:
   - AGENTS.md
   - CLAUDE.md
@@ -29,7 +29,7 @@ related:
 
 - Main scope: Complete (M-001–M-007, 2026-12-27)
 - Current stage: Task Specification / Delivery, post-V1 development (M-008)
-- Next action: Review the [M-008-TASK-003 draft](../tasks/M-008-card-quality/M-008-TASK-003-dashboard-list-layout.md) for dashboard and list layout v2. Revisit off-device backup when the external drive is installed.
+- Next action: Revisit off-device backup when the external drive is installed.
 - Blockers: None for the accepted scope.
 
 ## Stage Register
@@ -54,6 +54,8 @@ related:
 | agy | Yes / 1.5.13 | verified-by-request | gemini-4-neon-high | passed | Yes | 2026-12-10 20:13:00 +01:00 |
 
 ## Recent Updates
+
+- 2027-01-01 - Owner accepted the dashboard, project list and task board on [Zima](zima-production.md) after deployment of a93cff5 (T3-12 and T2-12).
 
 - 2026-12-31 - Claude Code implemented [M-008-TASK-003](../tasks/M-008-card-quality/M-008-TASK-003-dashboard-list-layout.md) (dashboard and list layout v2) and specified and implemented [M-009-TASK-002](../tasks/M-009-task-board/M-009-TASK-002-task-board.md) (the `/tasks` board) on the owner's instruction. Not committed or deployed. Next: Codex verifies both together with M-009-TASK-001.
 

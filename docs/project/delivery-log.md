@@ -1210,3 +1210,7 @@ Five scenarios passed in both clients on separate local databases. Each preserve
 ### DL-092 — T2-18 and T2-19, 2026-12-31
 
 The owner closed both checks and accepted M-008-TASK-002 on Zima (28cc4a1). Codex read project 00000000-0000-4000-8000-000000000000 by ID via MCP and received TypeScript, React, Node.js, Express, SQLite, MCP, Vite, Vitest and Docker in that order. The owner closed the form and Claude Code comparison for T2-18 and the desktop and phone review for T2-19 by decision. Separate results for those checks were not reported.
+
+### 2027-01-01 — M-008-TASK-003, M-009-TASK-001 and M-009-TASK-002
+
+496 tests passed, typecheck and build passed. Chrome checked 112 dashboard/list views and board flows in both themes. [Zima](zima-production.md) rehearsal and activation passed (T1-11, T3-11, T2-11). The owner accepted the dashboard, project list and task board together (T3-12, T2-12). Feedback was collective, without separate device results.
