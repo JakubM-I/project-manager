@@ -110,6 +110,34 @@ body {
   border-radius: 12px;
 }
 
+/*
+ * A link that is named by its own text but opens from anywhere on the positioned
+ * card or row around it. The focus ring follows the area, not the text.
+ */
+.pm-cover-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+
+.pm-cover-link:focus-visible {
+  outline: none;
+}
+
+.pm-cover-link:focus-visible::after {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: 2px;
+}
+
+.pm-cover-link--inset::after {
+  border-radius: 6px;
+}
+
+.pm-cover-link--inset:focus-visible::after {
+  outline-offset: -2px;
+}
+
 .pm-press {
   transition-property: scale, background-color, color, box-shadow;
   transition-duration: 120ms;
@@ -793,11 +821,8 @@ select.pm-input {
   min-width: 0;
 }
 
-/*
- * Side by side from the same width as the mock. A row too narrow for both still
- * keeps the field and lets only the choices scroll, never the page.
- */
-@media (min-width: 1024px) {
+/* Side by side only where the field and all five choices fit in one row. */
+@media (min-width: 1280px) {
   .pm-toolbar {
     flex-direction: row;
     align-items: center;
@@ -809,7 +834,7 @@ select.pm-input {
 }
 
 /* The field takes the mock's 320 px and gives width back on a narrow row. */
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .pm-toolbar__search {
     flex: 0 1 320px;
     min-width: 180px;
@@ -872,6 +897,14 @@ select.pm-input {
   }
 }
 
+/* A tablet wraps the choices instead of cutting the last ones off. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .pm-filter {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
 .pm-filter__option {
   display: inline-flex;
   align-items: center;
@@ -919,13 +952,17 @@ select.pm-input {
 
 /* ---------- Project list ---------- */
 
+/*
+ * A stacked block on the phone, two columns from 768 px with the work's state on
+ * the right, and a table with headings from 1280 px. The fixed columns stay
+ * narrow, so the name and the next step get the room.
+ */
 .pm-list {
   overflow: hidden;
 }
 
 .pm-list__head {
   display: none;
-  gap: 16px;
   padding: 10px 20px;
   font-size: 12px;
   font-weight: 500;
@@ -933,25 +970,12 @@ select.pm-input {
   border-bottom: 1px solid var(--pm-line);
 }
 
-/* Tablet keeps three columns so the row never scrolls sideways at 768 px. */
-@media (min-width: 768px) {
-  .pm-list__head {
-    display: grid;
-    grid-template-columns: minmax(0, 2.2fr) 140px 160px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .pm-list__head {
-    grid-template-columns: minmax(0, 2.2fr) 130px minmax(0, 1.6fr) 110px 150px;
-  }
-}
-
 .pm-list__row + .pm-list__row {
   border-top: 1px solid var(--pm-line);
 }
 
 .pm-list__link {
+  position: relative;
   display: grid;
   gap: 6px;
   padding: 16px 20px;
@@ -961,92 +985,30 @@ select.pm-input {
   background: var(--pm-surface-2);
 }
 
-@media (min-width: 768px) {
-  .pm-list__link {
-    grid-template-columns: minmax(0, 2.2fr) 140px 160px;
-    align-items: center;
-    gap: 16px;
-    padding: 14px 20px;
-  }
+/* The activity clips its content, so a row draws its focus inward. */
+.pm-activity__link.pm-focus:focus-visible {
+  outline-offset: -2px;
+  border-radius: 6px;
 }
 
-@media (min-width: 1024px) {
-  .pm-list__link {
-    grid-template-columns: minmax(0, 2.2fr) 130px minmax(0, 1.6fr) 110px 150px;
-  }
-}
-
-.pm-list__steps-cell {
-  display: none;
-}
-
-/*
- * The next-step line belongs to the phone row. Tablet rows keep three columns,
- * the desktop row and header carry all five.
- */
-.pm-list__next-cell {
-  display: none;
-}
-
-@media (max-width: 767px) {
-  .pm-list__link .pm-list__next-cell {
-    display: block;
-  }
-}
-
-@media (min-width: 1024px) {
-  .pm-list__next-cell,
-  .pm-list__steps-cell {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.pm-list__cell--muted {
-  font-size: 13px;
-  color: var(--pm-text-3);
-}
-
-/* The progress of a row: the count, then a thin bar beside it. */
-.pm-list__progress {
-  display: inline-block;
-  width: 40px;
-  height: 4px;
-  margin-left: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--pm-line);
-  vertical-align: middle;
-}
-
-.pm-list__progress-fill {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: var(--pm-st-active);
-}
-
-.pm-list__cell-label {
-  color: var(--pm-text-3);
-}
-
-/* The desktop row has a header label above each cell, so the inline prefix is dropped there. */
-@media (min-width: 1024px) {
-  .pm-list__cell-label {
-    display: none;
-  }
+.pm-list__main {
+  min-width: 0;
 }
 
 .pm-list__title-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pm-list__title-status {
+  flex-shrink: 0;
 }
 
 .pm-list__name {
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   overflow: hidden;
@@ -1072,21 +1034,139 @@ select.pm-input {
   display: none;
 }
 
-@media (min-width: 768px) {
-  .pm-list__status-cell {
-    display: block;
+.pm-list__next {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.pm-list__next--none {
+  color: var(--pm-text-3);
+}
+
+.pm-list__cell-label {
+  color: var(--pm-text-3);
+}
+
+.pm-list__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pm-list__steps {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.pm-list__cell--muted {
+  color: var(--pm-text-3);
+}
+
+/* The progress of a row: the count, then a thin bar beside it. */
+.pm-list__progress {
+  display: inline-block;
+  width: 40px;
+  height: 4px;
+  margin-left: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--pm-line);
+  vertical-align: middle;
+}
+
+.pm-list__progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--pm-st-active);
+}
+
+@media (min-width: 768px) and (max-width: 1279px) {
+  .pm-list__link {
+    grid-template-columns: minmax(0, 1fr) 124px;
+    column-gap: 20px;
+  }
+
+  .pm-list__main,
+  .pm-list__next {
+    grid-column: 1;
+  }
+
+  .pm-list__title-row {
+    justify-content: flex-start;
+  }
+
+  .pm-list__meta {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
   }
 }
 
-.pm-list__date {
-  display: flex;
+@media (min-width: 1280px) {
+  .pm-list__head,
+  .pm-list__link {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) 108px minmax(0, 1.3fr) 96px 132px;
+    gap: 20px;
+  }
+
+  .pm-list__link {
+    align-items: center;
+    padding: 14px 20px;
+  }
+
+  .pm-list__title-status {
+    display: none;
+  }
+
+  .pm-list__status-cell {
+    display: block;
+  }
+
+  .pm-list__meta {
+    display: contents;
+  }
+
+  /* The heading names the column; the prefix stays for the link's description. */
+  .pm-list__cell-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* The author and the time of the newest change, on the dashboard and the list. */
+.pm-change-meta {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: 12px;
   color: var(--pm-text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Where a card is too narrow, the icon stays and the name is left to its title and the reader. */
+@media (max-width: 359px), (min-width: 1280px) and (max-width: 1365px) {
+  .pm-change-meta__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .pm-list__skeleton {
@@ -2948,16 +3028,6 @@ html:has(.pm-dialog[open]) {
 
 /* ---------- Small-screen helpers ---------- */
 
-.pm-status-mobile {
-  display: block;
-}
-
-@media (min-width: 768px) {
-  .pm-status-mobile {
-    display: none;
-  }
-}
-
 .pm-add-label {
   display: none;
 }
@@ -2973,7 +3043,7 @@ html:has(.pm-dialog[open]) {
 /*
  * One column on the phone, the activity below the cards; from 1280 px the
  * activity moves into its own right column. The card grid itself splits into two
- * columns from 768 px, which is the width the screen spec names.
+ * columns from 1024 px, where a card is still wide enough to read.
  */
 .pm-dashboard {
   display: grid;
@@ -2993,9 +3063,10 @@ html:has(.pm-dialog[open]) {
 
 .pm-section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 40px;
   margin-bottom: 12px;
 }
 
@@ -3027,31 +3098,12 @@ html:has(.pm-dialog[open]) {
   }
 }
 
-.pm-section-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 44px;
-  margin-top: 8px;
-  padding: 0 4px;
-  border-radius: 4px;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--pm-accent-text);
-}
-
-@media (min-width: 768px) {
-  .pm-section-link {
-    min-height: 40px;
-  }
-}
-
 .pm-dash-cards {
   display: grid;
   gap: 16px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .pm-dash-cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -3075,17 +3127,20 @@ html:has(.pm-dialog[open]) {
 }
 
 .pm-dash-project {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
   padding: 20px;
 }
 
-.pm-dash-project__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+/* Cards of one row share the lines of the name, the state, the step and the footer. */
+@supports (grid-template-rows: subgrid) {
+  .pm-dash-project {
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+  }
 }
 
 .pm-dash-project__name {
@@ -3095,15 +3150,16 @@ html:has(.pm-dialog[open]) {
 }
 
 /*
- * The state keeps three lines, so a long description never pushes the next-step
- * panel below the fold of the card.
+ * The state keeps two lines, so a long description never pushes the next step far
+ * down the card.
  */
 .pm-dash-project__state {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 1.55;
   color: var(--pm-text-2);
@@ -3114,13 +3170,10 @@ html:has(.pm-dialog[open]) {
 }
 
 .pm-next-step {
+  align-self: start;
   border-radius: 10px;
   padding: 10px 12px;
   background: var(--pm-accent-soft);
-}
-
-.pm-next-step--idle {
-  background: var(--pm-surface-2);
 }
 
 .pm-next-step__label {
@@ -3131,19 +3184,34 @@ html:has(.pm-dialog[open]) {
   color: var(--pm-accent-text);
 }
 
-.pm-next-step--idle .pm-next-step__label {
-  color: var(--pm-text-3);
-}
-
 .pm-next-step__text {
   margin-top: 2px;
   font-size: 14px;
   font-weight: 500;
+  overflow-wrap: anywhere;
   color: var(--pm-text);
 }
 
-.pm-next-step--idle .pm-next-step__text {
+.pm-next-step--done,
+.pm-next-step--none {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  background: var(--pm-surface-2);
+}
+
+.pm-next-step--done {
   color: var(--pm-text-2);
+}
+
+.pm-next-step--done > svg {
+  flex-shrink: 0;
+  color: var(--pm-st-active);
+}
+
+.pm-next-step--none {
+  color: var(--pm-text-3);
 }
 
 .pm-dash-project__footer {
@@ -3151,16 +3219,7 @@ html:has(.pm-dialog[open]) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: auto;
-}
-
-.pm-dash-project__changed {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--pm-text-3);
-  white-space: nowrap;
+  margin-top: 4px;
 }
 
 /* The progress of a card: the count and a thin bar, or the approved empty word. */
@@ -3169,10 +3228,6 @@ html:has(.pm-dialog[open]) {
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--pm-text-3);
-}
-
-.pm-progress__empty {
   color: var(--pm-text-3);
 }
 
@@ -3190,10 +3245,6 @@ html:has(.pm-dialog[open]) {
   height: 100%;
   border-radius: 999px;
   background: var(--pm-st-active);
-}
-
-.pm-progress__count {
-  color: var(--pm-text-3);
 }
 
 .pm-activity {
@@ -3218,8 +3269,10 @@ html:has(.pm-dialog[open]) {
   padding-top: 2px;
 }
 
+/* A long name is cut inside the row, so the time always stays on the card. */
 .pm-activity__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
   flex: 1;
@@ -3233,6 +3286,7 @@ html:has(.pm-dialog[open]) {
 }
 
 .pm-activity__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3271,4 +3325,416 @@ html:has(.pm-dialog[open]) {
 
 .pm-activity__skeleton + .pm-activity__skeleton {
   border-top: 1px solid var(--pm-line);
+}
+
+/* ---------- Tasks (S-006) ---------- */
+
+.pm-tasks-toolbar {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+@media (min-width: 768px) {
+  .pm-tasks-toolbar {
+    grid-template-columns: minmax(0, 320px) minmax(0, 300px);
+  }
+}
+
+/* Below 1024 px one column shows at a time, chosen by these tabs. */
+.pm-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+  gap: 2px;
+  margin-bottom: 16px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--pm-surface-2);
+  box-shadow: inset 0 0 0 1px var(--pm-line);
+}
+
+.pm-tabs__tab {
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 13px;
+  color: var(--pm-text-2);
+  white-space: nowrap;
+}
+
+/* On the narrowest phones the three names and their counts still fit one line. */
+@media (max-width: 359px) {
+  .pm-tabs__tab {
+    font-size: 12px;
+  }
+}
+
+.pm-tabs__tab[aria-selected='true'] {
+  background: var(--pm-surface);
+  box-shadow: var(--pm-shadow);
+  color: var(--pm-text);
+  font-weight: 600;
+}
+
+.pm-tabs__tab .pm-num {
+  color: var(--pm-text-3);
+}
+
+.pm-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+/* Room for the last task's open menu above the bottom navigation. */
+@media (max-width: 767px) {
+  .pm-board {
+    padding-bottom: 48px;
+  }
+}
+
+.pm-board__col {
+  min-width: 0;
+}
+
+/* The tab already names the column, so its heading stays for the reader only. */
+.pm-board__head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 1023px) {
+  .pm-board__col--wide-only {
+    display: none;
+  }
+}
+
+@media (min-width: 1024px) {
+  .pm-board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .pm-board__col {
+    padding: 0 8px 8px;
+    border-radius: 18px;
+    background: var(--pm-surface-2);
+    box-shadow: inset 0 0 0 1px var(--pm-line);
+  }
+
+  /* In the dark theme the column is darker than its cards, so they stay raised. */
+  html.dark .pm-board__col {
+    background: var(--pm-bg);
+  }
+
+  .pm-board__head {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: auto;
+    height: auto;
+    min-height: 48px;
+    padding: 0 8px;
+    clip-path: none;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
+.pm-board__col--over {
+  outline: 2px dashed var(--pm-accent);
+  outline-offset: -2px;
+}
+
+.pm-board__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.pm-board__dot--planned {
+  background: var(--pm-st-planned);
+}
+
+.pm-board__dot--in_progress {
+  background: var(--pm-st-active);
+}
+
+.pm-board__dot--done {
+  background: var(--pm-st-done);
+}
+
+.pm-board__count {
+  font-weight: 400;
+  color: var(--pm-text-3);
+}
+
+.pm-board__group {
+  padding: 12px 8px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pm-text-3);
+}
+
+.pm-board__head + .pm-board__group {
+  padding-top: 0;
+}
+
+.pm-board__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.pm-board__empty {
+  padding: 28px 20px;
+  text-align: center;
+  text-wrap: pretty;
+  font-size: 14px;
+  color: var(--pm-text-2);
+}
+
+.pm-board__more {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.pm-task {
+  position: relative;
+  padding: 4px 4px 8px 14px;
+  border-radius: 12px;
+  background: var(--pm-surface);
+  box-shadow: var(--pm-shadow);
+}
+
+@media (min-width: 1024px) {
+  .pm-task {
+    border-radius: 10px;
+  }
+}
+
+@media (hover: hover) {
+  .pm-task--draggable {
+    cursor: grab;
+  }
+
+  .pm-task--draggable:hover {
+    box-shadow: var(--pm-shadow-hover);
+  }
+}
+
+.pm-task--busy {
+  opacity: 0.6;
+}
+
+.pm-task--skeleton {
+  display: grid;
+  align-content: center;
+  gap: 10px;
+  height: 120px;
+  padding: 0 14px;
+}
+
+.pm-task__top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pm-task__top > .pm-status {
+  flex-shrink: 0;
+}
+
+.pm-task__project {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pm-text-2);
+}
+
+@media (min-width: 768px) {
+  .pm-task__project {
+    min-height: 40px;
+  }
+}
+
+.pm-task__project > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-task__project:hover {
+  color: var(--pm-accent-text);
+  text-decoration: underline;
+}
+
+.pm-task__text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  padding-right: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.pm-task--done .pm-task__text {
+  font-weight: 400;
+  color: var(--pm-text-2);
+}
+
+.pm-task .pm-step__notice {
+  flex-wrap: wrap;
+  margin: 8px 10px 4px 0;
+}
+
+.pm-task__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+  margin-top: 4px;
+  padding-right: 4px;
+  font-size: 12px;
+  color: var(--pm-text-3);
+}
+
+.pm-task__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.pm-task__foot .pm-btn {
+  flex-shrink: 0;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--pm-accent-text);
+}
+
+.pm-task__next {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pm-accent-soft);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pm-accent-text);
+}
+
+.pm-task__menu-anchor {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.pm-task__menu-trigger {
+  color: var(--pm-text-3);
+}
+
+/* Above the toast; the margin keeps the menu clear of the phone's bottom navigation. */
+.pm-task__menu {
+  position: absolute;
+  top: 44px;
+  right: 4px;
+  z-index: 30;
+  min-width: 208px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--pm-surface);
+  box-shadow: var(--pm-shadow-hover);
+  scroll-margin-bottom: 80px;
+}
+
+.pm-task__menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 14px;
+  text-align: left;
+}
+
+@media (min-width: 768px) {
+  .pm-task__menu button {
+    min-height: 40px;
+  }
+}
+
+.pm-task__menu button:hover {
+  background: var(--pm-surface-2);
+}
+
+.pm-task__menu button:focus-visible {
+  outline: 2px solid var(--pm-accent);
+  outline-offset: -2px;
+  background: var(--pm-surface-2);
+}
+
+.pm-task__menu-line {
+  margin: 4px 6px;
+  border-top: 1px solid var(--pm-line);
+}
+
+/* The confirmation of a move, above the bottom navigation on the phone. */
+.pm-toast {
+  position: fixed;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  min-height: 48px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 12px;
+  background: var(--pm-text);
+  color: var(--pm-bg);
+  font-size: 14px;
+  transform: translateX(-50%);
+}
+
+@media (min-width: 768px) {
+  .pm-toast {
+    bottom: 24px;
+  }
+}
+
+/* The live region stays in the page, so its next message is announced. */
+.pm-toast:empty {
+  min-height: 0;
+  padding: 0;
+}
+
+.pm-toast__text:last-child {
+  padding-right: 12px;
+}
+
+.pm-toast .pm-btn {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.pm-toast .pm-focus:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
 }

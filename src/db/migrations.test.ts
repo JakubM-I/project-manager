@@ -38,6 +38,29 @@ function apply(upTo?: string): void {
   );
 }
 
+describe('migration 015', () => {
+  it('preserves existing steps and starts none of them (M-009 T1-1)', () => {
+    apply('014');
+    database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run('p1', 'Karta', 'active');
+    const insert = database.prepare(
+      `INSERT INTO project_step (id, project_id, position, text, state, version, created_at, created_by, done_at, done_by)
+       VALUES (?, 'p1', ?, ?, ?, ?, '2026-12-14T09:00:00.000Z', 'owner', ?, ?)`,
+    );
+    insert.run('s1', 0, 'Pierwszy', 'done', 0, '2026-12-15T09:00:00.000Z', 'owner');
+    insert.run('s2', 1, 'Drugi', 'open', 0, null, null);
+    const before = database.prepare('SELECT * FROM project_step ORDER BY position').all() as object[];
+    apply();
+    apply();
+    expect(database.prepare('SELECT * FROM project_step ORDER BY position').all()).toEqual(
+      before.map((row) => ({
+        ...row, started_at: null, started_by: null, started_by_type: null, started_by_name: null,
+      })),
+    );
+    expect(database.pragma('foreign_key_check')).toEqual([]);
+    expect(database.pragma('integrity_check', { simple: true })).toBe('ok');
+  });
+});
+
 describe('migration 014', () => {
   it('preserves existing project data and starts with no technologies (T2-1)', () => {
     apply('013');

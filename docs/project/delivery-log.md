@@ -3,7 +3,7 @@ artifact: delivery-log
 version: 1
 status: active
 created: 2026-12-12
-updated: 2026-12-27
+updated: 2026-12-31
 related:
   - docs/project/implementation-plan.md
 ---
@@ -1178,10 +1178,10 @@ M-004-TASK-001–005 accepted. The owner-approved link extension DL-040 is compl
 ## DL-092 - M-008-TASK-002 / revision 2
 
 - Milestone: M-008
-- Outcome: blocked
+- Outcome: accepted
 - Date: 2026-12-27
 - Verification evidence: [Task history](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md). 474 tests, typecheck, build, Chromium and Axe sample.
-- Delivery decision: pending remaining local and environment checks.
+- Delivery decision: owner accepted on 2026-12-31.
 - Deviations: temporary SQLite only.
 - Downstream implications: T1-10 remains open with T2-15.
 - Impact and action: M-008 remains in progress.
@@ -1206,3 +1206,7 @@ Five scenarios passed in both clients on separate local databases. Each preserve
 ### DL-092 — T2-17, 2026-12-31
 
 4dede61 activated on Zima. Owner reported successful activation, verified post-deployment backup and active timer. Independent HTTPS checks confirmed the tested JS and CSS, health, anonymous access checks, 13 live tools with both technologies inputs and successful project card read. T2-17 passed. Pending T2-18 in refreshed clients with owner form and T2-19 desktop and phone review.
+
+### DL-092 — T2-18 and T2-19, 2026-12-31
+
+The owner closed both checks and accepted M-008-TASK-002 on Zima (28cc4a1). Codex read project 00000000-0000-4000-8000-000000000000 by ID via MCP and received TypeScript, React, Node.js, Express, SQLite, MCP, Vite, Vitest and Docker in that order. The owner closed the form and Claude Code comparison for T2-18 and the desktop and phone review for T2-19 by decision. Separate results for those checks were not reported.

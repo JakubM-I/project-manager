@@ -6,6 +6,7 @@ import { DashboardScreen } from './screens/DashboardScreen';
 import { ListScreen } from './screens/ListScreen';
 import { LoginScreen } from './screens/LoginScreen';
 import { ProjectScreen } from './screens/ProjectScreen';
+import { TasksScreen } from './screens/TasksScreen';
 import { SessionContext, protectedAddress, type SessionControls } from './session';
 
 /** The panel's entry point: the dashboard after login and for any unknown address. */
@@ -132,6 +133,7 @@ export function App() {
           <Route path="/" element={<DashboardScreen />} />
           <Route path="/projects" element={<ListScreen />} />
           <Route path="/projects/:projectId" element={<ProjectScreen />} />
+          <Route path="/tasks" element={<TasksScreen />} />
           <Route path="*" element={<Navigate to={PANEL_ENTRY} replace />} />
         </Routes>
       </Shell>

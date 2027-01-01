@@ -1,7 +1,7 @@
 import { useLocation } from 'react-router-dom';
 
 /** The source view a card was opened from, when it was opened from the panel. */
-export type CardSource = 'dashboard' | 'list';
+export type CardSource = 'dashboard' | 'list' | 'tasks';
 
 /** The router state carried by a card link, so the card knows where to return. */
 export interface CardLinkState {
@@ -33,12 +33,17 @@ export function useCardSource(): CardSource | null {
     return null;
   }
   const source = (state as Record<string, unknown>)['cardFrom'];
-  return source === 'dashboard' || source === 'list' ? source : null;
+  return source === 'dashboard' || source === 'list' || source === 'tasks' ? source : null;
 }
 
 /** The view a return link leads to, and the navigation item it marks as current. */
 export function returnTarget(source: CardSource | null): { to: string; label: string } {
-  return source === 'dashboard'
-    ? { to: '/', label: 'Dashboard' }
-    : { to: '/projects', label: 'Wszystkie projekty' };
+  switch (source) {
+    case 'dashboard':
+      return { to: '/', label: 'Dashboard' };
+    case 'tasks':
+      return { to: '/tasks', label: 'Zadania' };
+    default:
+      return { to: '/projects', label: 'Wszystkie projekty' };
+  }
 }

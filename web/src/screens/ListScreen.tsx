@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Plus, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { isUnauthorized, listProjects, type ProjectSummaryView } from '../api';
 import { AddProjectForm } from '../components/AddProjectForm';
-import { ChangeAuthorTag } from '../components/ChangeAuthorTag';
+import { ChangeMeta, changeTitle } from '../components/ChangeMeta';
+import { EmptyRegistry } from '../components/EmptyRegistry';
 import { ListToolbar } from '../components/ListToolbar';
 import { Notice } from '../components/Notice';
 import { StatusBadge } from '../components/StatusBadge';
@@ -12,8 +13,8 @@ import {
   statusFilterLabel,
   type StatusFilterValue,
 } from '../components/StatusFilter';
-import { formatChangeTime, formatRelativeTime } from '../format';
 import { nextStepText, progressText } from '../components/stepEditing';
+import { foldForSearch, stateSummary } from '../components/text';
 import { cardLinkState, cardPath } from '../navigation';
 import { useCurrentPath, useSession } from '../session';
 
@@ -29,6 +30,7 @@ function ListSkeleton() {
         <div key={row} className="pm-list__skeleton">
           <span className="pm-skeleton" style={{ width: '45%', height: 14 }} />
           <span className="pm-skeleton" style={{ width: '70%', height: 11 }} />
+          <span className="pm-skeleton" style={{ width: '60%', height: 12 }} />
         </div>
       ))}
     </div>
@@ -36,12 +38,81 @@ function ListSkeleton() {
 }
 
 /**
- * Case-folds both the stored name and the typed fragment with Polish casing, so
- * `Ł`, `Ż` and `Ó` match their own lower-case forms instead of looking like a
- * different letter.
+ * One row: the project name is the link and covers the row, described by its status, next step,
+ * progress and newest change.
+ *
+ * The status is drawn beside the name on narrow rows and in its own column in the
+ * table; the link's description always points at the first one, so it is read once.
  */
-function foldForSearch(value: string): string {
-  return value.toLocaleLowerCase('pl');
+function ProjectRow({ project, nowMs }: { project: ProjectSummaryView; nowMs: number }) {
+  const id = useId();
+  const { steps } = project;
+  const state = stateSummary(project.currentState);
+  return (
+    <li className="pm-list__row">
+      <div className="pm-list__link" title={changeTitle(project.lastChange)}>
+        <span className="pm-list__main">
+          <span className="pm-list__title-row">
+            <span className="pm-list__name">
+              <Link
+                to={cardPath(project.id)}
+                state={cardLinkState('list')}
+                className="pm-cover-link pm-cover-link--inset"
+                aria-describedby={`${id}-status ${id}-next ${id}-steps ${id}-change`}
+              >
+                {project.name}
+              </Link>
+            </span>
+            <span id={`${id}-status`} className="pm-list__title-status">
+              <StatusBadge status={project.status} size="sm" />
+            </span>
+          </span>
+          <span className={state === null ? 'pm-list__snippet pm-list__snippet--empty' : 'pm-list__snippet'}>
+            {state ?? 'Bez opisu stanu'}
+          </span>
+        </span>
+        <span className="pm-list__status-cell">
+          <StatusBadge status={project.status} size="sm" />
+        </span>
+        <span
+          id={`${id}-next`}
+          className={steps.nextStep === null ? 'pm-list__next pm-list__next--none' : 'pm-list__next'}
+        >
+          {steps.nextStep !== null && <span className="pm-list__cell-label">Następny krok: </span>}
+          {nextStepText(steps.nextStep, steps.total)}
+        </span>
+        <span className="pm-list__meta">
+          <span
+            id={`${id}-steps`}
+            className={steps.total === 0 ? 'pm-list__steps pm-list__cell--muted' : 'pm-list__steps'}
+          >
+            {steps.total > 0 && <span className="pm-sr-only">Kroki: </span>}
+            <span className="pm-num">{progressText(steps.total, steps.done)}</span>
+            {steps.total > 0 && (
+              <span className="pm-list__progress" aria-hidden="true">
+                <span
+                  className="pm-list__progress-fill"
+                  style={{ width: `${(steps.done / steps.total) * 100}%` }}
+                />
+              </span>
+            )}
+          </span>
+          {project.lastChange === null ? (
+            <span id={`${id}-change`} className="pm-change-meta">
+              Brak zmiany
+            </span>
+          ) : (
+            <ChangeMeta
+              id={`${id}-change`}
+              change={project.lastChange}
+              nowMs={nowMs}
+              timeFallback="Brak daty zmiany"
+            />
+          )}
+        </span>
+      </div>
+    </li>
+  );
 }
 
 /**
@@ -142,86 +213,13 @@ function ProjectRegistry({ projects }: { projects: readonly ProjectSummaryView[]
           <div className="pm-list__head" aria-hidden="true">
             <span>Projekt</span>
             <span>Status</span>
-            <span className="pm-list__next-cell">Następny krok</span>
-            <span className="pm-list__steps-cell">Kroki</span>
+            <span>Następny krok</span>
+            <span>Kroki</span>
             <span>Ostatnia zmiana</span>
           </div>
           <ul>
             {visible.map((project) => (
-              <li key={project.id} className="pm-list__row">
-                <Link
-                  to={cardPath(project.id)}
-                  state={cardLinkState('list')}
-                  className="pm-list__link pm-focus"
-                >
-                  <span style={{ minWidth: 0 }}>
-                    <span className="pm-list__title-row">
-                      <span className="pm-list__name">{project.name}</span>
-                      <span className="pm-status-mobile">
-                        <StatusBadge status={project.status} size="sm" />
-                      </span>
-                    </span>
-                    <span
-                      className={
-                        project.currentState === null
-                          ? 'pm-list__snippet pm-list__snippet--empty'
-                          : 'pm-list__snippet'
-                      }
-                    >
-                      {project.currentState ?? 'Bez opisu stanu'}
-                    </span>
-                  </span>
-                  <span className="pm-list__status-cell">
-                    <StatusBadge status={project.status} size="sm" />
-                  </span>
-                  <span
-                    className={
-                      project.steps.nextStep === null
-                        ? 'pm-list__next-cell pm-list__cell--muted'
-                        : 'pm-list__next-cell'
-                    }
-                  >
-                    <span className="pm-list__cell-label">Następny krok: </span>
-                    {nextStepText(project.steps.nextStep, project.steps.total)}
-                  </span>
-                  <span
-                    className={
-                      project.steps.total === 0
-                        ? 'pm-list__steps-cell pm-list__cell--muted'
-                        : 'pm-list__steps-cell'
-                    }
-                  >
-                    <span className="pm-list__cell-label">Kroki: </span>
-                    <span className="pm-num">
-                      {progressText(project.steps.total, project.steps.done)}
-                    </span>
-                    {project.steps.total > 0 && (
-                      <span className="pm-list__progress" aria-hidden="true">
-                        <span
-                          className="pm-list__progress-fill"
-                          style={{ width: `${(project.steps.done / project.steps.total) * 100}%` }}
-                        />
-                      </span>
-                    )}
-                  </span>
-                  <span className="pm-list__date">
-                    {project.lastChange === null ? (
-                      <span>Brak zmiany</span>
-                    ) : (
-                      <>
-                        <ChangeAuthorTag author={project.lastChange.author} compact />
-                        <time
-                          className="pm-num"
-                          dateTime={project.lastChange.at}
-                          title={formatChangeTime(project.lastChange.at) ?? undefined}
-                        >
-                          {formatRelativeTime(project.lastChange.at, nowMs) ?? 'Brak daty zmiany'}
-                        </time>
-                      </>
-                    )}
-                  </span>
-                </Link>
-              </li>
+              <ProjectRow key={project.id} project={project} nowMs={nowMs} />
             ))}
           </ul>
         </div>
@@ -239,8 +237,8 @@ function ProjectRegistry({ projects }: { projects: readonly ProjectSummaryView[]
  * the navigation, the dashboard links and the direct address. The next-step and
  * progress columns use the step summary the list response carries, which the server
  * derives with the same rule the card uses, so a row and the card it opens never
- * disagree; a project with no steps shows the approved "Brak kroku" / "Brak kroków"
- * wording. The last column reads the same projection the dashboard shows, so a row
+ * disagree; a project with no steps shows "Brak zaplanowanego kroku" and "Brak
+ * kroków". The last column reads the same projection the dashboard shows, so a row
  * and its activity entry name the same author and time; a project whose stored
  * records carry no date answers "Brak zmiany" instead of an invented time.
  *
@@ -285,6 +283,8 @@ export function ListScreen() {
     load();
   }, [load]);
 
+  const registryEmpty = state.kind === 'ready' && state.projects.length === 0;
+
   return (
     <>
       <div className="pm-page-header">
@@ -292,7 +292,7 @@ export function ListScreen() {
           <h1 className="pm-page-title">Wszystkie projekty</h1>
           <p className="pm-page-subtitle">Wyszukaj projekt po nazwie lub statusie</p>
         </div>
-        {!adding && (
+        {!adding && !registryEmpty && (
           <button
             type="button"
             className="pm-btn pm-btn--primary pm-focus pm-press"
@@ -338,24 +338,7 @@ export function ListScreen() {
         </Notice>
       )}
 
-      {state.kind === 'ready' && state.projects.length === 0 && (
-        <Notice
-          tone="empty"
-          title="Nie masz jeszcze projektów"
-          action={
-            <button
-              type="button"
-              className="pm-btn pm-btn--primary pm-focus pm-press"
-              onClick={() => setAdding(true)}
-            >
-              <Plus size={16} strokeWidth={2} aria-hidden="true" />
-              Dodaj projekt
-            </button>
-          }
-        >
-          Zacznij od nazwy pomysłu albo poproś agenta o dodanie prowadzonego projektu.
-        </Notice>
-      )}
+      {registryEmpty && <EmptyRegistry onAdd={() => setAdding(true)} />}
 
       {state.kind === 'ready' && state.projects.length > 0 && (
         <ProjectRegistry projects={state.projects} />

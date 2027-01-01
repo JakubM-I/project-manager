@@ -358,6 +358,29 @@ describe('dashboard projection', () => {
     });
   });
 
+  it('lists projects by their latest change on every read (M-008 T3-1, T3-2)', () => {
+    const oldest = createProject('Projekt pierwszy', NOW, 'active');
+    const middle = createProject('Projekt drugi', NOW + MINUTE, 'active');
+    const newest = createProject('Projekt trzeci', NOW + 2 * MINUTE);
+    for (const id of ['b-legacy', 'a-legacy']) {
+      database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run(id, id, 'active');
+    }
+    const search = () => projects.searchProjects('projekt').matches.map((match) => match.id);
+    const searched = search();
+    addEntry(oldest, 'entry-1', 'Najnowszy wpis', NOW + 3 * MINUTE);
+
+    const expected = [oldest, newest, middle, 'a-legacy', 'b-legacy'];
+    const order = () => projects.listProjects().map((project) => project.id);
+    expect(order()).toEqual(expected);
+    projects.findCard(middle);
+    expect(order()).toEqual(expected);
+    expect(projects.readDashboard(5).active.map((project) => project.id)).toEqual(
+      expected.filter((id) => id !== newest),
+    );
+    expect(searched).toEqual([newest, middle, oldest]);
+    expect(search()).toEqual(searched);
+  });
+
   it('keeps the activity of a paused project while leaving the active section to active ones', () => {
     const id = createProject('Projekt', NOW, 'active');
     setStatus(id, 'status-1', 'paused', 0, NOW + MINUTE);

@@ -12,6 +12,7 @@ import type { ProjectRepository } from './projects/repository.js';
 import { createProjectStepRouter } from './projects/step-routes.js';
 import type { ProjectStepRepository } from './projects/step-repository.js';
 import { createProjectDashboardRouter } from './projects/dashboard-routes.js';
+import { createProjectTaskRouter } from './projects/task-routes.js';
 import { MCP_ENDPOINT_PATH, type McpApp } from './mcp/app.js';
 import { HELPER_MOUNT_PATH } from './mcp/helper-api.js';
 
@@ -107,6 +108,7 @@ function mountPanel(app: express.Express, directory: string): void {
   // slash answers the same document.
   app.get('/', sendPanel);
   app.get('/projects', sendPanel);
+  app.get('/tasks', sendPanel);
   app.get('/projects/:projectId', sendPanel);
 }
 
@@ -175,6 +177,18 @@ export function createApp(options: CreateAppOptions): express.Express {
   app.use(
     '/api/dashboard',
     createProjectDashboardRouter({
+      projects: options.projects,
+      owners: options.owners,
+      port: options.port,
+      publicOrigin: options.publicOrigin,
+      ...(options.now !== undefined && { now: options.now }),
+    }),
+  );
+
+  // The tasks read sits beside `/api/projects` for the same reason.
+  app.use(
+    '/api/tasks',
+    createProjectTaskRouter({
       projects: options.projects,
       owners: options.owners,
       port: options.port,

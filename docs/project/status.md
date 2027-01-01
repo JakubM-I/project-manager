@@ -29,7 +29,7 @@ related:
 
 - Main scope: Complete (M-001–M-007, 2026-12-27)
 - Current stage: Task Specification / Delivery, post-V1 development (M-008)
-- Next action: Complete T2-18 and T2-19 for the deployed [M-008-TASK-002](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md) image on Zima. T2-17 passed on 2026-12-31. T1-10 and T2-15 passed on isolated Codex and Claude Code databases. T2-16 passed on a verified Zima copy on 2026-12-31. Both image IDs are in [production](zima-production.md). [M-008-TASK-003](../tasks/M-008-card-quality/M-008-TASK-003-dashboard-list-layout.md) (dashboard and list layout v2) is a draft that starts after M-008-TASK-002 is accepted. Revisit off-device backup when the external drive is installed.
+- Next action: Review the [M-008-TASK-003 draft](../tasks/M-008-card-quality/M-008-TASK-003-dashboard-list-layout.md) for dashboard and list layout v2. Revisit off-device backup when the external drive is installed.
 - Blockers: None for the accepted scope.
 
 ## Stage Register
@@ -54,6 +54,12 @@ related:
 | agy | Yes / 1.5.13 | verified-by-request | gemini-4-neon-high | passed | Yes | 2026-12-10 20:13:00 +01:00 |
 
 ## Recent Updates
+
+- 2026-12-31 - Claude Code implemented [M-008-TASK-003](../tasks/M-008-card-quality/M-008-TASK-003-dashboard-list-layout.md) (dashboard and list layout v2) and specified and implemented [M-009-TASK-002](../tasks/M-009-task-board/M-009-TASK-002-task-board.md) (the `/tasks` board) on the owner's instruction. Not committed or deployed. Next: Codex verifies both together with M-009-TASK-001.
+
+- 2026-12-31 - Claude Code specified and implemented [M-009-TASK-001](../tasks/M-009-task-board/M-009-TASK-001-step-in-progress.md) on the owner's instruction: step start stored in migration 015, `GET /api/tasks` and a start entry in recent activity. No board screen yet. Not committed or deployed. Next: Codex verifies T1-1–T1-10 and adds M-009 to the functional specification, architecture and implementation plan.
+
+- 2026-12-31 - Owner closed T2-18 and T2-19 and accepted [M-008-TASK-002](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md) on [Zima](zima-production.md). Codex read nine technologies from the Project Manager card via MCP (DL-092). T1-10 and T2-15 passed in isolated clients, T2-16 on a verified Zima copy and T2-17 on production.
 
 - 2026-12-31 - Claude Code prepared a proposal for M-009, a task board built on project steps, with S-006 mockups in MagicPath: [plan](tasks-board-plan.md). Owner approved it in full the same day. Claude Code added S-006 and VR-016–VR-017 to the design documents. Next for M-009: Codex updates the functional specification (F-003), architecture and implementation plan. No application code changed.
 

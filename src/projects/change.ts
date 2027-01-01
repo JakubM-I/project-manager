@@ -20,6 +20,7 @@ export const PROJECT_CHANGE_KINDS = [
   'field',
   'stepAdded',
   'stepUpdated',
+  'stepStarted',
   'stepDone',
   'stepOrder',
   'historyEntry',
@@ -78,9 +79,10 @@ const CHANGE_PRIORITIES: Record<ProjectChangeKind, number> = {
   stepOrder: 2,
   stepAdded: 3,
   stepUpdated: 4,
-  stepDone: 5,
-  historyEntry: 6,
-  historyCorrection: 7,
+  stepStarted: 5,
+  stepDone: 6,
+  historyEntry: 7,
+  historyCorrection: 8,
 };
 
 export function changePriority(kind: ProjectChangeKind): number {

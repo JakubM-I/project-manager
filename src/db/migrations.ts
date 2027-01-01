@@ -31,6 +31,7 @@ export const REQUIRED_MIGRATION_VERSIONS: readonly string[] = [
   '012',
   '013',
   '014',
+  '015',
 ];
 
 const CREATE_REGISTRY_TABLE_SQL = `

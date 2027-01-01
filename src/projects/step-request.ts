@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { STEP_TEXT_MAX_CHARACTERS, isStepState, type StepState } from './step.js';
+import { STEP_TEXT_MAX_CHARACTERS, isStepTargetState, type StepTargetState } from './step.js';
 
 /**
  * The normal form of one step command.
@@ -9,7 +9,7 @@ import { STEP_TEXT_MAX_CHARACTERS, isStepState, type StepState } from './step.js
  * values count as the same command. A later MCP adapter reuses these rules
  * instead of writing the table on its own.
  *
- * A state command always names the state it wants (`done` or `open`) rather than
+ * A state command always names the state it wants (`open`, `in_progress` or `done`) rather than
  * a toggle, so repeating a lost answer asks for the same result and a replay can
  * never flip a step twice.
  */
@@ -43,7 +43,7 @@ export interface StepTextCommand {
 
 /** The explicit state one step is set to, based on the version it was read from. */
 export interface StepStateCommand {
-  readonly state: StepState;
+  readonly state: StepTargetState;
   readonly expectedVersion: number;
 }
 
@@ -168,7 +168,7 @@ export function readStepStateCommand(body: unknown): StepStateCommand | undefine
     return undefined;
   }
   const state = body['state'];
-  if (!isStepState(state)) {
+  if (!isStepTargetState(state)) {
     return undefined;
   }
   return { state, expectedVersion };

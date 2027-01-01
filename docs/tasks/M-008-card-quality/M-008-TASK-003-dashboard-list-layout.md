@@ -1,7 +1,7 @@
 ---
 artifact: cursor-task-spec
 version: 1
-status: draft
+status: implementation-reported
 stage: task-specification
 task_id: TASK-003
 task_ref: M-008-TASK-003
@@ -186,6 +186,17 @@ Pełne `npm test`, próby w przeglądarce i dostępność należą do Codexa.
 - Files changed, behavior implemented and criteria addressed.
 - Self-checks run and results.
 - Deviations, risks, assumptions and follow-ups.
+
+### Implementation Report — M-008-TASK-003 / revision 1
+
+- Outcome: implementation-reported. Data: 2026-12-31. Wykonawca: Claude Code na polecenie właściciela. To nie jest niezależny odbiór. Bez commita i bez wdrożenia.
+- Kolejność: `compareByLastChange` w `change-repository.ts`, użyte w `listProjects()` w `repository.ts`. Test w `change-repository.test.ts`.
+- Panel: `DashboardScreen.tsx`, `ListScreen.tsx`, nowe `ChangeMeta.tsx` i `EmptyRegistry.tsx`, `stateSummary()` w `text.ts`, `format.ts`, `stepEditing.ts`, `app.css`. Testy w `text.test.ts` i `format.test.ts`.
+- Samokontrola: pełne testy 496/496, `npm run typecheck`, `npm run build` i `git diff --check` bez błędów.
+- Chromium na bazie syntetycznej: 112 widoków (4 zestawy danych, 2 motywy, 2 ekrany, 7 szerokości) bez poziomego przewijania i treści poza kartą. Axe bez naruszeń przy 390 i 1440 px. Kliknięcie w dowolnym miejscu karty i wiersza otwiera projekt.
+- Karta projektu była identyczna z wersją 9f768ff w 24 porównaniach. Wykonano je przed M-009-TASK-002, które dodaje trzecią pozycję nawigacji.
+- Odstępstwo: linkiem jest nazwa projektu, a jej obszar klikania obejmuje całą kartę lub wiersz. `aria-labelledby` na linku obejmującym całą treść naruszało WCAG 2.5.3 i T3-10. Nazwa dostępna linku pozostaje nazwą projektu, a opis jest zgodny ze specyfikacją.
+- Niesprawdzone: czytnik ekranu, T3-11 i T3-12.
 
 ## Revision History
 

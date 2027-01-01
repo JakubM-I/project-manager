@@ -284,8 +284,8 @@ export function createProjectStepRouter(options: ProjectStepRoutesOptions): expr
     }),
   );
 
-  // The explicit state: `done` completes, `open` reopens. Both are requests for an
-  // outcome, so a retry repeats the same result instead of toggling again.
+  // The explicit state: `in_progress` starts, `done` completes, `open` returns the
+  // step to not started. Each is a request for an outcome, so a retry repeats the same result instead of toggling again.
   router.post(
     '/:projectId/steps/:stepId/state',
     ...writeRoute((body, params) => {

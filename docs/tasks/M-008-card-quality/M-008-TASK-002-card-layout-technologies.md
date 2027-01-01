@@ -1,14 +1,14 @@
 ---
 artifact: cursor-task-spec
 version: 1
-status: blocked
+status: accepted
 stage: task-specification
 task_id: TASK-002
 task_ref: M-008-TASK-002
 revision: 2
 milestone: M-008
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-31
 sources:
   - docs/project/screen-spec.md
   - docs/project/design-system.md
@@ -305,3 +305,7 @@ Five scenarios passed in both clients on separate local databases. Each preserve
 ### DL-092 — T2-17, 2026-12-31
 
 4dede61 activated on Zima. Owner reported successful activation, verified post-deployment backup and active timer. Independent HTTPS checks confirmed the tested JS and CSS, health, anonymous access checks, 13 live tools with both technologies inputs and successful project card read. T2-17 passed. Pending T2-18 in refreshed clients with owner form and T2-19 desktop and phone review.
+
+### DL-092 — T2-18 and T2-19, 2026-12-31
+
+The owner closed both checks and accepted M-008-TASK-002 on Zima (28cc4a1). Codex read project 00000000-0000-4000-8000-000000000000 by ID via MCP and received TypeScript, React, Node.js, Express, SQLite, MCP, Vite, Vitest and Docker in that order. The owner closed the form and Claude Code comparison for T2-18 and the desktop and phone review for T2-19 by decision. Separate results for those checks were not reported.

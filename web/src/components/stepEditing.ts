@@ -161,12 +161,12 @@ export function progressText(total: number, done: number): string {
   return total === 0 ? 'Brak kroków' : `${done}/${total}`;
 }
 
-/** The next-step cell of a list row, in the approved wording. */
+/** What the dashboard and the list say about the next step. */
 export function nextStepText(next: { readonly text: string } | null, total: number): string {
   if (next !== null) {
     return next.text;
   }
-  return total > 0 ? 'Wszystkie kroki wykonane' : 'Brak kroku';
+  return total > 0 ? 'Wszystkie kroki wykonane' : 'Brak zaplanowanego kroku';
 }
 
 /**

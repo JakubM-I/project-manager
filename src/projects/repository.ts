@@ -16,7 +16,7 @@ import type { ProjectFieldCommand } from './field-request.js';
 import type { HistoryActor } from './history.js';
 import { fieldCommandOperation } from './field-request.js';
 import { computeLinkChange, type LinkCommand, type LinkTarget } from './link-request.js';
-import { compareActivityItems, readProjectChanges } from './change-repository.js';
+import { compareActivityItems, compareByLastChange, readProjectChanges } from './change-repository.js';
 import {
   changeActorOf,
   logAddition,
@@ -51,12 +51,15 @@ import {
 } from './project.js';
 import {
   emptyStepSummary,
+  restoreStepView,
   summarizeSteps,
   type ProjectStepSnapshot,
   type ProjectStepSummary,
   type ProjectStepVersion,
   type ProjectStepView,
+  type StoredProjectStepView,
 } from './step.js';
+import { buildProjectTasks, type ProjectTasksView } from './task.js';
 import { matchProjects, PROJECT_SEARCH_LIMIT, type ProjectSearchResult, type SearchableProject } from './search.js';
 import { readRepositoryUrl, type CanonicalRepository } from './repository-url.js';
 import { CHANGE_LOG_RETENTION_MS } from './change-log.js';
@@ -68,6 +71,7 @@ import {
   initializeStepOrder,
   insertInitialSteps,
   readStepSummaries,
+  readStepsByProject,
   readStepSummary,
   readStepVersion,
   readSteps,
@@ -848,7 +852,7 @@ function readNamePayload(raw: string): string | undefined {
   }
 }
 
-function isStepViewSnapshot(value: unknown): value is ProjectStepView {
+function isStepViewSnapshot(value: unknown): value is StoredProjectStepView {
   if (!isPlainObject(value)) {
     return false;
   }
@@ -937,7 +941,7 @@ function readContextSnapshot(snapshot: string): ContextUpdateEffect {
     if (!Array.isArray(steps) || !steps.every(isStepViewSnapshot)) {
       throw new Error('The stored context result carries steps of the wrong shape.');
     }
-    effect.appendedSteps = steps;
+    effect.appendedSteps = steps.map(restoreStepView);
   }
   if (parsed['stepOrder'] !== undefined) {
     if (!isStepOrderSnapshot(parsed['stepOrder'])) {
@@ -1042,22 +1046,27 @@ export class ProjectRepository {
    * the list contract keeps working; the change is read once for the whole
    * registry rather than once per row, so a large registry still costs a small,
    * fixed number of reads.
+   *
+   * The latest changed project comes first. The dashboard, the list and the tasks
+   * all take this order, so none of them sorts on its own.
    */
   listProjects(): ProjectSummaryView[] {
     const rows = this.database.prepare(SELECT_PROJECTS_SQL).all() as ProjectRow[];
     const steps = readStepSummaries(this.database);
     const changes = readProjectChanges(this.database);
-    return rows.map((row) => ({
-      ...toProjectView(row, steps.get(row.id) ?? emptyStepSummary()),
-      lastChange: changes.get(row.id) ?? null,
-    }));
+    return rows
+      .map((row) => ({
+        ...toProjectView(row, steps.get(row.id) ?? emptyStepSummary()),
+        lastChange: changes.get(row.id) ?? null,
+      }))
+      .sort(compareByLastChange);
   }
 
   /**
    * The S-001 projection: the registry size, the active projects and the last five
    * distinct changes, all from one read of the same data the list and the card use.
    *
-   * The active section keeps the registry order, so a card sits where the list
+   * The active section keeps the list order, so a card sits where the list
    * would show it. The activity section is ordered by the stored change time, most
    * recent first, with the documented tie order, and only projects that have a
    * stored change with a time appear; a project without one stays in the registry
@@ -1084,6 +1093,11 @@ export class ProjectRepository {
       active: summaries.filter((project) => project.status === 'active'),
       activity: activity.slice(0, Math.max(0, activityLimit)),
     };
+  }
+
+  /** Every project with its steps as tasks, from a fixed number of reads. */
+  readTasks(): ProjectTasksView {
+    return buildProjectTasks(this.listProjects(), readStepsByProject(this.database));
   }
 
   /**

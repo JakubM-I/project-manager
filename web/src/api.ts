@@ -14,11 +14,14 @@ export const STEP_STATES = ['open', 'done'] as const;
 
 export type StepState = (typeof STEP_STATES)[number];
 
+/** The states a step command can ask for; `in_progress` is stored as a started open step. */
+export type StepTargetState = StepState | 'in_progress';
+
 /**
  * The operations one confirmed change can describe.
  *
  * Each value names exactly the stored record it comes from: the project's
- * creation, a field or status version, a step append, update or completion, the
+ * creation, a field or status version, a step append, update, start or completion, the
  * step order, a history entry and a history correction.
  */
 export const PROJECT_CHANGE_KINDS = [
@@ -26,6 +29,7 @@ export const PROJECT_CHANGE_KINDS = [
   'field',
   'stepAdded',
   'stepUpdated',
+  'stepStarted',
   'stepDone',
   'stepOrder',
   'historyEntry',
@@ -66,6 +70,11 @@ export interface ProjectStepView {
   readonly updatedBy: string | null;
   readonly updatedByType?: 'owner' | 'agent' | null;
   readonly updatedByName?: string | null;
+  /** When an open step was started; absent or `null` means it was not. */
+  readonly startedAt?: string | null;
+  readonly startedBy?: string | null;
+  readonly startedByType?: 'owner' | 'agent' | null;
+  readonly startedByName?: string | null;
   readonly doneAt: string | null;
   readonly doneBy: string | null;
   readonly doneByType?: 'owner' | 'agent' | null;
@@ -137,6 +146,43 @@ export interface ProjectChange {
 /** A list row or dashboard card: the project plus its newest confirmed change. */
 export interface ProjectSummaryView extends ProjectView {
   readonly lastChange: ProjectChange | null;
+}
+
+/** Where a task stands, derived by the server from its step. */
+export type TaskState = 'planned' | 'in_progress' | 'done';
+
+/** One project step as a task on the board. */
+export interface TaskView {
+  readonly id: string;
+  readonly projectId: string;
+  readonly text: string;
+  readonly state: TaskState;
+  /** The place in the project's step order, counted from 1. */
+  readonly position: number;
+  /** The version the next command on this step presents. */
+  readonly version: number;
+  readonly startedAt: string | null;
+  readonly startedBy: string | null;
+  readonly startedByType: 'owner' | 'agent' | null;
+  readonly startedByName: string | null;
+  readonly doneAt: string | null;
+  readonly doneBy: string | null;
+  readonly doneByType: 'owner' | 'agent' | null;
+  readonly doneByName: string | null;
+}
+
+export interface TaskProject {
+  readonly id: string;
+  readonly name: string;
+  readonly status: ProjectStatus;
+  readonly stepCount: number;
+  readonly nextStepId: string | null;
+}
+
+/** Every project, latest change first, with its steps as tasks in the same order. */
+export interface ProjectTasksView {
+  readonly projects: readonly TaskProject[];
+  readonly tasks: readonly TaskView[];
 }
 
 /** One entry of "Ostatnia aktywność". */
@@ -435,6 +481,28 @@ function readStepSummary(value: unknown): ProjectStepSummary | null {
   return { total, done, nextStep: next };
 }
 
+function isAuthorType(value: unknown): value is 'owner' | 'agent' | null {
+  return value === null || value === 'owner' || value === 'agent';
+}
+
+/** Reads when and by whom a step was started; absent fields mean it was not. */
+function readStart(
+  candidate: Record<string, unknown>,
+): Pick<TaskView, 'startedAt' | 'startedBy' | 'startedByType' | 'startedByName'> | null {
+  const {
+    startedAt = null,
+    startedBy = null,
+    startedByType = null,
+    startedByName = null,
+  } = candidate;
+  return isOptionalString(startedAt) &&
+    isOptionalString(startedBy) &&
+    isAuthorType(startedByType) &&
+    isOptionalString(startedByName)
+    ? { startedAt, startedBy, startedByType, startedByName }
+    : null;
+}
+
 /** Reads one listed step, including the version its next command presents. */
 function readStep(value: unknown): ProjectStepView | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -461,6 +529,10 @@ function readStep(value: unknown): ProjectStepView | null {
   ) {
     return null;
   }
+  const start = readStart(candidate);
+  if (start === null) {
+    return null;
+  }
   const updatedByType = candidate['updatedByType'];
   const updatedByName = candidate['updatedByName'];
   const doneByType = candidate['doneByType'];
@@ -484,6 +556,7 @@ function readStep(value: unknown): ProjectStepView | null {
     updatedBy,
     ...(updatedByType !== undefined && { updatedByType }),
     ...(updatedByName !== undefined && { updatedByName }),
+    ...start,
     doneAt,
     doneBy,
     ...(doneByType !== undefined && { doneByType }),
@@ -1115,6 +1188,69 @@ export async function getDashboard(): Promise<ProjectDashboardView> {
   throw httpFailure(response.status);
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function readTask(value: unknown): TaskView | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { id, projectId, text, state, position, version, doneAt, doneBy, doneByType, doneByName } = candidate;
+  const start = readStart(candidate);
+  if (
+    typeof id !== 'string' ||
+    typeof projectId !== 'string' ||
+    typeof text !== 'string' ||
+    !(state === 'planned' || state === 'in_progress' || state === 'done') ||
+    !isCount(position) ||
+    !isCount(version) ||
+    start === null ||
+    !isOptionalString(doneAt) ||
+    !isOptionalString(doneBy) ||
+    !isAuthorType(doneByType) ||
+    !isOptionalString(doneByName)
+  ) {
+    return null;
+  }
+  return { id, projectId, text, state, position, version, ...start, doneAt, doneBy, doneByType, doneByName };
+}
+
+function readTaskProject(value: unknown): TaskProject | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const { id, name, status, stepCount, nextStepId } = value as Record<string, unknown>;
+  return typeof id === 'string' &&
+    typeof name === 'string' &&
+    typeof status === 'string' &&
+    STATUS_SET.has(status) &&
+    isCount(stepCount) &&
+    isOptionalString(nextStepId)
+    ? { id, name, status: status as ProjectStatus, stepCount, nextStepId }
+    : null;
+}
+
+/** The S-006 projection: the steps of every project as tasks. */
+export async function getTasks(): Promise<ProjectTasksView> {
+  const response = await request('/api/tasks');
+  if (response.status !== 200) {
+    throw httpFailure(response.status);
+  }
+  const answer = await readJson(response);
+  const { projects, tasks } = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
+  if (!Array.isArray(projects) || !Array.isArray(tasks)) {
+    throw invalidResponse();
+  }
+  const readProjects = projects.map(readTaskProject);
+  const readTasks = tasks.map(readTask);
+  if (!readProjects.every((entry) => entry !== null) || !readTasks.every((entry) => entry !== null)) {
+    throw invalidResponse();
+  }
+  return { projects: readProjects, tasks: readTasks };
+}
+
 /** Reads one card; `null` is the documented `404` for an unknown id. */
 export async function getProject(id: string): Promise<ProjectView | null> {
   const response = await request(`/api/projects/${encodeURIComponent(id)}`);
@@ -1367,7 +1503,7 @@ export type StepCommandOutcome =
       readonly stepId: string | null;
       readonly expectedVersion: number;
       /** The step as it is stored now, when the stale version was a step's. */
-      readonly current: { readonly text: string; readonly version: number } | null;
+      readonly current: ProjectStepView | null;
     }
   | { readonly result: 'idempotency-conflict' }
   | { readonly result: 'invalid-order' }
@@ -1442,7 +1578,7 @@ function readStepConflict(value: unknown): StepCommandOutcome | null {
       target,
       stepId,
       expectedVersion,
-      current: { text: step.text, version: step.version },
+      current: step,
     };
   }
   return { result: 'conflict', target, stepId, expectedVersion, current: null };
@@ -1537,11 +1673,11 @@ export function saveStepText(
   );
 }
 
-/** Sets one step to the explicit state, `done` or `open`, on its own version. */
+/** Sets one step to the explicit state on its own version. */
 export function saveStepState(
   projectId: string,
   stepId: string,
-  state: StepState,
+  state: StepTargetState,
   expectedVersion: number,
   idempotencyKey: string,
 ): Promise<StepCommandOutcome> {
