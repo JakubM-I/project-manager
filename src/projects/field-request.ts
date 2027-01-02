@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
+import { readTechnologies } from './technologies.js';
 import {
   NAME_MAX_CHARACTERS,
   OPTIONAL_TEXT_MAX_CHARACTERS,
   isProjectStatus,
-  type ProjectDetails,
   type ProjectField,
   type ProjectLink,
   type ProjectStatus,
@@ -22,7 +22,7 @@ import {
 const ACCEPTED_FIELDS = new Set(['value', 'expectedVersion']);
 
 /** Keys the details value accepts; anything else is a malformed request. */
-const ACCEPTED_DETAILS_KEYS = new Set(['text', 'links']);
+const ACCEPTED_DETAILS_KEYS = new Set(['text', 'links', 'technologies']);
 
 /** Keys one link accepts. */
 const ACCEPTED_LINK_KEYS = new Set(['label', 'url']);
@@ -51,12 +51,25 @@ export type TextProjectField = (typeof TEXT_PROJECT_FIELDS)[number];
  * One normalized command: the field it writes, the version the draft was read
  * from and the value to store.
  */
+/**
+ * The details section as a command names it.
+ *
+ * `technologies` is absent when the body did not name it, and the stored list
+ * then stays as it is. A panel tab opened before the list existed sends such a
+ * body, so its save can never clear technologies it does not know about.
+ */
+export interface ProjectDetailsInput {
+  readonly text: string | null;
+  readonly links: readonly ProjectLink[];
+  readonly technologies?: readonly string[];
+}
+
 export type ProjectFieldCommand =
   | { readonly field: 'name'; readonly expectedVersion: number; readonly name: string }
   | { readonly field: 'description'; readonly expectedVersion: number; readonly text: string | null }
   | { readonly field: 'currentState'; readonly expectedVersion: number; readonly text: string | null }
   | { readonly field: 'plan'; readonly expectedVersion: number; readonly text: string | null }
-  | { readonly field: 'details'; readonly expectedVersion: number; readonly details: ProjectDetails }
+  | { readonly field: 'details'; readonly expectedVersion: number; readonly details: ProjectDetailsInput }
   | { readonly field: 'status'; readonly expectedVersion: number; readonly status: ProjectStatus };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -172,12 +185,35 @@ function readLink(value: unknown): ProjectLink | typeof INVALID {
 }
 
 /**
+ * Reads one link with the shared label and address rules, or `undefined` when it
+ * breaks them.
+ *
+ * The panel's section editor and the agent's single-link command both use this
+ * reader, so the two channels store exactly the same normalized pair: the same
+ * label bounds, the same code-point count and the same absolute HTTP/HTTPS
+ * address. No request is ever made to the address itself.
+ */
+export function readProjectLink(value: unknown): ProjectLink | undefined {
+  const link = readLink(value);
+  return link === INVALID ? undefined : link;
+}
+
+/**
+ * Reads the version a draft was based on, or `undefined` when it is not a whole
+ * number from zero upwards.
+ */
+export function readProjectVersion(value: unknown): number | undefined {
+  const version = readExpectedVersion(value);
+  return version === INVALID ? undefined : version;
+}
+
+/**
  * Reads the order-preserving list of links.
  *
  * The editor's order is the stored order, so the list is kept as written and the
  * position is derived from the index. An empty list clears the section's links.
  */
-function readDetails(value: unknown): ProjectDetails | typeof INVALID {
+function readDetails(value: unknown): ProjectDetailsInput | typeof INVALID {
   if (!isPlainObject(value)) {
     return INVALID;
   }
@@ -204,7 +240,11 @@ function readDetails(value: unknown): ProjectDetails | typeof INVALID {
     links.push(link);
   }
 
-  return { text, links };
+  if (value['technologies'] === undefined) {
+    return { text, links };
+  }
+  const technologies = readTechnologies(value['technologies']);
+  return technologies === undefined ? INVALID : { text, links, technologies };
 }
 
 /**
@@ -314,7 +354,7 @@ export function readStatusCommand(body: unknown): ProjectFieldCommand | undefine
  */
 export function fieldCommandValue(
   command: ProjectFieldCommand,
-): string | null | ProjectDetails | ProjectStatus {
+): string | null | ProjectDetailsInput | ProjectStatus {
   switch (command.field) {
     case 'name':
       return command.name;
@@ -353,6 +393,11 @@ export function fingerprintFieldCommand(projectId: string, command: ProjectField
     command.expectedVersion,
     detailsText,
     canonicalValue(command),
+    // Appended only when the command names the list, so a command stored before
+    // technologies existed keeps its digest and still replays.
+    ...(command.field === 'details' && command.details.technologies !== undefined
+      ? [['technologies', command.details.technologies] as const]
+      : []),
   ]);
   return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }

@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Plus, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useId, useState } from 'react';
+import { Check, Plus, RefreshCw } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getDashboard, isUnauthorized, type ProjectDashboardView, type ProjectStepSummary, type ProjectSummaryView } from '../api';
+import { getDashboard, isUnauthorized, type ProjectDashboardView, type ProjectSummaryView } from '../api';
 import { ChangeAuthorTag } from '../components/ChangeAuthorTag';
+import { ChangeMeta, changeTitle } from '../components/ChangeMeta';
 import { changeText } from '../components/changeText';
+import { EmptyRegistry } from '../components/EmptyRegistry';
 import { Notice } from '../components/Notice';
 import { StatusBadge } from '../components/StatusBadge';
+import { nextStepText, progressText } from '../components/stepEditing';
+import { stateSummary } from '../components/text';
 import { formatChangeTime, formatRelativeTime } from '../format';
 import { cardLinkState, cardPath } from '../navigation';
 import { useCurrentPath, useSession } from '../session';
@@ -14,19 +18,6 @@ type DashboardState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready'; readonly dashboard: ProjectDashboardView }
   | { readonly kind: 'error' };
-
-/**
- * What the "Następny krok" panel of one dashboard card says.
- *
- * The three cases stay distinct, exactly as on the card itself: the first open
- * step, every stored step done, and no step planned at all.
- */
-export function dashboardNextStep(steps: ProjectStepSummary): string {
-  if (steps.nextStep !== null) {
-    return steps.nextStep.text;
-  }
-  return steps.total > 0 ? 'Wszystkie kroki wykonane' : 'Brak zaplanowanego kroku';
-}
 
 function DashboardSkeleton() {
   return (
@@ -37,9 +28,12 @@ function DashboardSkeleton() {
           {[0, 1].map((card) => (
             <div key={card} className="pm-card pm-dash-project">
               <span className="pm-skeleton" style={{ display: 'block', width: '60%', height: 16 }} />
-              <span className="pm-skeleton" style={{ display: 'block', width: '90%', height: 12, marginTop: 16 }} />
-              <span className="pm-skeleton" style={{ display: 'block', width: '75%', height: 12, marginTop: 8 }} />
-              <span className="pm-skeleton" style={{ display: 'block', width: '100%', height: 52, marginTop: 16 }} />
+              <span style={{ display: 'grid', gap: 8 }}>
+                <span className="pm-skeleton" style={{ width: '90%', height: 12 }} />
+                <span className="pm-skeleton" style={{ width: '75%', height: 12 }} />
+              </span>
+              <span className="pm-skeleton" style={{ display: 'block', width: '100%', height: 58 }} />
+              <span className="pm-skeleton" style={{ display: 'block', width: '100%', height: 12 }} />
             </div>
           ))}
         </div>
@@ -62,70 +56,72 @@ function DashboardSkeleton() {
   );
 }
 
-/** One card of "W realizacji": a single link to the card it describes. */
+/** One card of "W realizacji": the project name is the link and covers the card. */
 function ActiveProjectCard({ project, nowMs }: { project: ProjectSummaryView; nowMs: number }) {
-  const next = project.steps.nextStep;
-  const time = formatRelativeTime(project.lastChange?.at ?? null, nowMs);
+  const id = useId();
+  const { steps } = project;
+  const state = stateSummary(project.currentState);
+  const next = nextStepText(steps.nextStep, steps.total);
   return (
-    <Link
-      to={cardPath(project.id)}
-      state={cardLinkState('dashboard')}
-      className="pm-card pm-card--interactive pm-dash-project pm-focus"
+    <div
+      className="pm-card pm-card--interactive pm-dash-project"
+      title={changeTitle(project.lastChange)}
     >
-      <div className="pm-dash-project__head">
-        <h3 className="pm-dash-project__name">{project.name}</h3>
-        <StatusBadge status={project.status} size="sm" />
-      </div>
+      <h3 className="pm-dash-project__name">
+        <Link
+          to={cardPath(project.id)}
+          state={cardLinkState('dashboard')}
+          className="pm-cover-link"
+          aria-describedby={`${id}-next ${id}-steps ${id}-change`}
+        >
+          {project.name}
+        </Link>
+      </h3>
       <p
         className={
-          project.currentState === null
+          state === null
             ? 'pm-dash-project__state pm-dash-project__state--empty'
             : 'pm-dash-project__state'
         }
       >
-        {project.currentState ?? 'Bez opisu bieżącego stanu'}
+        {state ?? 'Bez opisu bieżącego stanu'}
       </p>
-      <div
-        className={
-          next === null ? 'pm-next-step pm-next-step--idle' : 'pm-next-step'
-        }
-      >
-        <p className="pm-next-step__label">Następny krok</p>
-        <p className="pm-next-step__text">{dashboardNextStep(project.steps)}</p>
-      </div>
+      {steps.nextStep !== null ? (
+        <div id={`${id}-next`} className="pm-next-step">
+          <p className="pm-next-step__label">Następny krok</p>
+          <p className="pm-next-step__text">{next}</p>
+        </div>
+      ) : (
+        <p
+          id={`${id}-next`}
+          className={steps.total > 0 ? 'pm-next-step pm-next-step--done' : 'pm-next-step pm-next-step--none'}
+        >
+          {steps.total > 0 && <Check size={16} strokeWidth={2} aria-hidden="true" />}
+          {next}
+        </p>
+      )}
       <div className="pm-dash-project__footer">
-        <span className="pm-progress">
-          <span className="pm-sr-only">Kroki: </span>
-          {project.steps.total === 0 ? (
-            <span className="pm-progress__empty">Brak kroków</span>
+        <span id={`${id}-steps`} className="pm-progress">
+          {steps.total === 0 ? (
+            progressText(steps.total, steps.done)
           ) : (
             <>
               <span className="pm-progress__track" aria-hidden="true">
                 <span
                   className="pm-progress__fill"
-                  style={{ width: `${(project.steps.done / project.steps.total) * 100}%` }}
+                  style={{ width: `${(steps.done / steps.total) * 100}%` }}
                 />
               </span>
-              <span className="pm-progress__count pm-num">
-                {project.steps.done}/{project.steps.total}
+              <span className="pm-num">
+                <span className="pm-sr-only">Kroki: </span>
+                {progressText(steps.total, steps.done)}
               </span>
             </>
           )}
         </span>
-        <span className="pm-dash-project__changed">
-          <ChangeAuthorTag author={project.lastChange?.author ?? null} compact />
-          {time !== null && (
-            <time
-              className="pm-num"
-              dateTime={project.lastChange?.at}
-              title={formatChangeTime(project.lastChange?.at ?? null) ?? undefined}
-            >
-              {time}
-            </time>
-          )}
-        </span>
+        <ChangeMeta id={`${id}-change`} change={project.lastChange} nowMs={nowMs} showName />
       </div>
-    </Link>
+    </div>
   );
 }
 
@@ -162,9 +158,11 @@ function ActivityList({ dashboard, nowMs }: { dashboard: ProjectDashboardView; n
                   )}
                 </span>
                 <span className="pm-activity__what">{changeText(item.change)}</span>
-                <span className="pm-activity__status">
-                  <StatusBadge status={item.projectStatus} size="sm" />
-                </span>
+                {item.projectStatus !== 'active' && (
+                  <span className="pm-activity__status">
+                    <StatusBadge status={item.projectStatus} size="sm" />
+                  </span>
+                )}
               </span>
             </Link>
           </li>
@@ -179,7 +177,7 @@ function ActivityList({ dashboard, nowMs }: { dashboard: ProjectDashboardView; n
  *
  * The dashboard reads one protected projection: the registry size, the active
  * projects with the author and time of their newest confirmed change, and the
- * activity list. Cards open their project, both sections lead to the list, and
+ * activity list. Cards open their project, the active section leads to the list, and
  * "Dodaj projekt" opens the existing form on S-002 rather than a second copy of it.
  * Every state the screen distinguishes — loading, read failure with retry, empty
  * registry, nothing active, no activity — has its own answer, so an empty section
@@ -218,6 +216,7 @@ export function DashboardScreen() {
   };
 
   const nowMs = Date.now();
+  const registryEmpty = state.kind === 'ready' && state.dashboard.registryCount === 0;
 
   return (
     <>
@@ -226,15 +225,17 @@ export function DashboardScreen() {
           <h1 className="pm-page-title">Dashboard</h1>
           <p className="pm-page-subtitle">Projekty w toku i ostatnie zmiany</p>
         </div>
-        <button
-          type="button"
-          className="pm-btn pm-btn--primary pm-focus pm-press"
-          aria-label="Dodaj projekt"
-          onClick={openAddForm}
-        >
-          <Plus size={16} strokeWidth={2} aria-hidden="true" />
-          <span className="pm-add-label">Dodaj projekt</span>
-        </button>
+        {!registryEmpty && (
+          <button
+            type="button"
+            className="pm-btn pm-btn--primary pm-focus pm-press"
+            aria-label="Dodaj projekt"
+            onClick={openAddForm}
+          >
+            <Plus size={16} strokeWidth={2} aria-hidden="true" />
+            <span className="pm-add-label">Dodaj projekt</span>
+          </button>
+        )}
       </div>
 
       {state.kind === 'loading' && (
@@ -261,25 +262,7 @@ export function DashboardScreen() {
         </Notice>
       )}
 
-      {state.kind === 'ready' && state.dashboard.registryCount === 0 && (
-        <Notice
-          tone="empty"
-          title="Rejestr jest pusty"
-          action={
-            <button
-              type="button"
-              className="pm-btn pm-btn--primary pm-focus pm-press"
-              onClick={openAddForm}
-            >
-              <Plus size={16} strokeWidth={2} aria-hidden="true" />
-              Dodaj pierwszy projekt
-            </button>
-          }
-        >
-          Wystarczy nazwa. Opis, stan i kroki możesz dodać później – albo poproś agenta, żeby dodał
-          prowadzony projekt.
-        </Notice>
-      )}
+      {registryEmpty && <EmptyRegistry onAdd={openAddForm} />}
 
       {state.kind === 'ready' && state.dashboard.registryCount > 0 && (
         <div className="pm-dashboard">
@@ -313,10 +296,6 @@ export function DashboardScreen() {
               </h2>
             </div>
             <ActivityList dashboard={state.dashboard} nowMs={nowMs} />
-            <Link to="/projects" className="pm-section-link pm-focus">
-              Wszystkie projekty
-              <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
-            </Link>
           </section>
         </div>
       )}

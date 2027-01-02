@@ -53,9 +53,9 @@ export interface ProjectHistoryCorrection {
  * One entry as the card reads it.
  *
  * `text` is what readers see now, `originalText` is what its author wrote and is
- * present only once a correction replaced it. `author` and `createdAt` always
- * describe the entry itself, never the correction, which is why a corrected entry
- * still names who added it and when.
+ * present only once a correction replaced it. `author`, `createdAt` and
+ * `occurredAt` always describe the entry itself, never the correction, which is
+ * why a corrected entry still names who added it and when.
  */
 export interface ProjectHistoryEntryView {
   readonly id: string;
@@ -66,9 +66,26 @@ export interface ProjectHistoryEntryView {
   readonly version: number;
   readonly author: HistoryAuthor;
   readonly source: HistorySource;
+  /** When the entry was recorded, as an ISO 8601 UTC string. */
   readonly createdAt: string;
+  /**
+   * When the described event happened, as an ISO 8601 UTC string.
+   *
+   * A single append, a correction and every entry stored before event dates
+   * existed answer `null`, which readers take as "no event date": the entry then
+   * sorts and reads by `createdAt`.
+   */
+  readonly occurredAt: string | null;
   /** The newest correction, or `null` when the entry was never corrected. */
   readonly lastCorrection: ProjectHistoryCorrection | null;
+}
+
+/** The instant one entry is ordered and dated by: its event, else its recording. */
+export function historyEntryTime(entry: {
+  readonly occurredAt: string | null;
+  readonly createdAt: string;
+}): string {
+  return entry.occurredAt ?? entry.createdAt;
 }
 
 export function isHistoryAuthorType(value: unknown): value is HistoryAuthorType {
@@ -82,16 +99,19 @@ export function isHistorySource(value: unknown): value is HistorySource {
 /**
  * The documented order of one project's history.
  *
- * Newest first by creation time, with the stable id resolving a tie between two
- * entries created in the same instant, so two reads of the same rows always answer
- * the same order.
+ * Newest event first: an entry is placed by the moment it describes, and an entry
+ * without an event date keeps its recording time as that moment. The stable id
+ * resolves a tie between two entries of the same instant, so two reads of the same
+ * rows always answer the same order.
  */
 export function compareHistoryEntries(
   left: ProjectHistoryEntryView,
   right: ProjectHistoryEntryView,
 ): number {
-  if (left.createdAt !== right.createdAt) {
-    return left.createdAt < right.createdAt ? 1 : -1;
+  const leftTime = historyEntryTime(left);
+  const rightTime = historyEntryTime(right);
+  if (leftTime !== rightTime) {
+    return leftTime < rightTime ? 1 : -1;
   }
   if (left.id === right.id) {
     return 0;

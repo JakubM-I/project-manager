@@ -4,7 +4,7 @@ version: 1
 status: ready-for-design-and-architecture
 stage: product-functional-spec
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-27
 sources:
   - docs/project/brief.md
 related:
@@ -70,6 +70,7 @@ Właściciel może dodać projekt, znaleźć go na dashboardzie lub liście, wzn
 **Zachowanie**
 
 - Karta udostępnia nazwę, status, opis, bieżący stan, szczegóły i linki, opcjonalny plan oraz kroki i historię. Bieżący stan opisuje sytuację teraz. Wpisy w historii opisują poszczególne zmiany i decyzje.
+- Bieżący stan jest zwięzłym obrazem aktualnego etapu, potwierdzonych rezultatów i istotnych blokad; planowane prace znajdują się w Planie/Krokach. Agent dzieli dłuższe opisy i stan na akapity, krótkie podpisane grupy oraz listy, zapisując rzeczywiste nowe linie.
 - Roboczo kroki mają kolejność i dwa stany, otwarty lub wykonany. Pierwszy otwarty krok w ustalonej kolejności jest następnym krokiem. Można mieć jeden krok bez wypełniania planu. Właściciel może zmienić kolejność lub ponownie otworzyć wykonany krok.
 - Kiedy brak otwartych kroków, karta sygnalizuje brak kolejnego kroku. Jeśli wszystkie zapisane kroki są wykonane, karta odróżnia tę sytuację od pustej listy.
 
@@ -80,12 +81,17 @@ Właściciel może dodać projekt, znaleźć go na dashboardzie lub liście, wzn
 
 ### F-004 - Historia aktualizacji i korekty
 
+**M-005-TASK-007.** Data wpisu na karcie i w MCP oznacza datę wydarzenia. Najnowsze wydarzenie jest na górze. Dla samego dnia przyjmujemy 12:00 w Europe/Warsaw, dla braku daty czas zapisu. Czas faktycznej rejestracji pozostaje dostępny w metadanych. Ręczne przestawianie wpisów odkładamy.
+
 **Opis i użytkownicy.** Właściciel i agent zapisują informacje potrzebne przy powrocie do projektu. Właściciel może skorygować błędny wpis.
 
 **Zachowanie**
 
-- Wpis ma treść, datę, źródło zapisu i autora możliwego do rozpoznania z panelu. Istotna aktualizacja opisuje wynik, decyzję, nową blokadę lub propozycję dalszego kroku. Jeśli agent proponuje nowy krok, opisuje go we wpisie. Kolejność i treść planu pozostają do edycji przez właściciela. Rutynowe odczyty i ponowienia tego samego zapisu nie tworzą kolejnego wpisu.
+- Wpis ma treść, datę, źródło zapisu i autora możliwego do rozpoznania z panelu. Istotna aktualizacja opisuje wynik, decyzję, nową blokadę lub propozycję dalszego kroku. Agent może opisać propozycję nowego kroku w historii lub przedstawić do zatwierdzenia uzupełnienie karty zgodnie z F-005. Właściciel może sam edytować plan i kroki. Rutynowe odczyty i ponowienia tego samego zapisu nie tworzą kolejnego wpisu.
 - Roboczo korekta pozostawia w historii informację o zastąpieniu wpisu i pozwala użyć poprawionej treści jako kontekstu. Jeśli błąd trafił też do bieżącego stanu lub kroku, właściciel może skorygować to pole osobno. Korekta wpisu nie przelicza samodzielnie pozostałych danych projektu.
+
+- Przy odtwarzaniu przebiegu istniejącego projektu każde istotne zdarzenie lub spójny etap prac staje się samodzielnym wpisem. Potwierdzoną datę lub zakres dat prac zapisuje się w treści; metadane utworzenia opisują rzeczywisty moment rejestracji. Zwykła późniejsza aktualizacja opisuje istotną zmianę od ostatniego zapisu, zachowując poprzednie wpisy.
+- Właściciel może usunąć konkretny wpis (także skorygowany lub dodany przez agenta) w panelu po potwierdzeniu. Wpis znika z historii karty, kontekstu MCP i niedawnej aktywności, razem z widocznymi korektami. Pozostałe wpisy i pola karty są zachowane. Usunięcia ani korekty wpisów agent nie wykonuje przez MCP.
 
 **Stany i przypadki brzegowe.** Pusta historia pokazuje brak zapisanych aktualizacji. Nieudana próba zapisu nie pojawia się jako aktualizacja projektu. Jeśli użytkownik ponawia zapis po utracie odpowiedzi, wcześniej potwierdzony wpis ma pozostać pojedynczy.
 
@@ -108,7 +114,10 @@ Właściciel może dodać projekt, znaleźć go na dashboardzie lub liście, wzn
 - Gdy ID brakuje, wskazuje nieistniejący wpis lub koliduje ze wskazaniem właściciela, agent wstrzymuje zapis i prosi o wskazanie właściwej karty. Jeżeli właściciel wskazuje projekt dla bieżącej sesji, agent ustala jego ID. Trwałe utworzenie lub zmiana powiązania wymaga jawnego działania właściciela. Brak lub błąd powiązania sam w sobie nie jest poleceniem założenia projektu.
 - W projekcie planowanym lub w realizacji agent może sam dopisać wpis do historii, zaktualizować bieżący stan i oznaczyć istniejący krok jako wykonany, gdy potwierdza to wynik pracy. Status całego projektu zmienia na wyraźne polecenie właściciela lub po zaakceptowaniu przez niego konkretnej propozycji zmiany statusu.
 - Przy projekcie wstrzymanym lub zakończonym agent przedstawia proponowaną zmianę i czeka na potwierdzenie przed zapisem. Po konkretnym poleceniu zmiany statusu takiego projektu również podaje właścicielowi zmianę do potwierdzenia. W czasie oczekiwania karta zachowuje dotychczasowe dane. Brak lub odmowa potwierdzenia kończy próbę zapisu bez zmian.
-- Dodawanie, zmiana treści, porządkowanie i ponowne otwieranie kroków oraz edycja celu, opisu, szczegółów, linków i planu pozostają działaniami właściciela. Agent może zaproponować taką zmianę właścicielowi lub opisać ją w historii zgodnie z regułą zapisu dla statusu projektu.
+- Zmiana treści istniejącego kroku, jego porządkowanie i ponowne otwieranie oraz edycja nazwy i tekstu szczegółów pozostają działaniami właściciela. Agent może zaproponować taką zmianę właścicielowi lub opisać ją w historii zgodnie z regułą zapisu dla statusu projektu. Edycja opisu, planu i dopisanie brakujących kamieni milowych przez MCP podlegają rozszerzeniu z 2026-12-22 poniżej.
+- **Rozszerzenie linków (decyzja właściciela 2026-12-20):** agent może uwzględnić opcjonalną uporządkowaną listę linków (etykieta i adres) w propozycji utworzenia karty; potwierdzony zapis utworzenia obejmuje dokładnie te linki. W projekcie planowanym lub w realizacji agent może sam dodać link związany z pracą, gdy katalog ma zweryfikowane powiązanie. Aktualizacja lub usunięcie konkretnego istniejącego linku zawsze wymaga jawnego polecenia właściciela i potwierdzenia dokładnej zmiany. Przy braku zweryfikowanego powiązania obowiązuje dotychczasowe jawne wskazanie i tryb propozycji; w projekcie wstrzymanym lub zakończonym każde dodanie, edycja lub usunięcie linku wymaga potwierdzenia. Agent zachowuje tekst szczegółów i inne linki. Linki zapisane na źródłowej karcie nie są kopiowane automatycznie do pochodnej.
+- **Rozszerzenie rejestracji istniejącego projektu (M-005-TASK-007, decyzja właściciela):** po poleceniu dodania agent wyszukuje duplikaty, sprawdza README, dokumentację, plan, status, Git i rezultaty. Proponuje opis, stan, wiarygodne linki (w tym repozytorium), dostępny plan i uporządkowane kamienie milowe (done wyłącznie przy potwierdzonym wykonaniu, pozostałe open). Szacunki i przyszłe prace należą do planu. Dołącza oddzielne wpisy o potwierdzonych wydarzeniach. Jedna zgoda obejmuje całą kartę i historię w jednej transakcji. Przy braku źródeł właściciel jawnie zatwierdza ten wyjątek w formularzu. Powiązanie katalogu jest osobne i opcjonalne. Uzupełnienie historii istniejącej karty wymaga jednej zgody na całą przedstawioną listę. Bieżące pojedyncze aktualizacje zachowują swoje uprawnienia.
+- **Uzupełnianie istniejącej karty (doprecyzowanie właściciela 2026-12-22):** na wyraźne polecenie aktualizacji agent odczytuje dokładne ID i aktualną kartę, sprawdza istniejące materiały projektu, proponuje wybrane zmiany opisu i planu oraz uporządkowaną listę brakujących kamieni milowych ze stanem `open` lub potwierdzonym `done`. W każdym statusie zmiana wymaga natywnego formularza MCP z konkretnymi danymi do potwierdzenia przez właściciela. Zatwierdzona propozycja jest jedną atomową aktualizacją tej samej karty, z kontrolą wersji każdego pola i kolejności kroków. Istniejące kroki zachowują ID, treść, stan i kolejność; nowe pozycje dopisuje się w kolejności z planu. Przy pokrywających się krokach agent używa istniejących ID i zwykłego wykonania kroku, a zmiana treści lub zmiana kolejności pozostają do decyzji właściciela w panelu. Brak wiarygodnego źródła, odmowa i konflikt chronią wcześniejsze dane. Aktualizacja bieżącego stanu, linków i historii nadal korzysta z istniejących operacji. Usunięcia wpisu historii dokonuje właściciel w panelu.
 - Zapis oparty na starszym stanie nie nadpisuje nowszej wartości. Panel sygnalizuje konflikt i zachowuje próbę edycji do porównania z nowszym stanem. Agent otrzymuje informację o konflikcie i odświeża kartę przed ewentualną kolejną zmianą. Zmiana kolejności nie przenosi zapisu wykonania na inny krok. Ponowne otwarcie tego samego kroku przez właściciela zatrzymuje wcześniejszy zapis wykonania oparty na starym stanie. Gdy usługa jest niedostępna, agent jasno wskazuje brak potwierdzenia zapisu.
 
 **Kryteria akceptacji**
@@ -122,6 +131,8 @@ Właściciel może dodać projekt, znaleźć go na dashboardzie lub liście, wzn
 - AC-021 - Dla projektu wstrzymanego i zakończonego agent przedstawia konkretną zmianę i zapisuje ją dopiero po potwierdzeniu. Dotyczy to również bezpośredniego polecenia zmiany statusu, na przykład wznowienia projektu. Przy odmowie lub braku potwierdzenia karta zachowuje dotychczasowe dane. Reguła obowiązuje też, gdy projekt został wstrzymany lub zakończony po odczycie karty, ale przed próbą zapisu.
 - AC-022 - Kopia katalogu zawierająca ID źródłowego projektu pozwala odczytać jego kontekst bez przepisywania źródłowej karty. Po poleceniu utworzenia i powiązania nowego projektu kopia wskazuje nową kartę z odrębnym ID i odwołaniem do źródła. Aktualizacja z kopii trafia wtedy do nowej karty, a źródłowa karta zachowuje swój stan i historię.
 - AC-023 - Po jawnym powiązaniu dwóch katalogów z tą samą kartą nowe sesje z obu katalogów korzystają z jej ID i wspólnego stanu. Po jawnym przepięciu jednego katalogu do innej karty wskazuje on tylko nową kartę. Powiązanie drugiego katalogu pozostaje przy pierwotnej karcie.
+- AC-024 - Po potwierdzonym utworzeniu z linkami panel i MCP pokazują te same odnośniki, bez duplikacji przy ponowieniu. W zweryfikowanym projekcie planowanym lub w realizacji agent sam dodaje poprawny link, a zmiana lub usunięcie konkretnego linku następuje dopiero po poleceniu i potwierdzeniu właściciela. Przy niepoprawnym adresie, niejednoznacznym celu, odmowie, braku wymaganej autoryzacji lub konflikcie wersji nie zmieniają się linki, tekst szczegółów ani inne dane. Ponowienie zatwierdzonej mutacji jest idempotentne. Zachowane są reguły AC-010–AC-013, AC-021–AC-023.
+- AC-025 - Na polecenie aktualizacji istniejącej karty agent przedstawia jedną dokładną propozycję opisu, planu i brakujących kamieni milowych wraz z ich stanami. Po potwierdzeniu panel i MCP pokazują te same dane, zachowując ID projektu, dotychczasowe kroki i inne pola. Odmowa, brak potwierdzenia, nieaktualna wersja, sprzeczna propozycja lub błąd zapisu zostawiają wszystkie dane bez zmian. Ponowienie tej samej zatwierdzonej operacji odtwarza jej efekt bez dodawania duplikatów.
 
 ## Main User Flows
 
@@ -156,6 +167,15 @@ Właściciel wskazuje temat i zleca jego dodanie. Agent sprawdza istniejące pro
 ### Flow-004 - Nowy projekt na podstawie kopii katalogu
 
 Agent odczytuje z kopii ID źródłowej karty i korzysta z jej zapisów jako kontekstu. Na polecenie właściciela tworzy osobny wpis, zapisuje odwołanie do projektu źródłowego i po zleceniu powiązania zapisuje nowe ID w kopii katalogu. Przy nieudanym powiązaniu zgłasza ID nowej karty i stan operacji zgodnie z AC-018. Dotychczasowy katalog i karta źródłowa zachowują swoje powiązanie. Kryterium AC-022.
+
+### Uzupełnienie F-005 i operacji panelu z 2026-12-27
+
+**Obowiązująca kolejność zmian.** [Decyzje właściciela](../mcp-autonomous-writes.md) §4.1–4.3 po wdrożeniu M-005-TASK-009/010 na Zimie zastąpią wymóg wiązania i formularza w dotychczasowym zakresie AC-013, AC-018, AC-022–024 i Flow-002. Wiązanie pozostanie opcjonalne. AC-014 dla obecnej wersji zamknięto w zakresie DL-082. Przy braku potwierdzenia poprzedniej nazwy w dostępnym logu agent pyta właściciela. Do czasu wdrożenia na produkcji obowiązują dotychczasowe zasady dostępu. Nowe zasady zapisu opisują AC-028 i AC-029.
+
+- AC-026 - Każda rzeczywista zmiana danych karty z panelu i MCP zapisuje w tej samej transakcji czas serwera, projekt, autora, źródło, operację, element i zakres danych opisany w §4.4. Odrzucenie, wycofanie zmiany i ponowienie nie tworzą pozycji. Awaria zapisu logu wycofuje zmianę. Dla wcześniejszych kart rejestracja zaczyna się przy wdrożeniu. Pierwsza aktualizacja zawiera dotychczasowe wartości zmienianych pól.
+- AC-027 - Raz dziennie serwer usuwa z aktywnej bazy wyłącznie pozycje logu starsze niż 30 dni od zapisu. Na granicy 30 dni pozycja pozostaje. Data wydarzenia nie wpływa na retencję. Historia, stan kart i ochrona przed ponowieniem pozostają nienaruszone. Panel i MCP nie udostępniają treści ani operacji na logu.
+- AC-028 - Agent z aktywnym tokenem, podając dokładne ID i bieżącą nazwę karty, w projekcie planowanym lub w realizacji zapisuje bez formularza i wiązania katalogu: wpis historii, grupę wpisów, bieżący stan, wykonanie kroku i dodanie linku. Formularza wymagają: utworzenie karty, zmiana statusu, opisu, planu i listy kroków, zmiana lub usunięcie linku oraz każdy zapis w projekcie wstrzymanym lub zakończonym. Unieważnienie tokenu kończy prawo zapisu.
+- AC-029 - Zapis z nazwą inną niż bieżąca nazwa karty nie zmienia danych. Przy dawnej nazwie potwierdzonej w logu agent poprawia plik projektu i ponawia zapis. Przy nazwie nieznanej pyta właściciela.
 
 ## Screens Or Interaction Areas
 

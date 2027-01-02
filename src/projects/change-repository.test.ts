@@ -190,6 +190,27 @@ describe('dashboard projection', () => {
     expect(item?.change.author).toEqual({ type: 'owner', id: OWNER, name: null });
   });
 
+  it('names the agent that created a card, including after the token is gone from later writes', () => {
+    const outcome = projects.createProject(
+      'token-1',
+      'create-agent',
+      'b'.repeat(64),
+      { name: 'Karta agenta', status: 'planned', description: null, currentState: null },
+      NOW,
+      { author: { type: 'agent', id: 'token-1', name: 'Codex', source: 'mcp' } },
+    );
+    if (outcome.result === 'conflict') {
+      throw new Error('the create command was refused');
+    }
+    const dashboard = projects.readDashboard(5);
+    expect(dashboard.activity[0]?.change.author).toEqual({
+      type: 'agent',
+      id: 'token-1',
+      name: 'Codex',
+    });
+    expect(projects.findCard(outcome.project.id)?.createdByName).toBe('Codex');
+  });
+
   it('keeps only active projects in the active section and all statuses in the registry count', () => {
     createProject('Aktywny', NOW, 'active');
     createProject('Planowany', NOW + MINUTE, 'planned');
@@ -335,6 +356,29 @@ describe('dashboard projection', () => {
       stepText: 'Specyfikacja',
       text: null,
     });
+  });
+
+  it('lists projects by their latest change on every read (M-008 T3-1, T3-2)', () => {
+    const oldest = createProject('Projekt pierwszy', NOW, 'active');
+    const middle = createProject('Projekt drugi', NOW + MINUTE, 'active');
+    const newest = createProject('Projekt trzeci', NOW + 2 * MINUTE);
+    for (const id of ['b-legacy', 'a-legacy']) {
+      database.prepare('INSERT INTO projects (id, name, status) VALUES (?, ?, ?)').run(id, id, 'active');
+    }
+    const search = () => projects.searchProjects('projekt').matches.map((match) => match.id);
+    const searched = search();
+    addEntry(oldest, 'entry-1', 'Najnowszy wpis', NOW + 3 * MINUTE);
+
+    const expected = [oldest, newest, middle, 'a-legacy', 'b-legacy'];
+    const order = () => projects.listProjects().map((project) => project.id);
+    expect(order()).toEqual(expected);
+    projects.findCard(middle);
+    expect(order()).toEqual(expected);
+    expect(projects.readDashboard(5).active.map((project) => project.id)).toEqual(
+      expected.filter((id) => id !== newest),
+    );
+    expect(searched).toEqual([newest, middle, oldest]);
+    expect(search()).toEqual(searched);
   });
 
   it('keeps the activity of a paused project while leaving the active section to active ones', () => {

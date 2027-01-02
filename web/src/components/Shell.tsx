@@ -1,8 +1,8 @@
-import { House, List, LogOut, Moon, Sun } from 'lucide-react';
+import { House, List, LogOut, Moon, SquareKanban, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AppMark } from './AppMark';
-import { useCardSource } from '../navigation';
+import { useCardSource, type CardSource } from '../navigation';
 import { toggleTheme, useTheme } from '../theme';
 
 interface ShellProps {
@@ -61,7 +61,7 @@ function SignOutButton({ onSignOut, signingOut }: { onSignOut: () => void; signi
 
 /** One destination of the main navigation: an address, a label and its icon. */
 interface NavItem {
-  readonly id: 'dashboard' | 'list';
+  readonly id: CardSource;
   readonly to: string;
   readonly label: string;
   /** The phone tab, which keeps the short form of the same label. */
@@ -72,6 +72,7 @@ interface NavItem {
 const NAV_ITEMS: readonly NavItem[] = [
   { id: 'dashboard', to: '/', label: 'Dashboard', tabLabel: 'Dashboard', icon: House },
   { id: 'list', to: '/projects', label: 'Wszystkie projekty', tabLabel: 'Projekty', icon: List },
+  { id: 'tasks', to: '/tasks', label: 'Zadania', tabLabel: 'Zadania', icon: SquareKanban },
 ];
 
 /**
@@ -90,7 +91,10 @@ function useCurrentDestination(): NavItem['id'] {
   if (location.pathname === '/projects') {
     return 'list';
   }
-  return cardSource === 'dashboard' ? 'dashboard' : 'list';
+  if (location.pathname === '/tasks') {
+    return 'tasks';
+  }
+  return cardSource ?? 'list';
 }
 
 const navItemClass = (current: boolean): string =>
@@ -100,11 +104,11 @@ const tabClass = (current: boolean): string =>
   `pm-bottom-nav__item pm-focus${current ? ' pm-bottom-nav__item--current' : ''}`;
 
 /**
- * The panel frame: a sidebar with the mark, the two destinations, the theme switch
- * and logout on desktop; a top bar and the two bottom tabs on the phone.
+ * The panel frame: a sidebar with the mark, the three destinations, the theme switch
+ * and logout on desktop; a top bar and the three bottom tabs on the phone.
  *
- * The two destinations are the ones S-001–S-003 describe. The router does not mark
- * them by itself, because a card's own address matches neither: the destination is
+ * The destinations are the ones S-001, S-002 and S-006 describe. The router does not mark
+ * them by itself, because a card's own address matches none of them: the destination is
  * derived from the card's recorded source instead, so the entry that stays marked
  * is the one the card was opened from.
  */

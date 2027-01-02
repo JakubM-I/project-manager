@@ -1,0 +1,67 @@
+/* ===== Zadania (S-006): nowe reguły. Reszta pochodzi z tokens.css i app.css panelu. ===== */
+.t-toolbar { display: grid; gap: 12px; margin-bottom: 20px; }
+@media (min-width: 768px) { .t-toolbar { grid-template-columns: minmax(0, 320px) minmax(0, 300px); } }
+
+/* Do 1023 px jedna kolumna naraz, wybierana przełącznikiem. */
+.t-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: 14px; background: var(--pm-surface-2); box-shadow: inset 0 0 0 1px var(--pm-line); }
+.t-tab { min-height: 44px; border-radius: 10px; font-size: 13px; color: var(--pm-text-2); white-space: nowrap; }
+.t-tab[aria-selected='true'] { background: var(--pm-surface); box-shadow: var(--pm-shadow); color: var(--pm-text); font-weight: 600; }
+.t-tab .pm-num { margin-left: 4px; color: var(--pm-text-3); }
+
+.t-board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.t-col { min-width: 0; }
+.t-col[data-hidden] { display: none; }
+.t-col__head { display: none; }
+@media (min-width: 1024px) {
+  .t-tabs { display: none; }
+  .t-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .t-col, .t-col[data-hidden] { display: block; padding: 0 8px 8px; border-radius: 18px; background: var(--pm-surface-2); box-shadow: inset 0 0 0 1px var(--pm-line); }
+  .t-col__head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 8px; font-size: 14px; font-weight: 600; }
+}
+.t-col__dot { width: 8px; height: 8px; border-radius: 999px; }
+.t-col__count { font-weight: 400; color: var(--pm-text-3); }
+.t-col--over { outline: 2px dashed var(--pm-accent); outline-offset: -2px; }
+.t-group { padding: 12px 8px 8px; font-size: 12px; font-weight: 500; color: var(--pm-text-3); }
+.t-col__head + .t-group { padding-top: 0; }
+.t-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.t-empty { padding: 28px 20px; text-align: center; font-size: 14px; color: var(--pm-text-2); text-wrap: pretty; }
+.t-more { width: 100%; margin-top: 8px; }
+
+.t-card { position: relative; border-radius: 12px; background: var(--pm-surface); box-shadow: var(--pm-shadow); padding: 4px 4px 8px 14px; }
+@media (min-width: 1024px) { .t-card { border-radius: 10px; } }
+@media (hover: hover) and (min-width: 1024px) { .t-card { cursor: grab; } .t-card:hover { box-shadow: var(--pm-shadow-hover); } }
+.t-card--drag { opacity: .5; }
+.t-card--saving { opacity: .65; }
+.t-card__top { display: flex; align-items: center; gap: 4px; }
+.t-card__project { display: flex; align-items: center; min-width: 0; min-height: 44px; font-size: 12px; font-weight: 600; color: var(--pm-text-2); border-radius: 6px; }
+@media (min-width: 768px) { .t-card__project { min-height: 40px; } }
+.t-card__project span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-card__project:hover { color: var(--pm-accent-text); text-decoration: underline; }
+.t-card__menu { margin-left: auto; flex-shrink: 0; color: var(--pm-text-3); }
+.t-card__text { padding-right: 10px; font-size: 14px; line-height: 1.5; font-weight: 500; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.t-card--done .t-card__text { font-weight: 400; color: var(--pm-text-2); }
+.t-card__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin-top: 4px; padding-right: 4px; font-size: 12px; color: var(--pm-text-3); }
+.t-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.t-card__foot .pm-btn { flex-shrink: 0; font-size: 13px; padding: 0 10px; color: var(--pm-accent-text); }
+.t-next { border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 500; color: var(--pm-accent-text); background: var(--pm-accent-soft); }
+.t-card .pm-step__notice { margin: 8px 10px 4px 0; flex-wrap: wrap; }
+.t-menu { position: absolute; z-index: 5; top: 44px; right: 4px; min-width: 208px; padding: 4px; border-radius: 12px; background: var(--pm-surface); box-shadow: var(--pm-shadow-hover); }
+.t-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 0 10px; border-radius: 8px; font-size: 14px; text-align: left; }
+@media (min-width: 768px) { .t-menu button { min-height: 40px; } }
+.t-menu button:hover, .t-menu button:focus-visible { background: var(--pm-surface-2); }
+.t-menu hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--pm-line); }
+
+.t-toast { position: fixed; z-index: 20; left: 50%; bottom: calc(72px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 32px); padding: 4px 4px 4px 16px; border-radius: 12px; background: var(--pm-text); color: var(--pm-bg); font-size: 14px; }
+.t-toast:empty { display: none; }
+.t-toast .pm-btn { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 768px) { .t-toast { bottom: 24px; } }
+.t-skel { height: 120px; border-radius: 12px; background: var(--pm-surface); box-shadow: var(--pm-shadow); display: grid; align-content: center; gap: 10px; padding: 0 14px; }
+.t-skel i { height: 10px; border-radius: 999px; background: var(--pm-line); }
+
+/* W ciemnym motywie kolumna jest ciemniejsza od kart, żeby karty pozostały uniesione. */
+@media (min-width: 1024px) { html.dark .t-col { background: var(--pm-bg); } }
+
+/* Tylko do przeglądu */
+.rv { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 16px; padding: 4px; border: 1px dashed var(--pm-text-3); border-radius: 12px; font-size: 12px; color: var(--pm-text-2); }
+.rv span { padding: 0 8px; }
+.rv select { min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--pm-surface); box-shadow: var(--pm-shadow); font-size: 12px; }

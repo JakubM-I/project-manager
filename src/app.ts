@@ -12,6 +12,9 @@ import type { ProjectRepository } from './projects/repository.js';
 import { createProjectStepRouter } from './projects/step-routes.js';
 import type { ProjectStepRepository } from './projects/step-repository.js';
 import { createProjectDashboardRouter } from './projects/dashboard-routes.js';
+import { createProjectTaskRouter } from './projects/task-routes.js';
+import { MCP_ENDPOINT_PATH, type McpApp } from './mcp/app.js';
+import { HELPER_MOUNT_PATH } from './mcp/helper-api.js';
 
 /** Readiness payload: a fixed status, no database path or project data. */
 export const READINESS_PAYLOAD = { status: 'ok' } as const;
@@ -34,8 +37,23 @@ export interface CreateAppOptions {
   readonly steps: ProjectStepRepository;
   /** The project history, mounted under `/api/projects/:projectId/history`. */
   readonly history: ProjectHistoryRepository;
+  /**
+   * The read-only MCP endpoint, mounted at `/mcp`.
+   *
+   * Absent in a composition that serves only the panel, which is what keeps the
+   * MCP transport out of a build or a check that does not need it.
+   */
+  readonly mcp?: McpApp;
+  /**
+   * The helper's narrow HTTPS entry, mounted at `/mcp/helper`.
+   *
+   * It uses the same Host, Origin and Bearer rules as MCP. It is mounted before
+   * `/mcp` so those paths are not swallowed by the MCP router's own fallback.
+   */
+  readonly helper?: express.Router;
   /** The port the process actually listens on, used by the Host and Origin rules. */
   readonly port: number;
+  readonly publicOrigin?: string;
   /** Clock override for deterministic checks. */
   readonly now?: () => number;
   /** Directory holding the built panel; absent means the panel was not built. */
@@ -90,6 +108,7 @@ function mountPanel(app: express.Express, directory: string): void {
   // slash answers the same document.
   app.get('/', sendPanel);
   app.get('/projects', sendPanel);
+  app.get('/tasks', sendPanel);
   app.get('/projects/:projectId', sendPanel);
 }
 
@@ -106,6 +125,7 @@ export function createApp(options: CreateAppOptions): express.Express {
     createSessionRouter({
       repository: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -116,6 +136,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       projects: options.projects,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -130,6 +151,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       steps: options.steps,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -144,6 +166,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       history: options.history,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -157,6 +180,19 @@ export function createApp(options: CreateAppOptions): express.Express {
       projects: options.projects,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
+      ...(options.now !== undefined && { now: options.now }),
+    }),
+  );
+
+  // The tasks read sits beside `/api/projects` for the same reason.
+  app.use(
+    '/api/tasks',
+    createProjectTaskRouter({
+      projects: options.projects,
+      owners: options.owners,
+      port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -167,6 +203,7 @@ export function createApp(options: CreateAppOptions): express.Express {
       projects: options.projects,
       owners: options.owners,
       port: options.port,
+      publicOrigin: options.publicOrigin,
       ...(options.now !== undefined && { now: options.now }),
     }),
   );
@@ -176,6 +213,18 @@ export function createApp(options: CreateAppOptions): express.Express {
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: 'not_found' });
   });
+
+  // The MCP endpoint shares the process, the database and the loopback address
+  // with the panel, and owns its own Host, Origin and Bearer rules. It is
+  // mounted after the JSON API so no `/api` address changes meaning, and before
+  // the panel so a panel address can never answer it.
+  if (options.helper !== undefined) {
+    app.use(HELPER_MOUNT_PATH, options.helper);
+  }
+
+  if (options.mcp !== undefined) {
+    app.use(MCP_ENDPOINT_PATH, options.mcp.router);
+  }
 
   mountPanel(app, options.panelDirectory ?? DEFAULT_PANEL_DIRECTORY);
 

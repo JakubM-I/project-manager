@@ -4,13 +4,14 @@ version: 1
 status: ready-for-task-specification
 stage: implementation-plan
 created: 2026-12-12
-updated: 2026-12-15
+updated: 2026-12-31
 sources:
   - docs/project/functional-spec.md
   - docs/project/asset-manifest.md
   - docs/project/technical-architecture.md
   - docs/project/design-source/
   - ../ai-playground/app.js
+  - docs/mcp-card-content.md
 related:
   - docs/project/brief.md
   - docs/project/product-spec.md
@@ -28,7 +29,13 @@ tags: [mac, mcp, zima]
 
 ## Plan Summary
 
-Faza 1 odbywa się w całości na Macu. Zaczyna się od krótkiego sprawdzenia runtime, SQLite i interaktywnego potwierdzenia MCP w Codexie. Pierwszą użyteczną funkcją jest założenie projektu przez właściciela, zapisanie go i ponowne otwarcie w panelu. Kolejne kamienie obejmują prowadzenie projektów, wspólny zapis panelu i Codexa oraz osobne próby Claude Code i Cursor. Faza 2 obejmuje przygotowanie Zimy, próbne odtworzenie i dopiero potem przeniesienie rejestru używanego na Macu.
+### Obowiązująca kolejność prac od 2026-12-15
+
+1. **Mac.** Dokończyć samodzielną aplikację i odebrać produkcyjny build panelu z logowaniem, obsługą projektów, trwałą SQLite i sprawdzonym odtworzeniem danych. Można wcześniej przygotować elementy integracji MCP.
+2. **Zima.** Wdrożyć i odebrać działającą aplikację, łącznie z dostępem w LAN, trwałością danych po restarcie i kopiami zapasowymi.
+3. **MCP na docelowej instancji.** Wrócić do M-004-TASK-002 i pozostałych prac MCP, skonfigurować klientów i odebrać integracje dla Codexa i Claude Code.
+
+Ta decyzja zastępuje wcześniejszą kolejność i bramki MCP w opisach M-004–M-007, diagramie zależności i tabeli odbiorów poniżej. M-006 może się rozpocząć po lokalnym odbiorze samodzielnej aplikacji. Kryteria dotyczące połączeń, powiązań i zapisów agentów obowiązują przy późniejszym odbiorze MCP.
 
 Złożoność planowania jest standardowa. Kilka widoków i klientów pracuje na tej samej bazie, a próby zapisu, potwierdzeń oraz odtworzenia danych mają osobne warunki zaliczenia.
 
@@ -126,7 +133,7 @@ Task Delivery Register:
 
 **Zależności i przygotowanie.** Wynik próby z M-001 dla chronionych zapisów. M-002 umożliwia wcześniejszy odczyt po ID. Do pełnego sprawdzenia zapisu potrzebne są widoki i usługi M-003. Przed próbą Codex przygotowuje testowe tożsamości i tokeny, urządzenie lub kontrolowane drugie środowisko, projekty źródłowy i pochodny, dwa katalogi i kopię oraz stan konfliktu i utraconej odpowiedzi.
 
-**Ślad wymagań.** AC-003, AC-007–AC-013, AC-016–AC-023. F-005, Flow-002–Flow-004, S-004, ADR-002–ADR-004.
+**Ślad wymagań.** AC-003, AC-007–AC-013, AC-016–AC-024. F-005, Flow-002–Flow-004, S-004, ADR-002–ADR-004.
 
 **Weryfikacja.** Cursor sprawdza uprawnienia, transakcje, ponowienie i konflikty w testach z rzeczywistą bazą. Codex odbiera trzy wyniki pośrednie:
 
@@ -136,25 +143,49 @@ Task Delivery Register:
 
 **Wskazówka do specyfikacji zadań.** Dzielić według wspólnego odczytu, powiązania i kontrolowanego zapisu. Odbiór obejmuje ich połączenie w rzeczywistym kliencie.
 
-**Rejestr zadań.** Not started.
+Task Delivery Register:
 
-### M-005 - Zgodność Claude Code i Cursor oraz odbiór lokalny
+- Delivery status: complete
+- [M-004-TASK-001](../tasks/M-004-codex-mcp/M-004-TASK-001-authenticated-mcp-reads.md) — chroniony odczyt MCP i cykl życia tokenów; depends on: M-003-TASK-005; status: accepted
+- [M-004-TASK-002](../tasks/M-004-codex-mcp/M-004-TASK-002-directory-bindings.md) — rejestracja urządzeń, lokalne poświadczenie katalogu i odczyt kontekstu powiązania na Zimie; depends on: M-004-TASK-001; status: accepted
+- [M-004-TASK-003](../tasks/M-004-codex-mcp/M-004-TASK-003-controlled-progress-writes.md) — wiarygodne potwierdzenia właściciela i kontrolowane zapisy postępu; depends on: M-004-TASK-002; status: accepted
+- [M-004-TASK-004](../tasks/M-004-codex-mcp/M-004-TASK-004-project-creation-and-source-bindings.md) — utworzenie i powiązanie projektu na polecenie, projekt pochodny oraz odbiór przebiegu Codexa; depends on: M-004-TASK-003; status: accepted
+- [M-004-TASK-005](../tasks/M-004-codex-mcp/M-004-TASK-005-project-links-mcp.md) — linki podczas tworzenia i kontrolowane dodawanie, aktualizacja oraz usuwanie przez MCP (rozszerzenie zatwierdzone przez właściciela po produkcyjnej próbie, AC-024); depends on: M-004-TASK-004; status: accepted
+- Completion rule: każde zadanie w rejestrze zostało zaakceptowane przez `cc-task-verify` i żaden otwarty wpis w delivery log nie blokuje następnego kamienia.
 
-**Cel.** Potwierdzić działanie jednej aplikacji z trzema wskazanymi klientami i zakończyć fazę 1 na Macu.
+> Aktualizacja kolejności wykonania (2026-12-20): właściciel uruchomił już M-006 i M-007, a działający produkcyjny serwer MCP opisano w [zima-production.md](zima-production.md). Pozostałe historyczne bramki fazy lokalnej w planie dokumentują pierwotną kolejność; aktualny przebieg M-005 poniżej korzysta z Zimy i osobnych środowisk testowych.
 
-**Zakres i wynik.** Osobne lokalne konfiguracje Claude Code i Cursor do tego samego MCP, z własnymi poświadczeniami i sprawdzonymi możliwościami. Właściciel wykonuje AC-014 z Codexem na realnym projekcie. Ewidencja odróżnia wyniki poszczególnych klientów od ogólnych testów serwera.
+### M-005 - Jakość rejestracji, odbiór Codexa i Claude Code
 
-**Zależności i przygotowanie.** M-003 i M-004, dostęp do obu klientów i ich lokalnych konfiguracji, oddzielne tokeny testowe, zatwierdzony dostęp do testowego projektu i realny projekt wybrany przez właściciela. Odbiór z produkcyjnego buildu na Macu. Zanim zostanie zapisany pierwszy rzeczywisty wpis, Codex przygotowuje osobną bazę do użytku właściciela, oddzieloną od bazy deweloperskiej i testowej. Sprawdza kopię i odtworzenie na danych próbnych według tej samej procedury i poza katalogiem aktywnej bazy. Baza z rzeczywistymi wpisami jest kopiowana w czasie użytkowania i zawsze przed migracją lub aktualizacją.
+**Cel.** Dopracować dane zapisywane przez agentów po pierwszej produkcyjnej rejestracji projektu i potwierdzić działanie jednej aplikacji z Codexem i Claude Code.
 
-**Ślad wymagań.** AC-007, AC-009–AC-014, AC-020–AC-023. Flow-002–Flow-004, S-004, ADR-003–ADR-005.
+**Zakres i wynik.** Na podstawie uwag właściciela z 2026-12-20 najpierw ujednolicić zasady tworzenia i aktualizowania karty przez MCP, rozszerzyć tworzenie o początkowy plan i kroki, umożliwić agentowi zatwierdzane uzupełnienie opisu, planu i brakujących kroków już istniejącej karty (doprecyzowanie 2026-12-22) oraz dodać usuwanie pojedynczego wpisu historii w panelu. Po próbach Claude Code wprowadzamy pełną rejestrację z historią, daty wydarzeń, grupowe uzupełnianie i krótsze instrukcje (M-005-TASK-007). Właściciel odebrał Claude Code na produkcyjnym MCP na Zimie (DL-080). Właściciel zakończył próby obecnej wersji na rzeczywistym projekcie (DL-082). Kolejna zmiana obejmuje zapisy bez formularza dla aktywnych tokenów w zakresie sekcji 4.1, opcjonalne powiązanie katalogu i log zmian z panelu i MCP. Podgląd logu oraz naprawa identyfikacji woluminu w trybie bound pozostają na później. Ewidencja odróżnia wyniki poszczególnych klientów od ogólnych testów serwera.
 
-**Weryfikacja.** Codex notuje dla każdego klienta wersję, rozpoznany transport, odczyt, uprawniony zapis, ponowienie i ochronę przy odmowie lub braku obsługi potwierdzeń. Właściciel wybiera i powiązuje rzeczywisty katalog, uruchamia świeżą sesję Codexa, sprawdza bieżący stan i następny krok, obserwuje zapis w panelu oraz zleca rejestrację wybranego istniejącego projektu. Standardowo do M-006 przechodzimy po zaakceptowaniu AC-014 i zaliczeniu pełnego uzgodnionego zakresu wszystkich trzech integracji na Macu.
+**Zależności i przygotowanie.** M-003 i M-004 są zaakceptowane. M-006 i M-007 wykonano wcześniej na podstawie decyzji właściciela; działa produkcyjny serwer Zima z MCP i zweryfikowaną kopią (zob. [wdrożenie](zima-production.md)). Nowe zmiany przechodzą odbiór lokalny oraz izolowaną próbę na Zimie, potem aktualizację produkcyjną po sprawdzonej kopii. Konfiguracje klientów wykorzystują docelowe HTTPS i oddzielne poświadczenia. Próby zapisu i odmowy na projekcie testowym są oddzielone od rzeczywistej karty.
 
-**Ścieżka awaryjna.** Jeśli Claude Code lub Cursor nie zaliczy próby, domyślnie usuwamy problem na Macu. W wyjątkowej sytuacji Codex przedstawia właścicielowi działający zakres, brakujące funkcje, powód wcześniejszego wdrożenia i warunek powrotu do pełnego zakresu. Sama nieudana próba nie uruchamia tej ścieżki. Właściciel może osobno zezwolić na wcześniejsze przejście. AC-014 z Codexem oraz warunki bezpieczeństwa danych, dostępu i potwierdzania zapisów pozostają wymagane. Operacje zależne od niezweryfikowanej możliwości klienta pozostają wyłączone.
+**Ślad wymagań.** AC-006–AC-014, AC-020–AC-025, F-003–F-005 w tym rozszerzenia z 2026-12-20 i 2026-12-22, S-003, Flow-002–Flow-004, ADR-003–ADR-005.
 
-**Wskazówka do specyfikacji zadań.** Przyjąć oddzielny dowód zgodności każdego klienta. Jeśli potrzebny jest adapter lub ograniczenie zakresu integracji, wrócić z wynikiem próby do Architekta i właściciela przed zmianą planu wdrożenia.
+**Weryfikacja.** Sprawdzić jeden formularz, kolejność dat wydarzeń, odmowę i ponowienie całej grupy, domyślne limity instrukcji oraz jakość karty rejestrowanej na podstawie istniejącego repozytorium i planu, oddzielne wpisy historii, plan i stan kamieni milowych, zatwierdzone uzupełnienie istniejącej karty oraz usuwanie wpisów wyłącznie w panelu. Codex uwzględnia odbiór Claude Code przez właściciela (DL-080). Dla Codexa notuje wersję, rozpoznany transport, odczyt, uprawniony zapis, ponowienie i ochronę przy odmowie lub braku obsługi potwierdzeń. Pierwotny scenariusz AC-014 (zakres odbioru ograniczony w DL-082). Właściciel wybiera i powiązuje rzeczywisty katalog, uruchamia świeżą sesję Codexa, sprawdza aktualny stan, następny krok i samodzielny zapis postępu w kolejnych rozmowach. Rzeczywista rejestracja `python-sdk` dostarcza uwag do odbioru; ponowna próba następuje po poprawkach bez tworzenia duplikatu tej karty.
 
-**Rejestr zadań.** Not started.
+**Ścieżka w przypadku problemu kompatybilności.** Gdy klient nie zaliczy próby, Codex ustala przyczynę i przedstawia zakres działania, brakujące funkcje oraz ewentualną potrzebę adaptera. Operacje zależne od niezweryfikowanej możliwości klienta pozostają wyłączone. AC-014, bezpieczeństwo danych, dostęp i potwierdzanie zapisów są wymagane.
+
+Task Delivery Register:
+
+- Delivery status: complete
+- [M-005-TASK-001](../tasks/M-005-agent-integration/M-005-TASK-001-project-registration-quality.md) — wspólne instrukcje treści i uzupełnianie planu/kroków przy rejestracji; depends on: M-004-TASK-005; status: accepted
+- [M-005-TASK-006](../tasks/M-005-agent-integration/M-005-TASK-006-existing-project-context.md) — aktualizacja opisu, planu i dodawanie brakujących kroków do istniejącej karty przez MCP (AC-025); depends on: M-005-TASK-001; status: accepted
+- [M-005-TASK-002](../tasks/M-005-agent-integration/M-005-TASK-002-owner-history-deletion.md) — usuwanie pojedynczego wpisu historii z panelu właściciela; depends on: M-005-TASK-006; status: accepted
+- [M-005-TASK-007](../tasks/M-005-agent-integration/M-005-TASK-007-mcp-registration-history.md) — atomowa rejestracja projektu z historią, zbiorcze uzupełnianie historii, daty wydarzeń i skrócenie instrukcji MCP ([decyzje właściciela](../mcp-registration-improvements.md)); depends on: M-005-TASK-002; status: accepted
+- M-005-TASK-003 — konfiguracja i odbiór Claude Code na docelowym MCP; depends on: M-005-TASK-007; status: accepted (DL-080)
+- M-005-TASK-005 — próba na rzeczywistym projekcie zakończona decyzją właściciela po edycji wpisu (DL-082). Właściciel przyjął ograniczony zakres AC-014 dla obecnej wersji; depends on: M-005-TASK-003; status: accepted
+- [M-005-TASK-008](../tasks/M-005-agent-integration/M-005-TASK-008-project-change-log.md) — wspólny log zmian kart z panelu i MCP oraz retencja 30 dni ([decyzje](../mcp-autonomous-writes.md) §4.4 i §6.8–9). Log musi działać przed rozszerzeniem praw zapisu; depends on: M-005-TASK-005; status: accepted
+- [M-005-TASK-009](../tasks/M-005-agent-integration/M-005-TASK-009-project-identity.md) — identyfikacja karty, marker formatu 2, adres panelu, wyszukiwanie repozytorium i sprawdzenie poprzedniej nazwy. Wymaga zapisanego logu; depends on: M-005-TASK-008; status: accepted
+- [M-005-TASK-010](../tasks/M-005-agent-integration/M-005-TASK-010-direct-writes.md) — tryb direct i reguły formularzy, zgodność bound i propose, odbiór sekcji 6 w Codexie i Claude Code po restarcie i w nowych sesjach. Wymaga jednoznacznego wskazania karty; depends on: M-005-TASK-009; status: accepted (DL-090)
+- Completion rule: poprawki zaakceptowane przez `cc-task-verify`, wdrożone na Zimie, odbiór Claude Code i Codexa udokumentowany i próba rzeczywistego projektu przyjęta w zakresie DL-082. M-005-TASK-010 wymaga osobnego odbioru w Codexie i Claude Code. Żadna otwarta implikacja nie blokuje odbioru.
+
+**Plan na później poza główną ścieżką (DL-081).** Właściciel prowadzi projekty w Codexie i Claude Code. Cursor wykonuje zlecone prace programistyczne. Integrację MCP Cursora można podjąć niezależnie po decyzji właściciela. Odbiór M-005 i dalsze etapy mogą zakończyć się wcześniej.
+
+- M-005-TASK-004 — konfiguracja i odbiór Cursora na docelowym MCP z osobnym poświadczeniem i sprawdzeniem potwierdzeń. Wymaga M-005-TASK-007. Status: planned.
 
 ### M-006 - Przygotowanie Zimy i próba odtworzenia
 
@@ -170,7 +201,7 @@ Task Delivery Register:
 
 **Wskazówka do specyfikacji zadań.** Oddzielić przygotowanie obrazu i środowiska od próby odtworzenia. Przygotować instrukcję faktycznego przełączenia dopiero po wyniku próby.
 
-**Rejestr zadań.** Not started.
+**Wynik M-006 (2026-12-18).** Pozytywny odbiór próby na Zimie, bez przekazywania zadań Cursorowi. [Raport prób i kopii](zima-rehearsal.md). Zamiast Compose wykorzystano osobne kontenery i skrypt Docker CLI. Zamiast cron działa timer systemd. Właściciel odłożył drugą kopię poza fizycznym nośnikiem do instalacji dysku zewnętrznego. Zachowano pozostałe kryteria odbioru panelu i odtworzenia.
 
 ### M-007 - Przełączenie rejestru i odbiór na Zimie
 
@@ -186,13 +217,37 @@ Task Delivery Register:
 
 **Wskazówka do specyfikacji zadań.** Przełączenie oddzielić od wcześniejszej próby. Wejście w rzeczywiste dane wymaga ustalonej kopii, dowodu odtworzenia i zgody właściciela na wykonanie migracji.
 
-**Rejestr zadań.** Not started.
+**Wynik M-007 (2026-12-18).** Pozytywny odbiór samodzielnej instancji produkcyjnej. Właściciel wybrał pustą bazę, potwierdził logowanie i działanie po restarcie. [Raport produkcyjny](zima-production.md). Integracje MCP i kopia na drugi fizyczny nośnik pozostają odłożone zgodnie z decyzjami właściciela.
+
+## Rozwój po V1
+
+Główny zakres (M-001–M-007) ukończono 27.12.2026. Poniższe etapy rozwijają działającą aplikację i nie otwierają ponownie jego odbioru. Zachowują numerację `M-`, ponieważ `R-` oznacza w tym workflow etapy poprawek po weryfikacji.
+
+### M-008 - Jakość kart projektów
+
+**Cel.** Karta zapisana przez agenta wystarcza do wznowienia pracy bez otwierania repozytorium.
+
+**Zakres i wynik.** Pełny opis z technologiami, Plan i Kroki oparte na tych samych kamieniach milowych oraz trwała informacja o ukończeniu głównego zakresu. Zasady treści przechodzą z instrukcji serwera do opisów pól, a serwer sprawdza kompletność i zgodność przy rejestracji. Następnie technologie otrzymują osobne pole, a karta zatwierdzony układ v2 (VR-010, VR-011). Na końcu dashboard i lista projektów dostają układ v2 (VR-012–VR-015), który pokazuje treść tych kart w skrócie. [Uzgodnione zasady](../mcp-card-content.md).
+
+**Zależności i przygotowanie.** M-005 i M-007 są zaakceptowane. Pierwsze zadanie nie wymaga migracji, drugie dodaje migrację 014, a trzecie nie zmienia bazy. Właściciel zdecydował 2026-12-27, że drugie zadanie nie czeka na formalny odbiór pierwszego (T1-10).
+
+**Ślad wymagań.** F-002, F-005, AC-004, AC-005, AC-021, AC-025.
+
+**Weryfikacja.** Testy lokalne i rejestracja projektu testowego w nowych sesjach Codexa i Claude Code na tymczasowej bazie, bez podpowiedzi o treści pól. Następnie próba powrotu do poprzedniej wersji na kopii bazy i wdrożenie na Zimie. Na produkcji tylko uzupełnienie istniejącej karty Project Managera za zgodą właściciela i jej odczyt po ID w obu klientach.
+
+Task Delivery Register:
+
+- Delivery status: in-progress
+- [M-008-TASK-001](../tasks/M-008-card-quality/M-008-TASK-001-card-content.md) — definicje pól, krótsza instrukcja serwera oraz kontrola kompletności i zgodności przy rejestracji; depends on: M-005-TASK-010; status: blocked
+- [M-008-TASK-002](../tasks/M-008-card-quality/M-008-TASK-002-card-layout-technologies.md) — nowy układ karty i osobne pole technologii w bazie, panelu i MCP; depends on: M-008-TASK-001; status: accepted (DL-092)
+- [M-008-TASK-003](../tasks/M-008-card-quality/M-008-TASK-003-dashboard-list-layout.md) — nowy układ dashboardu i listy projektów, kolejność według ostatniej zmiany; depends on: M-008-TASK-002; status: draft
+- Completion rule: wszystkie trzy zadania zaakceptowane przez `cc-task-verify`, wdrożone na Zimie i sprawdzone w obu klientach. Karta Project Managera jest uzupełniona według nowych zasad.
 
 ## Dependency Map
 
 - Lokalny start i SQLite z M-001 umożliwiają pierwszy trwały przebieg w M-002. Wczesny dialog MCP z M-001 jest warunkiem chronionego zapisu w M-004.
 - Zapis, odczyt i sesja właściciela z M-002 umożliwiają dalsze widoki i operacje w M-003 oraz początkowy odczyt MCP. M-004 korzysta z ukończonych zachowań M-003 przy końcowej weryfikacji wspólnych zapisów i konfliktów.
-- M-005 łączy działający panel, pełny przebieg Codexa i osobne próby klientów. Ochrona oddzielnego rejestru jest warunkiem próby na rzeczywistym projekcie. Faza 2 standardowo zaczyna się po odbiorze lokalnym i pełnej zgodności trzech klientów. Ewentualny wyjątek wymaga osobnej decyzji właściciela według ścieżki awaryjnej M-005.
+- M-005 łączy działający panel, pełny przebieg Codexa i odbiór Claude Code przez właściciela. Ochrona oddzielnego rejestru jest warunkiem próby na rzeczywistym projekcie. Faza 2 standardowo zaczyna się po odbiorze lokalnym i odbiorze obu klientów. Ewentualny wyjątek wymaga osobnej decyzji właściciela według ścieżki awaryjnej M-005.
 - M-006 dostarcza odtworzenie i gotowość hosta. Dopiero potem właściciel może zatwierdzić przełączenie w M-007.
 
 ```mermaid
@@ -202,9 +257,9 @@ flowchart TD
   Assets["A-001–A-004 i środowisko testów UI"] --> M002
   M002 --> M003["M-003 Pełny panel"]
   M003 --> M004
-  M004 --> M005["M-005 Claude Code, Cursor i odbiór na Macu"]
+  M004 --> M005["M-005 Codex i Claude Code"]
   Data["Oddzielna baza właściciela i sprawdzona kopia"] --> M005
-  M005 -->|AC-014 i zgodność trzech klientów| M006["M-006 Zima i próba odtworzenia"]
+  M005 -->|AC-014 i odbiór obu klientów| M006["M-006 Zima i próba odtworzenia"]
   M005 -. Wyłącznie awaryjnie po osobnej zgodzie właściciela .-> M006
   Zima["Host, dysk, adres i HTTPS"] --> M006
   M006 -->|Dowód odtworzenia i zgoda właściciela| M007["M-007 Przełączenie i odbiór AC-015"]
@@ -218,7 +273,7 @@ flowchart TD
 | Próba → włączenie chronionych operacji | Dialog Codexa z akceptacją i odmową oraz brak mutacji w próbie klienta bez obsługi potwierdzeń | Codex przygotowuje środowisko i dowód. Właściciel odpowiada w faktycznej sesji. |
 | Pierwszy i kolejne widoki → odbiór | E2E, axe i porównanie z właściwym stanem VR, kontrast, fokus, klawiatura i obszary dotyku | Codex dysponuje przeglądarką, axe i wzorcem przed pierwszym zadaniem UI. Właściciel ocenia zgodność w ramach odbioru. |
 | Przed rzeczywistym wpisem na Macu | Oddzielna baza właściciela, sprawdzona procedura kopii i udane odtworzenie danych próbnych | Codex dokumentuje sprawdzenie przed działaniem z realnymi danymi. |
-| Mac → faza 2 | AC-014 i pełna zgodność uzgodnionego zakresu Codexa, Claude Code i Cursor na Macu. Awaryjnie wymagana jest osobna zgoda właściciela na opisane ograniczenie według M-005 | Codex dokumentuje wyniki. Właściciel akceptuje odbiór i podejmuje odrębną decyzję w sytuacji awaryjnej. |
+| Mac → faza 2 | AC-014 i pełna zgodność uzgodnionego zakresu Codexa i Claude Code. Awaryjnie wymagana jest osobna zgoda właściciela na opisane ograniczenie według M-005 | Codex dokumentuje wyniki. Właściciel akceptuje odbiór i podejmuje odrębną decyzję w sytuacji awaryjnej. |
 | Przygotowanie Zimy → odtworzenie docelowe | Próbne odtworzenie na osobnym wolumenie, sprawdzenie ID i nowszych zapisów po próbie odzyskania, wykrycie nieudanej kopii, osiągalność w prywatnym HTTPS | Codex i właściciel Zimy. Właściciel zleca właściwe przełączenie. |
 | Odtworzenie docelowe → dopuszczenie zapisów | Odczyt po restarcie, sprawdzone dane, ID i powiązania oraz zaufany HTTPS. Na docelowej Zimie działa harmonogram kopii, pierwsza kopia poza nośnikiem ma potwierdzoną integralność, a błąd kopii jest sygnalizowany. Mac pozostaje możliwą ścieżką powrotu do czasu zapisu na Zimie | Codex przedstawia dowód. Właściciel podejmuje decyzję o dopuszczeniu rzeczywistych zapisów. |
 | Pierwsze zapisy na Zimie → gotowość | AC-015 po restarcie, sprawdzone kopie, panel i potwierdzony zapis z innego urządzenia | Codex i właściciel. W razie powrotu zachowują aktualny stan Zimy przed odzyskaniem danych. |
@@ -227,12 +282,12 @@ flowchart TD
 
 - Node 26 LTS, npm, Git, SDK MCP i sterownik SQLite trzeba potwierdzić na Macu w M-001, a sterownik i obraz na docelowym Linuxie w M-006. Cursor przygotowuje podstawę build/test, Codex weryfikuje odtwarzalność.
 - Runner Vitest i odizolowane fixtures należą do fundamentu. Codex przygotowuje Playwright, Chromium, axe, podgląd VR i testowe logowanie przed M-002. Mobilne Safari lub telefon jest gotowy do pełnego sprawdzenia M-003.
-- Konta i konfiguracje agentów pozostają lokalne. M-001 wymaga interaktywnego dostępu właściciela do Codexa. M-004 wymaga testowych poświadczeń i katalogów. M-005 wymaga możliwości wykonania lokalnych prób Claude Code i Cursor. Żaden sekret nie trafia do Git.
+- Konta i konfiguracje agentów pozostają lokalne. M-001 wymaga interaktywnego dostępu właściciela do Codexa. M-004 wymaga testowych poświadczeń i katalogów. W M-005 właściciel zapewnia dostęp do Codexa i Claude Code. Żaden sekret nie trafia do Git.
 - Właściciel przygotowuje dostęp do Zimy, HTTPS i urządzenie do odbioru w fazie 2. Konfiguracje wdrożenia, obszar kopii i próba odtwarzania są w M-006. Poświadczenia i prywatne certyfikaty przetwarza się oddzielnie od dokumentacji.
 
 ## Launch Or Release Readiness
 
-Pierwszy rzeczywisty projekt na Macu należy do AC-014 w M-005 i wymaga oddzielnej bazy oraz sprawdzenia odtworzenia przed zapisem. Rozpoczęcie fazy 2 w zwykłym trybie wymaga akceptacji AC-014 i działających trzech integracji w uzgodnionym zakresie. Stałe użycie w sieci lokalnej zaczyna się po próbie odtworzenia, dopuszczeniu zapisów przez właściciela i sprawdzeniu AC-015.
+Pierwszy rzeczywisty projekt na Macu należy do AC-014 w M-005 i wymaga oddzielnej bazy oraz sprawdzenia odtworzenia przed zapisem. Rozpoczęcie fazy 2 w zwykłym trybie wymaga akceptacji AC-014 i działających integracji Codexa i Claude Code w uzgodnionym zakresie. Stałe użycie w sieci lokalnej zaczyna się po próbie odtworzenia, dopuszczeniu zapisów przez właściciela i sprawdzeniu AC-015.
 
 ## Risks And Sequencing Tradeoffs
 

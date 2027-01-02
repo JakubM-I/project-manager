@@ -3,12 +3,15 @@ import type { SqliteDatabase } from '../db/database.js';
 import {
   emptyStepSummary,
   initialStepVersion,
+  restoreStepView,
   summarizeSteps,
   type ProjectStepCommandEffect,
+  type ProjectStepSnapshot,
   type ProjectStepSummary,
   type ProjectStepVersion,
   type ProjectStepView,
   type StepState,
+  type StoredProjectStepView,
 } from './step.js';
 import {
   ADD_STEP_OPERATION,
@@ -20,6 +23,14 @@ import {
   type StepStateCommand,
   type StepTextCommand,
 } from './step-request.js';
+import type { HistoryActor } from './history.js';
+import {
+  changeActorOf,
+  logAddition,
+  logUpdate,
+  readStepLogState,
+  readStepOrderIds,
+} from './change-log.js';
 
 interface StepRow {
   id: string;
@@ -32,8 +43,16 @@ interface StepRow {
   created_by: string;
   updated_at: string | null;
   updated_by: string | null;
+  updated_by_type: string | null;
+  updated_by_name: string | null;
+  started_at: string | null;
+  started_by: string | null;
+  started_by_type: string | null;
+  started_by_name: string | null;
   done_at: string | null;
   done_by: string | null;
+  done_by_type: string | null;
+  done_by_name: string | null;
 }
 
 interface StepOrderRow {
@@ -54,7 +73,9 @@ interface ProjectIdRow {
 
 const SELECT_STEPS_SQL = `
   SELECT id, project_id, position, text, state, version, created_at, created_by,
-         updated_at, updated_by, done_at, done_by
+         updated_at, updated_by, updated_by_type, updated_by_name,
+         started_at, started_by, started_by_type, started_by_name,
+         done_at, done_by, done_by_type, done_by_name
   FROM project_step
   WHERE project_id = ?
   ORDER BY position ASC
@@ -62,14 +83,18 @@ const SELECT_STEPS_SQL = `
 
 const SELECT_STEP_SQL = `
   SELECT id, project_id, position, text, state, version, created_at, created_by,
-         updated_at, updated_by, done_at, done_by
+         updated_at, updated_by, updated_by_type, updated_by_name,
+         started_at, started_by, started_by_type, started_by_name,
+         done_at, done_by, done_by_type, done_by_name
   FROM project_step
   WHERE project_id = ? AND id = ?
 `;
 
 const SELECT_ALL_STEPS_SQL = `
   SELECT id, project_id, position, text, state, version, created_at, created_by,
-         updated_at, updated_by, done_at, done_by
+         updated_at, updated_by, updated_by_type, updated_by_name,
+         started_at, started_by, started_by_type, started_by_name,
+         done_at, done_by, done_by_type, done_by_name
   FROM project_step
   ORDER BY project_id ASC, position ASC
 `;
@@ -88,15 +113,32 @@ const INSERT_STEP_SQL = `
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
+/**
+ * One milestone a create writes before any step command exists.
+ *
+ * The initial insert names every column a done step needs, including the stored
+ * author type and client name, so a milestone the owner accepted as done carries
+ * the same confirmed-execution metadata a later completion would have written.
+ */
+const INSERT_INITIAL_STEP_SQL = `
+  INSERT INTO project_step
+    (id, project_id, position, text, state, version, created_at, created_by,
+     updated_at, updated_by, updated_by_type, updated_by_name,
+     done_at, done_by, done_by_type, done_by_name)
+  VALUES (?, ?, ?, ?, ?, 0, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?)
+`;
+
 const UPDATE_STEP_TEXT_SQL = `
   UPDATE project_step
-  SET text = ?, version = ?, updated_at = ?, updated_by = ?
+  SET text = ?, version = ?, updated_at = ?, updated_by = ?, updated_by_type = ?, updated_by_name = ?
   WHERE project_id = ? AND id = ?
 `;
 
 const UPDATE_STEP_STATE_SQL = `
   UPDATE project_step
-  SET state = ?, version = ?, updated_at = ?, updated_by = ?, done_at = ?, done_by = ?
+  SET state = ?, version = ?, updated_at = ?, updated_by = ?, updated_by_type = ?, updated_by_name = ?,
+      started_at = ?, started_by = ?, started_by_type = ?, started_by_name = ?,
+      done_at = ?, done_by = ?, done_by_type = ?, done_by_name = ?
   WHERE project_id = ? AND id = ?
 `;
 
@@ -198,7 +240,11 @@ function isVersion(value: unknown): value is ProjectStepVersion {
   );
 }
 
-function isStepView(value: unknown): value is ProjectStepView {
+function isAuthorType(value: unknown): value is 'owner' | 'agent' | null {
+  return value === null || value === 'owner' || value === 'agent';
+}
+
+function isStepView(value: unknown): value is StoredProjectStepView {
   if (!isPlainObject(value)) {
     return false;
   }
@@ -214,6 +260,11 @@ function isStepView(value: unknown): value is ProjectStepView {
     typeof value['createdBy'] === 'string' &&
     isOptionalString(value['updatedAt']) &&
     isOptionalString(value['updatedBy']) &&
+    // Results stored before migration 015 carry no start at all.
+    isOptionalString(value['startedAt'] ?? null) &&
+    isOptionalString(value['startedBy'] ?? null) &&
+    isAuthorType(value['startedByType'] ?? null) &&
+    isOptionalString(value['startedByName'] ?? null) &&
     isOptionalString(value['doneAt']) &&
     isOptionalString(value['doneBy'])
   );
@@ -246,7 +297,7 @@ function readStepSnapshot(snapshot: string): StoredStepResult {
     if (!isStepView(step) || !isVersion(effect['orderVersion'])) {
       throw new Error('The stored step effect does not match the step shape.');
     }
-    return { projectId, effect: { kind: 'step', step, orderVersion: effect['orderVersion'] } };
+    return { projectId, effect: { kind: 'step', step: restoreStepView(step), orderVersion: effect['orderVersion'] } };
   }
   if (effect['kind'] === 'order') {
     const stepIds = effect['stepIds'];
@@ -264,6 +315,10 @@ function readStepSnapshot(snapshot: string): StoredStepResult {
   throw new Error('The stored step effect names an unknown kind.');
 }
 
+function authorTypeOf(value: string | null): 'owner' | 'agent' | null {
+  return value === 'owner' || value === 'agent' ? value : null;
+}
+
 /** The schema restricts the state to the two stored values. */
 function toStepView(row: StepRow): ProjectStepView {
   return {
@@ -275,8 +330,16 @@ function toStepView(row: StepRow): ProjectStepView {
     createdBy: row.created_by,
     updatedAt: row.updated_at,
     updatedBy: row.updated_by,
+    updatedByType: authorTypeOf(row.updated_by_type),
+    updatedByName: row.updated_by_name,
+    startedAt: row.started_at,
+    startedBy: row.started_by,
+    startedByType: authorTypeOf(row.started_by_type),
+    startedByName: row.started_by_name,
     doneAt: row.done_at,
     doneBy: row.done_by,
+    doneByType: authorTypeOf(row.done_by_type),
+    doneByName: row.done_by_name,
   };
 }
 
@@ -284,6 +347,18 @@ function toStepView(row: StepRow): ProjectStepView {
 export function readSteps(database: SqliteDatabase, projectId: string): ProjectStepView[] {
   const rows = database.prepare(SELECT_STEPS_SQL).all(projectId) as StepRow[];
   return rows.map(toStepView);
+}
+
+/** Every stored step grouped by project, each group in its confirmed order. */
+export function readStepsByProject(database: SqliteDatabase): Map<string, ProjectStepView[]> {
+  const rows = database.prepare(SELECT_ALL_STEPS_SQL).all() as StepRow[];
+  const grouped = new Map<string, ProjectStepView[]>();
+  for (const row of rows) {
+    const steps = grouped.get(row.project_id) ?? [];
+    steps.push(toStepView(row));
+    grouped.set(row.project_id, steps);
+  }
+  return grouped;
 }
 
 /**
@@ -294,15 +369,8 @@ export function readSteps(database: SqliteDatabase, projectId: string): ProjectS
  * summary.
  */
 export function readStepSummaries(database: SqliteDatabase): Map<string, ProjectStepSummary> {
-  const rows = database.prepare(SELECT_ALL_STEPS_SQL).all() as StepRow[];
-  const grouped = new Map<string, { id: string; text: string; state: StepState }[]>();
-  for (const row of rows) {
-    const steps = grouped.get(row.project_id) ?? [];
-    steps.push({ id: row.id, text: row.text, state: row.state as StepState });
-    grouped.set(row.project_id, steps);
-  }
   const summaries = new Map<string, ProjectStepSummary>();
-  for (const [projectId, steps] of grouped) {
+  for (const [projectId, steps] of readStepsByProject(database)) {
     summaries.set(projectId, summarizeSteps(steps));
   }
   return summaries;
@@ -332,6 +400,128 @@ export function initializeStepOrder(database: SqliteDatabase, projectId: string)
 export function readStepSummary(database: SqliteDatabase, projectId: string): ProjectStepSummary {
   const steps = readSteps(database, projectId);
   return steps.length === 0 ? emptyStepSummary() : summarizeSteps(steps);
+}
+
+/**
+ * One milestone a create writes together with its card.
+ *
+ * It names only what the accepted proposal said — the text and the state — and
+ * leaves the id, the position, the version and the metadata to the insert, which
+ * is the only place those are produced.
+ */
+export interface InitialStep {
+  readonly text: string;
+  readonly state: StepState;
+}
+
+/**
+ * Writes the milestones of a new card inside the create's own transaction.
+ *
+ * Each one gets a new stable id and its position from the list order, starts at
+ * version 0 with no later change, and records the stored creation author and
+ * time. A done milestone also records that author and time as the confirmed
+ * execution: the state was part of the accepted create, so no separate completion
+ * command is needed and the step never claims an execution it does not have.
+ *
+ * The caller runs this inside the create transaction, so a failure anywhere
+ * leaves neither the card nor a single milestone behind. The stored rows are read
+ * back through the same reader the card uses, which is what the create stores in
+ * its immutable result.
+ */
+export function insertInitialSteps(
+  database: SqliteDatabase,
+  projectId: string,
+  steps: readonly InitialStep[],
+  createdAt: string,
+  author: HistoryActor | undefined,
+  fallbackAuthorId: string,
+): ProjectStepSnapshot[] {
+  if (steps.length === 0) {
+    return [];
+  }
+  const createdBy = author?.id ?? fallbackAuthorId;
+  const createdByType = author?.type ?? (createdBy === 'owner' ? 'owner' : null);
+  const createdByName = author?.type === 'agent' ? author.name : null;
+  const insert = database.prepare(INSERT_INITIAL_STEP_SQL);
+  steps.forEach((step, position) => {
+    const done = step.state === 'done';
+    insert.run(
+      randomUUID(),
+      projectId,
+      position,
+      step.text,
+      step.state,
+      createdAt,
+      createdBy,
+      done ? createdAt : null,
+      done ? createdBy : null,
+      done ? createdByType : null,
+      done ? createdByName : null,
+    );
+  });
+  return readSteps(database, projectId).map((step) => ({
+    id: step.id,
+    text: step.text,
+    state: step.state,
+  }));
+}
+
+/**
+ * Appends an accepted group of milestones to an existing card.
+ *
+ * Each new step gets a stable id, the next position after the current list,
+ * version 0 and the stored author and time. A done milestone also records that
+ * author and time as its confirmed execution. Existing steps keep their id,
+ * text, position, state, version and metadata. The order version advances once
+ * for the whole group. The caller runs this inside the update transaction.
+ */
+export function appendAcceptedSteps(
+  database: SqliteDatabase,
+  projectId: string,
+  steps: readonly InitialStep[],
+  createdAt: string,
+  author: HistoryActor,
+): { readonly appended: ProjectStepView[]; readonly orderVersion: ProjectStepVersion } {
+  if (steps.length === 0) {
+    return { appended: [], orderVersion: readStepVersion(database, projectId) };
+  }
+
+  const positions = database.prepare(SELECT_STEP_POSITIONS_SQL).all(projectId) as {
+    id: string;
+    position: number;
+  }[];
+  const start =
+    positions.length === 0 ? 0 : (positions[positions.length - 1] as { position: number }).position + 1;
+  const insert = database.prepare(INSERT_INITIAL_STEP_SQL);
+  steps.forEach((step, offset) => {
+    const done = step.state === 'done';
+    insert.run(
+      randomUUID(),
+      projectId,
+      start + offset,
+      step.text,
+      step.state,
+      createdAt,
+      author.id,
+      done ? createdAt : null,
+      done ? author.id : null,
+      done ? author.type : null,
+      done ? (author.type === 'agent' ? author.name : null) : null,
+    );
+  });
+
+  const current = readStepVersion(database, projectId);
+  const orderVersion: ProjectStepVersion = {
+    version: current.version + 1,
+    updatedAt: createdAt,
+    updatedBy: author.id,
+  };
+  database
+    .prepare(UPSERT_STEP_ORDER_SQL)
+    .run(projectId, orderVersion.version, orderVersion.updatedAt, orderVersion.updatedBy);
+
+  const stored = readSteps(database, projectId);
+  return { appended: stored.slice(stored.length - steps.length), orderVersion };
 }
 
 /**
@@ -368,7 +558,9 @@ export class ProjectStepRepository {
     projectId: string,
     command: AddStepCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, ADD_STEP_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -390,6 +582,22 @@ export class ProjectStepRepository {
         .prepare(INSERT_STEP_SQL)
         .run(stepId, projectId, position, command.text, 'open', 0, now, ownerId, null, null, null, null);
       this.writeOrderVersion(projectId, now, ownerId);
+      const stored = readStepLogState(this.database, projectId, stepId);
+      if (stored === undefined) {
+        throw new Error('The step disappeared inside its own write transaction.');
+      }
+      logAddition(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: ADD_STEP_OPERATION,
+        },
+        'step',
+        stepId,
+        stored,
+      );
       const effect = this.stepEffect(projectId, stepId);
       this.registerCommand(ownerId, ADD_STEP_OPERATION, idempotencyKey, projectId, fingerprint, effect, now);
 
@@ -408,7 +616,9 @@ export class ProjectStepRepository {
     stepId: string,
     command: StepTextCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, STEP_TEXT_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -420,10 +630,28 @@ export class ProjectStepRepository {
         return refused;
       }
 
+      const before = readStepLogState(this.database, projectId, stepId);
       const now = new Date(nowMs).toISOString();
       this.database
         .prepare(UPDATE_STEP_TEXT_SQL)
-        .run(command.text, command.expectedVersion + 1, now, ownerId, projectId, stepId);
+        .run(command.text, command.expectedVersion + 1, now, ownerId, 'owner', null, projectId, stepId);
+      const after = readStepLogState(this.database, projectId, stepId);
+      if (before === undefined || after === undefined) {
+        throw new Error('The step disappeared inside its own write transaction.');
+      }
+      logUpdate(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: STEP_TEXT_OPERATION,
+        },
+        'step',
+        stepId,
+        { text: before.text },
+        { text: after.text },
+      );
       const effect = this.stepEffect(projectId, stepId);
       this.registerCommand(ownerId, STEP_TEXT_OPERATION, idempotencyKey, projectId, fingerprint, effect, now);
 
@@ -436,11 +664,21 @@ export class ProjectStepRepository {
   /**
    * Sets one step to the state the command names.
    *
-   * A done step records the session's owner and the UTC time of this write; a
-   * reopened step clears both, so an open step can never claim an execution it no
-   * longer has. Because the command is versioned, a completion read before a
+   * A started step stays open and records the writer and the UTC time of this
+   * write as its start, clearing any execution. A done step records them as its
+   * execution and keeps the start it had. A reopened step clears both, so it can
+   * never claim a start or an execution it no longer has. Because the command is versioned, a completion read before a
    * reopen conflicts even when the step is open again.
    */
+  /** The stored fingerprint of one state command, or `undefined` when the key is unused. */
+  findStateCommand(
+    ownerId: string,
+    idempotencyKey: string,
+  ): { readonly fingerprint: string } | undefined {
+    const existing = this.readCommand(ownerId, STEP_STATE_OPERATION, idempotencyKey);
+    return existing === undefined ? undefined : { fingerprint: existing.request_fingerprint };
+  }
+
   setStepState(
     ownerId: string,
     idempotencyKey: string,
@@ -449,7 +687,9 @@ export class ProjectStepRepository {
     stepId: string,
     command: StepStateCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, STEP_STATE_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -461,20 +701,44 @@ export class ProjectStepRepository {
         return refused;
       }
 
+      const before = this.readStep(projectId, stepId);
       const now = new Date(nowMs).toISOString();
       const done = command.state === 'done';
+      const started = command.state === 'in_progress';
       this.database
         .prepare(UPDATE_STEP_STATE_SQL)
         .run(
-          command.state,
+          done ? 'done' : 'open',
           command.expectedVersion + 1,
           now,
-          ownerId,
+          writer.id,
+          writer.type,
+          writer.name,
+          started ? now : done ? before.startedAt : null,
+          started ? writer.id : done ? before.startedBy : null,
+          started ? writer.type : done ? before.startedByType : null,
+          started ? writer.name : done ? before.startedByName : null,
           done ? now : null,
-          done ? ownerId : null,
+          done ? writer.id : null,
+          done ? writer.type : null,
+          done ? writer.name : null,
           projectId,
           stepId,
         );
+      const after = this.readStep(projectId, stepId);
+      logUpdate(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: STEP_STATE_OPERATION,
+        },
+        'step',
+        stepId,
+        { state: before.state, startedAt: before.startedAt },
+        { state: after.state, startedAt: after.startedAt },
+      );
       const effect = this.stepEffect(projectId, stepId);
       this.registerCommand(ownerId, STEP_STATE_OPERATION, idempotencyKey, projectId, fingerprint, effect, now);
 
@@ -499,7 +763,9 @@ export class ProjectStepRepository {
     projectId: string,
     command: StepOrderCommand,
     nowMs: number,
+    actor?: HistoryActor,
   ): StepCommandOutcome {
+    const writer: HistoryActor = actor ?? { type: 'owner', id: ownerId, name: null, source: 'panel' };
     const apply = this.database.transaction((): StepCommandOutcome => {
       const existing = this.readCommand(ownerId, STEP_ORDER_OPERATION, idempotencyKey);
       if (existing !== undefined) {
@@ -514,6 +780,7 @@ export class ProjectStepRepository {
         id: string;
         position: number;
       }[];
+      const beforeIds = stored.map((row) => row.id);
       const currentVersion = readStepVersion(this.database, projectId);
       if (currentVersion.version !== command.expectedVersion) {
         return {
@@ -545,6 +812,20 @@ export class ProjectStepRepository {
 
       const now = new Date(nowMs).toISOString();
       const orderVersion = this.writeOrderVersion(projectId, now, ownerId);
+      const afterIds = readStepOrderIds(this.database, projectId);
+      logUpdate(
+        this.database,
+        {
+          projectId,
+          recordedAtMs: nowMs,
+          actor: changeActorOf(writer),
+          operation: STEP_ORDER_OPERATION,
+        },
+        'step_order',
+        projectId,
+        { stepIds: beforeIds },
+        { stepIds: afterIds },
+      );
       const effect: ProjectStepCommandEffect = {
         kind: 'order',
         stepIds: [...command.stepIds],
@@ -648,11 +929,20 @@ export class ProjectStepRepository {
    * even after the step has changed again.
    */
   private stepEffect(projectId: string, stepId: string): ProjectStepCommandEffect {
+    return {
+      kind: 'step',
+      step: this.readStep(projectId, stepId),
+      orderVersion: readStepVersion(this.database, projectId),
+    };
+  }
+
+  /** Reads one step the running command has already found. */
+  private readStep(projectId: string, stepId: string): ProjectStepView {
     const row = this.database.prepare(SELECT_STEP_SQL).get(projectId, stepId) as StepRow | undefined;
     if (row === undefined) {
       throw new Error('The step disappeared inside its own write transaction.');
     }
-    return { kind: 'step', step: toStepView(row), orderVersion: readStepVersion(this.database, projectId) };
+    return toStepView(row);
   }
 
   /** Writes the next order version, naming the writer and the UTC time. */

@@ -16,7 +16,7 @@ const FIELD_LABELS: Record<ProjectField, string> = {
   description: 'opis',
   currentState: 'bieżący stan',
   plan: 'plan',
-  details: 'szczegóły i linki',
+  details: 'technologie i szczegóły',
   status: 'status',
 };
 
@@ -80,6 +80,10 @@ export function changeText(change: ProjectChange): string {
       return change.stepText === null
         ? 'Zmieniono treść kroku'
         : `Zmieniono krok „${shorten(change.stepText, 80)}”`;
+    case 'stepStarted':
+      return change.stepText === null
+        ? 'Rozpoczęto krok'
+        : `Rozpoczęto krok „${shorten(change.stepText, 80)}”`;
     case 'stepDone':
       return change.stepText === null
         ? 'Oznaczono krok jako wykonany'

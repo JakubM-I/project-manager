@@ -30,7 +30,7 @@ export function useSession(): SessionControls {
 /**
  * Only panel addresses are worth returning to after a login.
  *
- * The dashboard (`/`), the list and any card address are the panel's own views; a
+ * The dashboard (`/`), the list, the tasks and any card address are the panel's own views; a
  * refresh or a direct entry into any of them therefore lands on the same view once
  * the owner signs in again.
  */
@@ -39,5 +39,5 @@ export function protectedAddress(path: string): string | null {
   if (pathname === '/' || pathname === '') {
     return '/';
   }
-  return pathname === '/projects' || (pathname ?? '').startsWith('/projects/') ? path : null;
+  return pathname === '/tasks' || pathname === '/projects' || (pathname ?? '').startsWith('/projects/') ? path : null;
 }

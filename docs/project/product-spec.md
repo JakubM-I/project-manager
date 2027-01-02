@@ -4,7 +4,7 @@ version: 1
 status: ready-for-design-and-architecture
 stage: product-functional-spec
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-27
 sources:
   - docs/project/brief.md
 related:
@@ -40,7 +40,7 @@ Właściciel prowadzi równolegle kilka tematów i planuje kolejne. Wartość re
 
 - Dashboard z projektami w toku i niedawną aktywnością, pełna lista z wyszukiwaniem i filtrem statusu oraz karta projektu.
 - Opis, bieżący stan, szczegóły i odnośniki, opcjonalny plan i kroki oraz historia aktualizacji.
-- Odczyt i zapis przez lokalny MCP zgodnie z zasadami dla agenta, w tym rejestracja projektu na polecenie właściciela.
+- Odczyt i zapis przez lokalny MCP zgodnie z zasadami dla agenta, w tym rejestracja projektu na polecenie właściciela oraz uzupełnianie jego linków (decyzja właściciela 2026-12-20).
 - Próba panelu i MCP na Macu, a następnie stałe uruchomienie na Zimie z zachowaniem wpisów rejestru, ich historii oraz ID używanych w dotychczasowych powiązaniach.
 
 ### Out Of Scope
@@ -62,11 +62,23 @@ Rejestr do znalezienia projektu po nazwie lub statusie i przejścia do jego kart
 
 Wspólne miejsce do opisania celu i bieżącego stanu, sprawdzenia kolejnego kroku, śledzenia opcjonalnego planu oraz przejrzenia historii. Właściciel może uzupełnić dane samodzielnie.
 
+### Zmiany danych i samodzielna praca agentów (decyzje 2026-12-27)
+
+[Decyzje właściciela](../mcp-autonomous-writes.md) wyznaczają docelowe zasady MCP i mają pierwszeństwo przed wcześniejszym wymogiem wiązania katalogu. Po wdrożeniu każdy aktywny token pozwoli dopisywać postęp w zakresie sekcji 4.1. Agent ustala kartę na podstawie pliku projektu i sprawdza zgodność danych. Właściciel akceptuje ryzyko odziedziczenia ID przez kopię. Powiązanie pozostaje opcjonalne.
+
+Właściciel może ustalić, kto i kiedy zmienił dane, dzięki osobnemu logowi technicznemu. Serwer przechowuje go przez 30 dni od zapisu i codziennie usuwa starsze pozycje. Historia postępu pozostaje na karcie. Pierwszy etap obejmuje zapis logu. Podgląd i ewentualne przywracanie wartości przewidziano do oceny przy pracach nad panelem.
+
 ### MCP
 
 Każdy projekt w rejestrze ma stałe, unikalne ID. Przy powiązaniu projektu z katalogiem roboczym zapisuje się tam ID odpowiedniego wpisu. Agent odczytuje je w kolejnych sesjach i używa go do pobrania kontekstu oraz zapisania postępu. Projekt bez katalogu roboczego właściciel może wskazać w bieżącej sesji. Gdy kopia katalogu jest podstawą nowego projektu, zapisane w niej ID identyfikuje projekt źródłowy. Nowa karta powstaje na polecenie właściciela, ma własne ID i odwołanie do karty źródłowej.
 
 Każdy powiązany katalog wskazuje jedną kartę. Właściciel może jawnie powiązać tę samą kartę z kilkoma katalogami, również na różnych urządzeniach. Każde powiązanie ustanawia osobno.
+
+Po pierwszej próbie produkcyjnego tworzenia właściciel zatwierdził rozszerzenie V1 o linki. Agent może dołączyć linki do propozycji nowej karty (np. repozytorium), dodawać kolejne podczas pracy nad zweryfikowanym projektem i na polecenie właściciela aktualizować lub usuwać zapisane odnośniki. Obowiązują zasady statusu, potwierdzeń i konfliktów z F-005.
+
+Po rejestracji istniejącego projektu `python-sdk` właściciel rozszerzył wymagania dotyczące jakości karty (2026-12-20). Opis ma być podzielony na akapity, bieżący stan ma być krótki i uporządkowany, a kolejne prace mają wynikać z planu i kroków. Przy rejestracji agent korzysta z istniejącego planu wdrożeniowego, uzupełnia plan i listę głównych kamieni milowych wraz z potwierdzonym stanem wykonania, dodaje adres repozytorium do linków oraz odtwarza historię jako odrębne wpisy o istotnych zdarzeniach. Właściciel może usunąć pojedynczy wpis historii w panelu. Usuwanie historii przez MCP jest niedostępne.
+
+Po wdrożeniu korekty rejestracji właściciel doprecyzował 2026-12-22, że te same dane muszą dać się uzupełnić również w już zarejestrowanej karcie. Na wyraźne polecenie aktualizacji agent może zaproponować poprawiony opis, aktualny plan oraz brakujące kamienie milowe ze stanem wykonania. Właściciel potwierdza jedną konkretną propozycję zmiany; karta zachowuje swoje ID i dotychczasowe kroki, historię oraz pozostałe dane. Rutynowy zapis postępu korzysta z istniejących uprawnień.
 
 ## Product Lifecycle
 

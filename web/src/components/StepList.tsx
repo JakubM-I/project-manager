@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertTriangle, Check, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
 import type { ProjectCardView, ProjectStepView } from '../api';
 import { formatUpdatedAt } from '../format';
-import { OwnerTag } from './OwnerTag';
+import { StoredAuthorTag } from './StoredAuthorTag';
+import { foldedStepCount, moveNeedsUnfolding } from './stepCollapse';
 import { STEP_TEXT_MAX_CHARACTERS, countCharacters } from './stepEditing';
 import type { StepEditing, StepEditPhase } from './useStepEditing';
 
@@ -11,9 +12,8 @@ import type { StepEditing, StepEditPhase } from './useStepEditing';
  *
  * Rows keep the approved order: grip, checkbox, number, text, the "Następny"
  * marker, the author of a done step and the "…" menu. Dragging is an alternative
- * to the menu's "Przenieś wyżej/niżej", never the only way to reorder, and the
- * add field below the list is the same action the resume panel's button
- * activates.
+ * to the menu's "Przenieś wyżej/niżej", never the only way to reorder. A longer
+ * run of completed steps before the next one folds into a single row.
  */
 
 /** The drag state one row publishes to the list while a drag is in progress. */
@@ -301,7 +301,14 @@ function StepRowEditor({
           <div className="pm-step__conflict-card">
             <p className="pm-step__conflict-label">
               <span>Nowsza wersja</span>
-              {step.updatedBy !== null && <OwnerTag compact authorId={step.updatedBy} />}
+              {step.updatedBy !== null && (
+                <StoredAuthorTag
+                  compact
+                  id={step.updatedBy}
+                  type={step.updatedByType}
+                  name={step.updatedByName}
+                />
+              )}
               {serverTime !== null && (
                 <time dateTime={step.updatedAt ?? undefined}>{serverTime}</time>
               )}
@@ -407,7 +414,6 @@ function StepRowEditor({
 export interface StepListProps {
   readonly card: ProjectCardView;
   readonly editing: StepEditing;
-  readonly addFieldRef?: RefObject<HTMLInputElement | null>;
 }
 
 /**
@@ -418,12 +424,17 @@ export interface StepListProps {
  * a keyboard path: the checkbox, the menu's move items and the drag handle's
  * menu alternative all reach the same command.
  */
-export function StepList({ card, editing, addFieldRef }: StepListProps) {
+export function StepList({ card, editing }: StepListProps) {
   const [drag, setDrag] = useState<DragState | null>(null);
   /** Each row's element, so an editor returns focus to the row it belonged to. */
   const rows = useRef(new Map<string, HTMLLIElement>());
   const openEditorStep = editing.edit?.stepId ?? null;
   const previouslyOpen = useRef<string | null>(null);
+  /** Whether the owner unfolded the completed steps; it lasts as long as the card. */
+  const [unfolded, setUnfolded] = useState(false);
+  const foldRef = useRef<HTMLButtonElement | null>(null);
+  /** The row the owner last worked in, so focus survives that row folding away. */
+  const activeRow = useRef<string | null>(null);
 
   useEffect(() => {
     const previous = previouslyOpen.current;
@@ -432,7 +443,9 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
     // which every row always has — so a keyboard never drops to the top of the
     // document after saving or cancelling.
     if (previous !== null && openEditorStep === null) {
-      rows.current.get(previous)?.querySelector<HTMLButtonElement>('.pm-step__checkbox')?.focus();
+      // The row of a completed step may have folded away together with the editor.
+      const row = rows.current.get(previous);
+      (row?.querySelector<HTMLButtonElement>('.pm-step__checkbox') ?? foldRef.current)?.focus();
     }
   }, [openEditorStep]);
 
@@ -455,17 +468,57 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
 
   const nextId = card.steps.nextStep?.id ?? null;
   const done = card.steps.done;
+  const allDone = card.steps.total > 0 && done === card.steps.total;
+
+  const folded = foldedStepCount(steps);
+  // A row with an open editor or an unread notice stays, or its content would
+  // vanish without the owner deciding anything about it.
+  const isHidden = (step: ProjectStepView, index: number): boolean =>
+    index < folded &&
+    !unfolded &&
+    editing.edit?.stepId !== step.id &&
+    (editing.rowNotices[step.id] ?? null) === null;
+  const hiddenKey = steps
+    .filter(isHidden)
+    .map((step) => step.id)
+    .join(' ');
+
+  // Completing a step can fold its own row. Focus then goes to the next open
+  // step, or to the folded row when nothing is open, but only when it was really
+  // lost: an owner who already moved on keeps their place.
+  useEffect(() => {
+    const active = activeRow.current;
+    if (active === null || !hiddenKey.split(' ').includes(active)) {
+      return;
+    }
+    activeRow.current = null;
+    if (document.activeElement !== null && document.activeElement !== document.body) {
+      return;
+    }
+    const next = nextId === null ? undefined : rows.current.get(nextId);
+    (next?.querySelector<HTMLButtonElement>('.pm-step__checkbox') ?? foldRef.current)?.focus();
+  }, [hiddenKey, nextId]);
+
+  /** Unfolds first when the moved step would otherwise disappear from view. */
+  const beforeMove = (stepId: string, to: number): void => {
+    if (moveNeedsUnfolding(steps, steps.findIndex((step) => step.id === stepId), to)) {
+      setUnfolded(true);
+    }
+  };
 
   return (
     <div className="pm-steps">
-      <h2 id="steps-h" className="pm-section__title">
-        Kroki
-        {card.steps.total > 0 && (
-          <span className="pm-num pm-steps__count">
-            {done}/{card.steps.total}
-          </span>
-        )}
-      </h2>
+      <div className="pm-work__head">
+        <h2 id="steps-h" className="pm-section__title">
+          Kroki
+          {card.steps.total > 0 && (
+            <span className="pm-num pm-steps__count">
+              {done}/{card.steps.total}
+            </span>
+          )}
+          {allDone && <span className="pm-steps__all-done"> · wszystkie wykonane</span>}
+        </h2>
+      </div>
 
       {editing.orderNotice !== null && (
         <div
@@ -491,9 +544,33 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
       )}
 
       <div className={card.steps.total > 0 ? 'pm-card pm-steps__box' : 'pm-card pm-steps__box pm-steps__box--empty'}>
+        {folded > 0 && (
+          <button
+            ref={foldRef}
+            type="button"
+            className="pm-steps__fold pm-focus"
+            aria-expanded={unfolded}
+            onClick={() => setUnfolded((value) => !value)}
+            onDragOver={() => {
+              // A dragged step can only be dropped on a row that is on screen.
+              if (drag !== null) {
+                setUnfolded(true);
+              }
+            }}
+          >
+            <span className="pm-steps__fold-icon" aria-hidden="true">
+              <Check size={16} strokeWidth={2.5} />
+            </span>
+            <span className="pm-steps__fold-label">Wykonane kroki: {folded}</span>
+            <span className="pm-steps__fold-action">{unfolded ? 'Ukryj' : 'Pokaż'}</span>
+          </button>
+        )}
         {card.steps.total > 0 && (
           <ol className="pm-steps__list">
             {steps.map((step, index) => {
+              if (isHidden(step, index)) {
+                return null;
+              }
               const isNext = step.id === nextId;
               const busy = editing.isSaving(step.id);
               const notice = editing.rowNotices[step.id] ?? null;
@@ -519,6 +596,9 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
                   ]
                     .filter((name) => name.length > 0)
                     .join(' ')}
+                  onFocus={() => {
+                    activeRow.current = step.id;
+                  }}
                   onDragOver={(event) => {
                     if (drag === null) {
                       return;
@@ -535,6 +615,7 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
                       return;
                     }
                     event.preventDefault();
+                    beforeMove(drag.stepId, index);
                     editing.dropStep(drag.stepId, index);
                     setDrag(null);
                   }}
@@ -557,7 +638,11 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
                       step={step}
                       checked={step.state === 'done'}
                       disabled={busy}
-                      onToggle={() => editing.toggleState(step)}
+                      onToggle={() => {
+                        // Not every browser focuses a clicked button.
+                        activeRow.current = step.id;
+                        editing.toggleState(step);
+                      }}
                     />
                     {!isEditing && <span className="pm-step__index pm-num">{index + 1}.</span>}
                     {isEditing ? (
@@ -577,7 +662,12 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
                     {isNext && !isEditing && <span className="pm-step__badge">Następny</span>}
                     {step.state === 'done' && step.doneBy !== null && !isEditing && (
                       <span className="pm-step__author">
-                        <OwnerTag compact authorId={step.doneBy} />
+                        <StoredAuthorTag
+                          compact
+                          id={step.doneBy}
+                          type={step.doneByType}
+                          name={step.doneByName}
+                        />
                       </span>
                     )}
                     {!isEditing && (
@@ -587,7 +677,10 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
                         canDown={editing.canMoveStep(step.id, 1)}
                         busy={busy}
                         onEdit={() => editing.beginEdit(step)}
-                        onMoveUp={() => editing.moveStep(step.id, -1)}
+                        onMoveUp={() => {
+                          beforeMove(step.id, index - 1);
+                          editing.moveStep(step.id, -1);
+                        }}
                         onMoveDown={() => editing.moveStep(step.id, 1)}
                         onReopen={() => editing.toggleState(step)}
                       />
@@ -629,9 +722,8 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
               {card.steps.total > 0 ? 'Nowy krok' : 'Pierwszy krok'}
             </span>
             <input
-              ref={addFieldRef}
               className="pm-steps__add-input"
-              placeholder="Dodaj krok…"
+              placeholder={card.steps.total > 0 ? 'Dodaj krok…' : 'Dodaj pierwszy krok…'}
               value={editing.addText}
               readOnly={editing.adding}
               onChange={(event) => editing.addChange(event.target.value)}
@@ -662,12 +754,6 @@ export function StepList({ card, editing, addFieldRef }: StepListProps) {
           </p>
         )}
       </div>
-
-      {/* The list itself states the empty or complete situation, apart from the
-          resume panel, so the two never disagree about how many steps exist. */}
-      {card.steps.total === 0 && (
-        <p className="pm-steps__hint">Brak kroków — dodaj pierwszy krok.</p>
-      )}
     </div>
   );
 }

@@ -49,9 +49,9 @@ const SELECT_NEWEST_CHANGES_SQL = `
     SELECT
       projects.id AS project_id,
       projects.created_at AS at,
-      NULL AS author_type,
+      projects.created_by_type AS author_type,
       projects.created_by AS author_id,
-      NULL AS author_name,
+      projects.created_by_name AS author_name,
       'created' AS kind,
       ${changePriority('created')} AS priority,
       0 AS version_rank,
@@ -68,9 +68,9 @@ const SELECT_NEWEST_CHANGES_SQL = `
     SELECT
       versions.project_id,
       versions.updated_at,
-      NULL,
+      versions.updated_by_type,
       versions.updated_by,
-      NULL,
+      versions.updated_by_name,
       'field',
       ${changePriority('field')},
       0,
@@ -119,16 +119,31 @@ const SELECT_NEWEST_CHANGES_SQL = `
     SELECT
       steps.project_id,
       steps.updated_at,
-      NULL,
-      steps.updated_by,
-      NULL,
+      CASE
+        WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN steps.done_by_type
+        WHEN steps.state = 'open' AND steps.started_at = steps.updated_at THEN steps.started_by_type
+        ELSE steps.updated_by_type
+      END,
+      CASE
+        WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN steps.done_by
+        WHEN steps.state = 'open' AND steps.started_at = steps.updated_at THEN steps.started_by
+        ELSE steps.updated_by
+      END,
+      CASE
+        WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN steps.done_by_name
+        WHEN steps.state = 'open' AND steps.started_at = steps.updated_at THEN steps.started_by_name
+        ELSE steps.updated_by_name
+      END,
       CASE
         WHEN steps.state = 'done' AND steps.done_at = steps.updated_at THEN 'stepDone'
+        WHEN steps.state = 'open' AND steps.started_at = steps.updated_at THEN 'stepStarted'
         ELSE 'stepUpdated'
       END,
       CASE
         WHEN steps.state = 'done' AND steps.done_at = steps.updated_at
           THEN ${changePriority('stepDone')}
+        WHEN steps.state = 'open' AND steps.started_at = steps.updated_at
+          THEN ${changePriority('stepStarted')}
         ELSE ${changePriority('stepUpdated')}
       END,
       0,
@@ -179,6 +194,11 @@ const SELECT_NEWEST_CHANGES_SQL = `
       entries.id
     FROM project_history_entry AS entries
     WHERE entries.created_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM project_history_deletion AS deletions
+        WHERE deletions.entry_id = entries.id
+      )
 
     UNION ALL
 
@@ -214,6 +234,11 @@ const SELECT_NEWEST_CHANGES_SQL = `
     FROM project_history_correction AS corrections
     JOIN project_history_entry AS entries ON entries.id = corrections.entry_id
     WHERE corrections.created_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM project_history_deletion AS deletions
+        WHERE deletions.entry_id = corrections.entry_id
+      )
   ),
   ranked AS (
     SELECT
@@ -315,4 +340,22 @@ export function compareActivityItems(
     return 0;
   }
   return left.projectId < right.projectId ? -1 : 1;
+}
+
+/**
+ * Orders the project list: the latest change first, by the same rule as the
+ * activity list. Projects without a stored change stay behind the others in the
+ * order they arrived.
+ */
+export function compareByLastChange(
+  left: { readonly id: string; readonly lastChange: ProjectChange | null },
+  right: { readonly id: string; readonly lastChange: ProjectChange | null },
+): number {
+  if (left.lastChange === null || right.lastChange === null) {
+    return Number(left.lastChange === null) - Number(right.lastChange === null);
+  }
+  return compareActivityItems(
+    { projectId: left.id, change: left.lastChange },
+    { projectId: right.id, change: right.lastChange },
+  );
 }

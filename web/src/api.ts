@@ -14,11 +14,14 @@ export const STEP_STATES = ['open', 'done'] as const;
 
 export type StepState = (typeof STEP_STATES)[number];
 
+/** The states a step command can ask for; `in_progress` is stored as a started open step. */
+export type StepTargetState = StepState | 'in_progress';
+
 /**
  * The operations one confirmed change can describe.
  *
  * Each value names exactly the stored record it comes from: the project's
- * creation, a field or status version, a step append, update or completion, the
+ * creation, a field or status version, a step append, update, start or completion, the
  * step order, a history entry and a history correction.
  */
 export const PROJECT_CHANGE_KINDS = [
@@ -26,6 +29,7 @@ export const PROJECT_CHANGE_KINDS = [
   'field',
   'stepAdded',
   'stepUpdated',
+  'stepStarted',
   'stepDone',
   'stepOrder',
   'historyEntry',
@@ -64,8 +68,17 @@ export interface ProjectStepView {
   readonly createdBy: string;
   readonly updatedAt: string | null;
   readonly updatedBy: string | null;
+  readonly updatedByType?: 'owner' | 'agent' | null;
+  readonly updatedByName?: string | null;
+  /** When an open step was started; absent or `null` means it was not. */
+  readonly startedAt?: string | null;
+  readonly startedBy?: string | null;
+  readonly startedByType?: 'owner' | 'agent' | null;
+  readonly startedByName?: string | null;
   readonly doneAt: string | null;
   readonly doneBy: string | null;
+  readonly doneByType?: 'owner' | 'agent' | null;
+  readonly doneByName?: string | null;
 }
 
 /**
@@ -96,6 +109,9 @@ export interface ProjectView {
   readonly currentState: string | null;
   readonly createdAt: string | null;
   readonly createdBy: string | null;
+  readonly createdByType?: 'owner' | 'agent' | null;
+  readonly createdByName?: string | null;
+  readonly source?: { readonly id: string; readonly name: string } | null;
   readonly steps: ProjectStepSummary;
 }
 
@@ -132,6 +148,43 @@ export interface ProjectSummaryView extends ProjectView {
   readonly lastChange: ProjectChange | null;
 }
 
+/** Where a task stands, derived by the server from its step. */
+export type TaskState = 'planned' | 'in_progress' | 'done';
+
+/** One project step as a task on the board. */
+export interface TaskView {
+  readonly id: string;
+  readonly projectId: string;
+  readonly text: string;
+  readonly state: TaskState;
+  /** The place in the project's step order, counted from 1. */
+  readonly position: number;
+  /** The version the next command on this step presents. */
+  readonly version: number;
+  readonly startedAt: string | null;
+  readonly startedBy: string | null;
+  readonly startedByType: 'owner' | 'agent' | null;
+  readonly startedByName: string | null;
+  readonly doneAt: string | null;
+  readonly doneBy: string | null;
+  readonly doneByType: 'owner' | 'agent' | null;
+  readonly doneByName: string | null;
+}
+
+export interface TaskProject {
+  readonly id: string;
+  readonly name: string;
+  readonly status: ProjectStatus;
+  readonly stepCount: number;
+  readonly nextStepId: string | null;
+}
+
+/** Every project, latest change first, with its steps as tasks in the same order. */
+export interface ProjectTasksView {
+  readonly projects: readonly TaskProject[];
+  readonly tasks: readonly TaskView[];
+}
+
 /** One entry of "Ostatnia aktywność". */
 export interface ProjectActivityItem {
   readonly projectId: string;
@@ -147,16 +200,17 @@ export interface ProjectDashboardView {
   readonly activity: readonly ProjectActivityItem[];
 }
 
-/** One saved link of the "Szczegóły i linki" section, in editor order. */
+/** One saved link of the "Technologie i szczegóły" section, in editor order. */
 export interface ProjectLink {
   readonly label: string;
   readonly url: string;
 }
 
-/** The details section text together with its ordered links. */
+/** The details section: its text, ordered links and ordered technologies. */
 export interface ProjectDetails {
   readonly text: string | null;
   readonly links: readonly ProjectLink[];
+  readonly technologies: readonly string[];
 }
 
 /** Every card field that carries its own version. */
@@ -179,6 +233,8 @@ export interface ProjectFieldVersion {
   readonly version: number;
   readonly updatedAt: string | null;
   readonly updatedBy: string | null;
+  readonly updatedByType?: 'owner' | 'agent' | null;
+  readonly updatedByName?: string | null;
 }
 
 export type ProjectFieldVersions = Record<ProjectField, ProjectFieldVersion>;
@@ -220,8 +276,11 @@ export interface ProjectHistoryCorrection {
  * One history entry as the card shows it.
  *
  * `text` is what readers see now and `originalText` is what its author wrote,
- * present only once a correction replaced it. `author` and `createdAt` always
- * describe the entry itself, never the correction.
+ * present only once a correction replaced it. `author`, `createdAt` and
+ * `occurredAt` always describe the entry itself, never the correction.
+ *
+ * `occurredAt` is when the described event happened, or `null` when the entry
+ * carries no event date; the card then shows and orders it by `createdAt`.
  */
 export interface ProjectHistoryEntryView {
   readonly id: string;
@@ -231,6 +290,7 @@ export interface ProjectHistoryEntryView {
   readonly author: HistoryAuthor;
   readonly source: HistorySource;
   readonly createdAt: string;
+  readonly occurredAt: string | null;
   readonly lastCorrection: ProjectHistoryCorrection | null;
 }
 
@@ -243,10 +303,90 @@ export interface ProjectCardView extends ProjectView {
   readonly stepOrder: ProjectStepVersion;
   /** The history, newest entry first, with the stable id resolving a tie. */
   readonly history: readonly ProjectHistoryEntryView[];
+  /**
+   * Terminal ids of this project's deleted history entries.
+   *
+   * An older payload without the field is read as an empty list.
+   */
+  readonly deletedHistoryEntryIds: readonly string[];
 }
 
-export interface CreateProjectInput {
-  readonly name: string;
+/**
+ * Author and time of a non-empty current state that still sits at version 0.
+ *
+ * Version 0 means no field command has written the value. When an agent supplied
+ * that initial text at creation, the stored creation author and time describe it.
+ */
+export function initialCurrentStateMeta(card: {
+  readonly currentState: string | null;
+  readonly createdAt: string | null;
+  readonly createdBy: string | null;
+  readonly createdByType?: 'owner' | 'agent' | null;
+  readonly createdByName?: string | null;
+  readonly versions: { readonly currentState: { readonly version: number } };
+}): {
+  readonly updatedAt: string;
+  readonly updatedBy: string;
+  readonly updatedByType: 'agent';
+  readonly updatedByName: string | null;
+} | null {
+  if (card.versions.currentState.version !== 0) {
+    return null;
+  }
+  if (card.currentState === null || card.currentState.trim().length === 0) {
+    return null;
+  }
+  if (card.createdByType !== 'agent' || card.createdBy === null || card.createdAt === null) {
+    return null;
+  }
+  return {
+    updatedAt: card.createdAt,
+    updatedBy: card.createdBy,
+    updatedByType: 'agent',
+    updatedByName: card.createdByName ?? null,
+  };
+}
+
+/**
+ * Author and time of an initial "Technologie i szczegóły" section that still sits at
+ * version 0.
+ *
+ * Version 0 means no field command has written the section. When an agent
+ * supplied links or technologies at creation, the stored creation author and time describe them,
+ * exactly as they describe an initial current state.
+ */
+export function initialDetailsMeta(card: {
+  readonly details: ProjectDetails;
+  readonly createdAt: string | null;
+  readonly createdBy: string | null;
+  readonly createdByType?: 'owner' | 'agent' | null;
+  readonly createdByName?: string | null;
+  readonly versions: { readonly details: { readonly version: number } };
+}): {
+  readonly updatedAt: string;
+  readonly updatedBy: string;
+  readonly updatedByType: 'agent';
+  readonly updatedByName: string | null;
+} | null {
+  if (card.versions.details.version !== 0) {
+    return null;
+  }
+  const hasText = card.details.text !== null && card.details.text.trim().length > 0;
+  if (!hasText && card.details.links.length === 0 && card.details.technologies.length === 0) {
+    return null;
+  }
+  if (card.createdByType !== 'agent' || card.createdBy === null || card.createdAt === null) {
+    return null;
+  }
+  return {
+    updatedAt: card.createdAt,
+    updatedBy: card.createdBy,
+    updatedByType: 'agent',
+    updatedByName: card.createdByName ?? null,
+  };
+}
+
+export interface CreateProjectInput {  readonly name: string;
   readonly status: ProjectStatus;
   readonly description: string | null;
   readonly currentState: string | null;
@@ -341,6 +481,28 @@ function readStepSummary(value: unknown): ProjectStepSummary | null {
   return { total, done, nextStep: next };
 }
 
+function isAuthorType(value: unknown): value is 'owner' | 'agent' | null {
+  return value === null || value === 'owner' || value === 'agent';
+}
+
+/** Reads when and by whom a step was started; absent fields mean it was not. */
+function readStart(
+  candidate: Record<string, unknown>,
+): Pick<TaskView, 'startedAt' | 'startedBy' | 'startedByType' | 'startedByName'> | null {
+  const {
+    startedAt = null,
+    startedBy = null,
+    startedByType = null,
+    startedByName = null,
+  } = candidate;
+  return isOptionalString(startedAt) &&
+    isOptionalString(startedBy) &&
+    isAuthorType(startedByType) &&
+    isOptionalString(startedByName)
+    ? { startedAt, startedBy, startedByType, startedByName }
+    : null;
+}
+
 /** Reads one listed step, including the version its next command presents. */
 function readStep(value: unknown): ProjectStepView | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -367,6 +529,22 @@ function readStep(value: unknown): ProjectStepView | null {
   ) {
     return null;
   }
+  const start = readStart(candidate);
+  if (start === null) {
+    return null;
+  }
+  const updatedByType = candidate['updatedByType'];
+  const updatedByName = candidate['updatedByName'];
+  const doneByType = candidate['doneByType'];
+  const doneByName = candidate['doneByName'];
+  if (
+    !(updatedByType === undefined || updatedByType === null || updatedByType === 'owner' || updatedByType === 'agent') ||
+    !(doneByType === undefined || doneByType === null || doneByType === 'owner' || doneByType === 'agent') ||
+    !(updatedByName === undefined || isOptionalString(updatedByName)) ||
+    !(doneByName === undefined || isOptionalString(doneByName))
+  ) {
+    return null;
+  }
   return {
     id,
     text,
@@ -376,8 +554,13 @@ function readStep(value: unknown): ProjectStepView | null {
     createdBy,
     updatedAt,
     updatedBy,
+    ...(updatedByType !== undefined && { updatedByType }),
+    ...(updatedByName !== undefined && { updatedByName }),
+    ...start,
     doneAt,
     doneBy,
+    ...(doneByType !== undefined && { doneByType }),
+    ...(doneByName !== undefined && { doneByName }),
   };
 }
 
@@ -405,6 +588,35 @@ function readProject(value: unknown): ProjectView | null {
   if (steps === null) {
     return null;
   }
+  const createdByType = candidate['createdByType'];
+  const createdByName = candidate['createdByName'];
+  if (
+    createdByType !== undefined &&
+    createdByType !== null &&
+    createdByType !== 'owner' &&
+    createdByType !== 'agent'
+  ) {
+    return null;
+  }
+  if (createdByName !== undefined && !isOptionalString(createdByName)) {
+    return null;
+  }
+  const rawSource = candidate['source'];
+  let source: ProjectView['source'] = null;
+  if (rawSource !== undefined && rawSource !== null) {
+    if (typeof rawSource !== 'object' || Array.isArray(rawSource)) {
+      return null;
+    }
+    const sourceCandidate = rawSource as Record<string, unknown>;
+    if (
+      typeof sourceCandidate['id'] !== 'string' ||
+      sourceCandidate['id'].length === 0 ||
+      typeof sourceCandidate['name'] !== 'string'
+    ) {
+      return null;
+    }
+    source = { id: sourceCandidate['id'], name: sourceCandidate['name'] };
+  }
   return {
     id,
     name,
@@ -413,6 +625,14 @@ function readProject(value: unknown): ProjectView | null {
     currentState,
     createdAt,
     createdBy,
+    createdByType:
+      createdByType === 'owner' || createdByType === 'agent'
+        ? createdByType
+        : createdBy === 'owner'
+          ? 'owner'
+          : null,
+    createdByName: createdByName === undefined ? null : createdByName,
+    source,
     steps,
   };
 }
@@ -434,8 +654,13 @@ function readDetails(value: unknown): ProjectDetails | null {
     return null;
   }
   const candidate = value as Record<string, unknown>;
-  const { text, links } = candidate;
-  if (!isOptionalString(text) || !Array.isArray(links)) {
+  const { text, links, technologies } = candidate;
+  if (
+    !isOptionalString(text) ||
+    !Array.isArray(links) ||
+    !Array.isArray(technologies) ||
+    !technologies.every((name) => typeof name === 'string')
+  ) {
     return null;
   }
   const parsed: ProjectLink[] = [];
@@ -446,7 +671,7 @@ function readDetails(value: unknown): ProjectDetails | null {
     }
     parsed.push(link);
   }
-  return { text, links: parsed };
+  return { text, links: parsed, technologies };
 }
 
 function readVersion(value: unknown): ProjectFieldVersion | null {
@@ -464,7 +689,21 @@ function readVersion(value: unknown): ProjectFieldVersion | null {
   ) {
     return null;
   }
-  return { version, updatedAt, updatedBy };
+  const updatedByType = candidate['updatedByType'];
+  const updatedByName = candidate['updatedByName'];
+  if (
+    !(updatedByType === undefined || updatedByType === null || updatedByType === 'owner' || updatedByType === 'agent') ||
+    !(updatedByName === undefined || isOptionalString(updatedByName))
+  ) {
+    return null;
+  }
+  return {
+    version,
+    updatedAt,
+    updatedBy,
+    ...(updatedByType !== undefined && { updatedByType }),
+    ...(updatedByName !== undefined && { updatedByName }),
+  };
 }
 
 function readFieldValue(field: ProjectField, value: unknown): { ok: true; value: ProjectFieldValue } | { ok: false } {
@@ -549,6 +788,9 @@ function readHistoryEntry(value: unknown): ProjectHistoryEntryView | null {
   const author = readHistoryAuthor(candidate['author']);
   const source = readHistorySource(candidate['source']);
   const lastCorrection = candidate['lastCorrection'];
+  // An answer from a server that stored no event date has no key, which is read
+  // as the `null` that entry carries: it is dated and ordered by its recording.
+  const occurredAt = candidate['occurredAt'] === undefined ? null : candidate['occurredAt'];
   if (
     typeof id !== 'string' ||
     id.length === 0 ||
@@ -558,6 +800,7 @@ function readHistoryEntry(value: unknown): ProjectHistoryEntryView | null {
     !Number.isSafeInteger(version) ||
     version < 1 ||
     typeof createdAt !== 'string' ||
+    !isOptionalString(occurredAt) ||
     author === null ||
     source === null
   ) {
@@ -570,7 +813,17 @@ function readHistoryEntry(value: unknown): ProjectHistoryEntryView | null {
   if (lastCorrection !== null && correction === null) {
     return null;
   }
-  return { id, text, originalText, version, author, source, createdAt, lastCorrection: correction };
+  return {
+    id,
+    text,
+    originalText,
+    version,
+    author,
+    source,
+    createdAt,
+    occurredAt,
+    lastCorrection: correction,
+  };
 }
 
 /** Reads one card answer including the version of every field and the step list. */
@@ -629,6 +882,10 @@ function readCard(value: unknown): ProjectCardView | null {
       parsedHistory.push(parsed);
     }
   }
+  const deletedHistoryEntryIds = readDeletedHistoryEntryIds(candidate['deletedHistoryEntryIds']);
+  if (deletedHistoryEntryIds === null) {
+    return null;
+  }
   return {
     ...project,
     plan,
@@ -637,7 +894,26 @@ function readCard(value: unknown): ProjectCardView | null {
     stepList: parsedSteps,
     stepOrder: parsedOrder,
     history: parsedHistory,
+    deletedHistoryEntryIds,
   };
+}
+
+/** Reads the terminal deletion ids; a missing field is the empty list. */
+function readDeletedHistoryEntryIds(value: unknown): string[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const ids: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry.length === 0) {
+      return null;
+    }
+    ids.push(entry);
+  }
+  return ids;
 }
 
 const CHANGE_KIND_SET: ReadonlySet<string> = new Set(PROJECT_CHANGE_KINDS);
@@ -912,6 +1188,69 @@ export async function getDashboard(): Promise<ProjectDashboardView> {
   throw httpFailure(response.status);
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function readTask(value: unknown): TaskView | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { id, projectId, text, state, position, version, doneAt, doneBy, doneByType, doneByName } = candidate;
+  const start = readStart(candidate);
+  if (
+    typeof id !== 'string' ||
+    typeof projectId !== 'string' ||
+    typeof text !== 'string' ||
+    !(state === 'planned' || state === 'in_progress' || state === 'done') ||
+    !isCount(position) ||
+    !isCount(version) ||
+    start === null ||
+    !isOptionalString(doneAt) ||
+    !isOptionalString(doneBy) ||
+    !isAuthorType(doneByType) ||
+    !isOptionalString(doneByName)
+  ) {
+    return null;
+  }
+  return { id, projectId, text, state, position, version, ...start, doneAt, doneBy, doneByType, doneByName };
+}
+
+function readTaskProject(value: unknown): TaskProject | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const { id, name, status, stepCount, nextStepId } = value as Record<string, unknown>;
+  return typeof id === 'string' &&
+    typeof name === 'string' &&
+    typeof status === 'string' &&
+    STATUS_SET.has(status) &&
+    isCount(stepCount) &&
+    isOptionalString(nextStepId)
+    ? { id, name, status: status as ProjectStatus, stepCount, nextStepId }
+    : null;
+}
+
+/** The S-006 projection: the steps of every project as tasks. */
+export async function getTasks(): Promise<ProjectTasksView> {
+  const response = await request('/api/tasks');
+  if (response.status !== 200) {
+    throw httpFailure(response.status);
+  }
+  const answer = await readJson(response);
+  const { projects, tasks } = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
+  if (!Array.isArray(projects) || !Array.isArray(tasks)) {
+    throw invalidResponse();
+  }
+  const readProjects = projects.map(readTaskProject);
+  const readTasks = tasks.map(readTask);
+  if (!readProjects.every((entry) => entry !== null) || !readTasks.every((entry) => entry !== null)) {
+    throw invalidResponse();
+  }
+  return { projects: readProjects, tasks: readTasks };
+}
+
 /** Reads one card; `null` is the documented `404` for an unknown id. */
 export async function getProject(id: string): Promise<ProjectView | null> {
   const response = await request(`/api/projects/${encodeURIComponent(id)}`);
@@ -1164,7 +1503,7 @@ export type StepCommandOutcome =
       readonly stepId: string | null;
       readonly expectedVersion: number;
       /** The step as it is stored now, when the stale version was a step's. */
-      readonly current: { readonly text: string; readonly version: number } | null;
+      readonly current: ProjectStepView | null;
     }
   | { readonly result: 'idempotency-conflict' }
   | { readonly result: 'invalid-order' }
@@ -1239,7 +1578,7 @@ function readStepConflict(value: unknown): StepCommandOutcome | null {
       target,
       stepId,
       expectedVersion,
-      current: { text: step.text, version: step.version },
+      current: step,
     };
   }
   return { result: 'conflict', target, stepId, expectedVersion, current: null };
@@ -1334,11 +1673,11 @@ export function saveStepText(
   );
 }
 
-/** Sets one step to the explicit state, `done` or `open`, on its own version. */
+/** Sets one step to the explicit state on its own version. */
 export function saveStepState(
   projectId: string,
   stepId: string,
-  state: StepState,
+  state: StepTargetState,
   expectedVersion: number,
   idempotencyKey: string,
 ): Promise<StepCommandOutcome> {
@@ -1513,4 +1852,129 @@ export function correctHistoryEntry(
     { text, expectedVersion },
     idempotencyKey,
   );
+}
+
+/** The recorded effect of one accepted deletion. */
+export interface HistoryDeletionEffect {
+  readonly entryId: string;
+  readonly version: number;
+  readonly deletedAt: string;
+  readonly deletedBy: string;
+}
+
+/** What one deletion command produced, in the terms the history section acts on. */
+export type HistoryDeletionOutcome =
+  | {
+      readonly result: 'saved';
+      readonly effect: HistoryDeletionEffect;
+      readonly currentCard: ProjectCardView;
+    }
+  | {
+      readonly result: 'conflict';
+      readonly expectedVersion: number;
+      readonly current: ProjectHistoryEntryView;
+    }
+  | { readonly result: 'idempotency-conflict' }
+  | { readonly result: 'rejected' }
+  | { readonly result: 'missing' }
+  | { readonly result: 'entry-missing' }
+  | { readonly result: 'failed' };
+
+function readDeletionEffect(value: unknown): HistoryDeletionEffect | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const { entryId, version, deletedAt, deletedBy } = candidate;
+  if (
+    typeof entryId !== 'string' ||
+    entryId.length === 0 ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 1 ||
+    typeof deletedAt !== 'string' ||
+    typeof deletedBy !== 'string' ||
+    deletedBy.length === 0
+  ) {
+    return null;
+  }
+  return { entryId, version, deletedAt, deletedBy };
+}
+
+function readSavedDeletion(value: unknown): HistoryDeletionOutcome | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const effect = readDeletionEffect(candidate['effect']);
+  const card = readCard(candidate['currentCard']);
+  if (effect === null || card === null) {
+    return null;
+  }
+  return { result: 'saved', effect, currentCard: card };
+}
+
+/**
+ * Deletes one history entry, based on the version the confirmation showed.
+ *
+ * The body carries only that version. A retry of an unconfirmed write repeats
+ * the same key, id and expected version.
+ */
+export async function deleteHistoryEntry(
+  projectId: string,
+  entryId: string,
+  expectedVersion: number,
+  idempotencyKey: string,
+): Promise<HistoryDeletionOutcome> {
+  const response = await request(
+    `/api/projects/${encodeURIComponent(projectId)}/history/${encodeURIComponent(entryId)}/delete`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': idempotencyKey,
+        ...MUTATION_HEADERS,
+      },
+      body: JSON.stringify({ expectedVersion }),
+    },
+  );
+
+  if (response.status === 200) {
+    const saved = readSavedDeletion(await readJson(response));
+    if (saved === null) {
+      throw invalidResponse();
+    }
+    return saved;
+  }
+  if (response.status === 409) {
+    const answer = await readJson(response);
+    const conflict = readHistoryConflict(answer);
+    if (conflict !== null && conflict.result === 'conflict') {
+      return conflict;
+    }
+    if (typeof answer === 'object' && answer !== null) {
+      const error = (answer as Record<string, unknown>)['error'];
+      if (error === 'idempotency_conflict') {
+        return { result: 'idempotency-conflict' };
+      }
+    }
+    return { result: 'failed' };
+  }
+  if (response.status === 400) {
+    return { result: 'rejected' };
+  }
+  if (response.status === 404) {
+    const answer = await readJson(response);
+    if (typeof answer === 'object' && answer !== null) {
+      const error = (answer as Record<string, unknown>)['error'];
+      if (error === 'entry_not_found') {
+        return { result: 'entry-missing' };
+      }
+    }
+    return { result: 'missing' };
+  }
+  if (response.status === 401) {
+    throw httpFailure(401);
+  }
+  return { result: 'failed' };
 }

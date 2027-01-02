@@ -11,11 +11,25 @@ export const STEP_STATES = ['open', 'done'] as const;
 
 export type StepState = (typeof STEP_STATES)[number];
 
+/**
+ * The states a command can ask for.
+ *
+ * `in_progress` is not a stored state: it is an open step with a recorded start,
+ * so the next step and the progress keep counting it as open.
+ */
+export const STEP_TARGET_STATES = ['open', 'in_progress', 'done'] as const;
+
+export type StepTargetState = (typeof STEP_TARGET_STATES)[number];
+
 /** Upper bound on a step's text, counted in Unicode code points. */
 export const STEP_TEXT_MAX_CHARACTERS = 4000;
 
 export function isStepState(value: unknown): value is StepState {
   return typeof value === 'string' && (STEP_STATES as readonly string[]).includes(value);
+}
+
+export function isStepTargetState(value: unknown): value is StepTargetState {
+  return typeof value === 'string' && (STEP_TARGET_STATES as readonly string[]).includes(value);
 }
 
 /** The step the card shows as next: enough to name it and to act on that id. */
@@ -68,10 +82,44 @@ export interface ProjectStepView {
   readonly updatedAt: string | null;
   /** Author of the last content or state change, or `null` when never changed. */
   readonly updatedBy: string | null;
+  /** Stored author type of the last change, or `null` when the record names none. */
+  readonly updatedByType: 'owner' | 'agent' | null;
+  /** Agent client name of the last change, or `null` for the owner and older rows. */
+  readonly updatedByName: string | null;
+  /**
+   * When the step was last started, or `null` when it has not been.
+   *
+   * An open step with a start is in progress. A done step keeps the start it had.
+   */
+  readonly startedAt: string | null;
+  /** Who recorded that start, or `null` when there is none. */
+  readonly startedBy: string | null;
+  /** Stored author type of the start, or `null` when there is none. */
+  readonly startedByType: 'owner' | 'agent' | null;
+  /** Agent client name of the start, or `null` for the owner. */
+  readonly startedByName: string | null;
   /** When the current execution was recorded, or `null` while the step is open. */
   readonly doneAt: string | null;
   /** Who recorded the current execution, or `null` while the step is open. */
   readonly doneBy: string | null;
+  /** Stored author type of the current execution, or `null` while the step is open. */
+  readonly doneByType: 'owner' | 'agent' | null;
+  /** Agent client name of the current execution, or `null` for the owner. */
+  readonly doneByName: string | null;
+}
+
+/**
+ * One step as a create recorded it.
+ *
+ * It names exactly what the create wrote — the stable id, the text and the
+ * state — and nothing a later command produced. The create's stored result keeps
+ * this list, so a replay repeats the steps the owner accepted even after the
+ * card's steps were edited, reordered or completed since.
+ */
+export interface ProjectStepSnapshot {
+  readonly id: string;
+  readonly text: string;
+  readonly state: StepState;
 }
 
 /**
@@ -128,6 +176,24 @@ export function summarizeSteps(
     }
   }
   return { total: steps.length, done, nextStep: next };
+}
+
+/** A step as a stored result holds it: one written before migration 015 has no start. */
+export type StoredProjectStepView = Omit<
+  ProjectStepView,
+  'startedAt' | 'startedBy' | 'startedByType' | 'startedByName'
+> &
+  Partial<ProjectStepView>;
+
+/** Restores a stored step, reading an absent start as "not started". */
+export function restoreStepView(step: StoredProjectStepView): ProjectStepView {
+  return {
+    ...step,
+    startedAt: step.startedAt ?? null,
+    startedBy: step.startedBy ?? null,
+    startedByType: step.startedByType ?? null,
+    startedByName: step.startedByName ?? null,
+  };
 }
 
 /** The empty summary of a project with no steps at all. */

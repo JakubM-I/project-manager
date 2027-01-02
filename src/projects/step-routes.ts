@@ -107,13 +107,14 @@ export interface ProjectStepRoutesOptions {
   readonly steps: ProjectStepRepository;
   readonly owners: OwnerRepository;
   readonly port: number;
+  readonly publicOrigin?: string;
   readonly now?: () => number;
 }
 
 export function createProjectStepRouter(options: ProjectStepRoutesOptions): express.Router {
   const now = options.now ?? Date.now;
   const session = requireOwnerSession({ repository: options.owners, now });
-  const mutation = guardMutation({ port: options.port });
+  const mutation = guardMutation(options);
   const router = express.Router();
 
   router.use((_request, response, next) => {
@@ -121,7 +122,7 @@ export function createProjectStepRouter(options: ProjectStepRoutesOptions): expr
     next();
   });
 
-  router.use(guardHost({ port: options.port }));
+  router.use(guardHost(options));
 
   /**
    * Answers one step command with the recorded effect and the current card.
@@ -283,8 +284,8 @@ export function createProjectStepRouter(options: ProjectStepRoutesOptions): expr
     }),
   );
 
-  // The explicit state: `done` completes, `open` reopens. Both are requests for an
-  // outcome, so a retry repeats the same result instead of toggling again.
+  // The explicit state: `in_progress` starts, `done` completes, `open` returns the
+  // step to not started. Each is a request for an outcome, so a retry repeats the same result instead of toggling again.
   router.post(
     '/:projectId/steps/:stepId/state',
     ...writeRoute((body, params) => {

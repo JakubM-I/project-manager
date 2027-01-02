@@ -50,10 +50,11 @@ export function readSessionToken(request: Request): string | undefined {
  * deliberately omitted because the local mode runs over plain HTTP on loopback;
  * enabling it belongs to the HTTPS deployment in M-006.
  */
-export function sessionCookieOptions(expiresAtMs: number, nowMs: number): CookieOptions {
+export function sessionCookieOptions(expiresAtMs: number, nowMs: number, secure = false): CookieOptions {
   return {
     httpOnly: true,
     sameSite: 'strict',
+    ...(secure && { secure: true }),
     path: '/',
     expires: new Date(expiresAtMs),
     // Express emits both Max-Age and Expires, so the client drops the cookie at
@@ -63,6 +64,6 @@ export function sessionCookieOptions(expiresAtMs: number, nowMs: number): Cookie
 }
 
 /** Attributes used to remove the cookie; they must match the ones it was set with. */
-export function clearedSessionCookieOptions(): CookieOptions {
-  return { httpOnly: true, sameSite: 'strict', path: '/' };
+export function clearedSessionCookieOptions(secure = false): CookieOptions {
+  return { httpOnly: true, sameSite: 'strict', path: '/', ...(secure && { secure: true }) };
 }
