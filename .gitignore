@@ -23,3 +23,5 @@ dist/
 !.env.example
 /project-manager-ca.crt
 /.project-manager.json
+
+/.codex/config.toml

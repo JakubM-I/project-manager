@@ -167,7 +167,7 @@ Token, ponowienie, istnienie karty, nazwa, status i wersja są sprawdzane ponown
 
 Poprawka TASK-008 wymaga 013 przed otwarciem bazy. 437/437 testów, build i typecheck OK. DL-083 PASS na danych syntetycznych, restart i odtworzenie 013 OK. Obraz próby i produkcji ma ten sam identyfikator sha256:4c7505e6c85c59dbc48e98413416d5a9432e12ead6b7e07e5b90085a989a0238.
 
-Obraz project-manager:mcp-accepted-602e1e3 aktywny. Kopie 164327Z i 164337Z zweryfikowane, migracja 012 → 013 zachowała dane 22 tabel, 5 projektów i 3 tokeny MCP. Integralność i klucze obce OK. Zachowane project-manager-pre-mcp-602e1e3 i /srv/AppData/project-manager/db-pre-mcp-602e1e3. Kopia pm-20261227T164340Z.sqlite OK, timer aktywny. HTTPS panel i healthz 200, API bez sesji 401, MCP bez tokenu 403. Z tokenem 13 narzędzi i odczyt karty OK. Do odbioru pozostaje T10-7 w obu klientach.
+Obraz project-manager:mcp-accepted-602e1e3 aktywny. Kopie 164327Z i 164337Z zweryfikowane, migracja 012 → 013 zachowała dane 22 tabel, 5 projektów i 3 tokeny MCP. Integralność i klucze obce OK. Zachowane project-manager-pre-mcp-602e1e3 i /srv/data/project-manager/db-pre-mcp-602e1e3. Kopia pm-20261227T164340Z.sqlite OK, timer aktywny. HTTPS panel i healthz 200, API bez sesji 401, MCP bez tokenu 403. Z tokenem 13 narzędzi i odczyt karty OK. Do odbioru pozostaje T10-7 w obu klientach.
 
 ### T10-7 — 2026-12-27
 

@@ -3,7 +3,7 @@ set -eu
 umask 077
 
 container=${1:-project-manager-test}
-backup_dir=${2:-/srv/DockerProjects/project-manager/backups}
+backup_dir=${2:-${PM_BACKUP_DIR:?Set PM_BACKUP_DIR or pass backup directory}}
 mkdir -p "$backup_dir"
 exec 9>"$backup_dir/.lock"
 flock -n 9 || { echo "Backup jest już uruchomiony." >&2; exit 1; }

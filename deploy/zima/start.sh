@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 image=project-manager:mac-accepted-zima1
 proxy_image=caddy:2.11.9-alpine
 network=project-manager-test
-data_root=/srv/AppData/project-manager/rehearsal
+data_root="${PM_TRIAL_ROOT:?Set PM_TRIAL_ROOT}"
 
 if [ "$(id -u)" -ne 0 ]; then
     echo "Uruchom przez sudo." >&2
@@ -25,11 +25,11 @@ docker pull "$proxy_image"
 docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network"
 docker run -d --name project-manager-test --network "$network" --network-alias project-manager \
     --restart unless-stopped \
-    -e PM_PUBLIC_ORIGIN=https://192.0.2.10:3100 \
+    -e "PM_PUBLIC_ORIGIN=https://${PM_LAN_IP:?Set PM_LAN_IP}:3100" \
     -v "$data_root/db:/data" "$image"
 
 docker run -d --name project-manager-proxy-test --network "$network" \
-    --restart unless-stopped -p 192.0.2.10:3100:3100 \
+    --restart unless-stopped -e PM_LAN_IP -p "$PM_LAN_IP:3100:3100" \
     -v "$PWD/deploy/zima/Caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$data_root/caddy-data:/data" \
     -v "$data_root/caddy-config:/config" "$proxy_image"
